@@ -2108,16 +2108,16 @@ export interface UpdateAccountPayload {
 }
 
 export interface UpdateAccountPasswordPayload {
-  currentPassword: string;
+  currentPassword?: string;
   newPassword: string;
-  confirmNewPassword: string;
+  confirmNewPassword?: string;
 }
 
 export interface UpdateAdminAccountPasswordPayload {
-  securityKey: string;
-  confirmationPin: string;
+  securityKey?: string;
+  confirmationPin?: string;
   newPassword: string;
-  confirmNewPassword: string;
+  confirmNewPassword?: string;
 }
 
 export async function fetchAccounts(): Promise<UserAccount[]> {
@@ -2218,18 +2218,36 @@ export async function updateAccount(
 export async function updateAccountPassword(
   id: string,
   payload: UpdateAccountPasswordPayload
-): Promise<{ ok: boolean; account: UserAccount; message: string }> {
+): Promise<{ ok: boolean; account: UserAccount; sessionToken?: string; message: string }> {
   const res = await requestJson<{
     ok?: boolean;
     account: UserAccount;
+    sessionToken?: string;
     message?: string;
   }>(`/api/accounts/${encodeURIComponent(id)}/password`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (res.sessionToken) {
+    const existing = getStoredSessionUser();
+    const updatedAccount = res.account;
+    saveSessionStorage(res.sessionToken, {
+      userId: existing?.userId || updatedAccount?.id || id,
+      username: updatedAccount?.username || existing?.username || 'JuanOrozco',
+      displayName:
+        updatedAccount?.displayName ||
+        existing?.displayName ||
+        updatedAccount?.username ||
+        'AI Manager',
+      role: updatedAccount?.role || existing?.role || 'ai_manager',
+      tag: updatedAccount?.tag || existing?.tag || 'AI-MANAGER',
+      avatarUrl: updatedAccount?.avatarUrl ?? existing?.avatarUrl ?? null,
+    });
+  }
   return {
     ok: true,
     account: res.account,
+    sessionToken: res.sessionToken,
     message: res.message || 'Contraseña actualizada correctamente.',
   };
 }
@@ -2363,6 +2381,33 @@ export async function bulkUpdateSecurityAlerts(
       : normalizedState.securityAlerts ?? [];
     return {
       alerts: normalizedAlerts,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function sanitizeAccountRisk(payload: {
+  tag?: string;
+  accountId?: string;
+  actorName?: string;
+  scope?: 'account' | 'all';
+}): Promise<{ ok: boolean; removedCount: number; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      removedCount?: number;
+      state: AppState;
+    }>('/api/security/sanitize-account', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: res.ok !== false,
+      removedCount: typeof res.removedCount === 'number' ? res.removedCount : 0,
       state: normalizedState,
     };
   } finally {
@@ -2926,8 +2971,8 @@ export function logoutDsbSession(): void {
 }
 
 export interface UpdateCredentialsPayload {
-  masterPassword: string;
-  confirmationPin: string;
+  masterPassword?: string;
+  confirmationPin?: string;
   newUsername?: string;
   newPassword?: string;
   confirmNewPassword?: string;

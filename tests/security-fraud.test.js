@@ -825,4 +825,228 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       );
     });
   });
+
+  describe('5. Sanitize Account Risk (POST /api/security/sanitize-account)', () => {
+    const AI_SECURITY_ANSWERS = {
+      'sq-test-1': 'resp-uno',
+      'sq-test-2': '2099',
+      'sq-test-3': 'clave-tres',
+      'sq-test-4': 'codigo-cuatro',
+      'sq-test-5': 'gusto-cinco',
+    };
+
+    async function loginAiManager() {
+      const s1 = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'JuanOrozco', password: MASTER_KEY }),
+      });
+      assert.strictEqual(s1.status, 200);
+      const d1 = await s1.json();
+      const answer = AI_SECURITY_ANSWERS[d1.securityChallenge.questionId];
+      const s2 = await fetch(`${baseUrl}/api/auth/verify-security-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preAuthToken: d1.preAuthToken, answer }),
+      });
+      assert.strictEqual(s2.status, 200);
+      return (await s2.json()).sessionToken;
+    }
+
+    test('Enforces RBAC (401/403), single-account sanitize, leader-scoped isolation, and scope=all for admin & ai_manager', async () => {
+      // Unauthenticated -> 401
+      const unauth = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag: 'CARLOS-SEC', scope: 'account' }),
+      });
+      assert.strictEqual(unauth.status, 401);
+
+      // Vendedor -> 403
+      const vendDeny = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${carlosToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tag: 'CARLOS-SEC', scope: 'account' }),
+      });
+      assert.strictEqual(vendDeny.status, 403);
+
+      // Telemarketing -> 403
+      const teleDeny = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${teleToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ scope: 'all' }),
+      });
+      assert.strictEqual(teleDeny.status, 403);
+
+      // ai_manager creates a second Líder (leader2_sec) and a vendedor (LUIS-L2) under leader2_sec
+      const aiToken = await loginAiManager();
+      const l2Res = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${aiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          username: 'leader2_sec',
+          displayName: 'Líder Dos',
+          role: 'admin',
+          tag: 'LEADER2-SEC',
+          pin: '2468',
+          password: 'Leader2Pass2026!',
+          confirmPassword: 'Leader2Pass2026!',
+        }),
+      });
+      assert.strictEqual(l2Res.status, 201);
+
+      const l2Login1 = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'leader2_sec', password: 'Leader2Pass2026!' }),
+      });
+      assert.strictEqual(l2Login1.status, 200);
+      const l2Pre = await l2Login1.json();
+      const l2Login2 = await fetch(`${baseUrl}/api/auth/verify-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preAuthToken: l2Pre.preAuthToken, pin: '2468' }),
+      });
+      assert.strictEqual(l2Login2.status, 200);
+      const leader2Token = (await l2Login2.json()).sessionToken;
+
+      const luisRes = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${leader2Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          adminPassword: 'Leader2Pass2026!',
+          username: 'luis_l2',
+          displayName: 'Luis Líder Dos',
+          role: 'vendedor',
+          tag: 'LUIS-L2',
+          password: 'LuisPassword1!',
+          confirmPassword: 'LuisPassword1!',
+        }),
+      });
+      assert.strictEqual(luisRes.status, 201);
+
+      // Generate fresh duplicate_phone_attempt alerts for CARLOS-SEC, MARIA-SEC, and LUIS-L2
+      const seedPairs = [
+        { tag: 'CARLOS-SEC', phone: '555-810-1001', name: 'Seed Carlos' },
+        { tag: 'MARIA-SEC', phone: '555-810-2002', name: 'Seed Maria' },
+        { tag: 'LUIS-L2', phone: '555-810-3003', name: 'Seed Luis' },
+      ];
+      for (const pair of seedPairs) {
+        const first = await fetch(`${baseUrl}/api/leads`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: pair.name,
+            phone: pair.phone,
+            address: 'Tampa, FL',
+            acceptedTerms: true,
+            referralCode: pair.tag,
+          }),
+        });
+        assert.strictEqual(first.status, 201);
+        const dup = await fetch(`${baseUrl}/api/leads`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: `${pair.name} Dup`,
+            phone: pair.phone,
+            address: 'Tampa, FL',
+            acceptedTerms: true,
+            referralCode: pair.tag,
+          }),
+        });
+        assert.strictEqual(dup.status, 409);
+      }
+
+      // Leader 1 (AdminCiprian) CANNOT sanitize Leader 2's vendedor (LUIS-L2) -> 403
+      const crossLeaderSanitize = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tag: 'LUIS-L2', scope: 'account' }),
+      });
+      assert.strictEqual(crossLeaderSanitize.status, 403);
+
+      // Leader 1 sanitizes CARLOS-SEC only -> removes CARLOS-SEC alerts, preserves MARIA-SEC alerts
+      const sanitizeCarlos = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tag: 'CARLOS-SEC', scope: 'account' }),
+      });
+      assert.strictEqual(sanitizeCarlos.status, 200);
+      const carlosData = await sanitizeCarlos.json();
+      assert.strictEqual(carlosData.ok, true);
+      assert.ok(carlosData.removedCount >= 1, `Expected >= 1 removed alert for CARLOS-SEC`);
+      assert.strictEqual(
+        carlosData.state.securityAlerts.some(
+          (a) => a.referralCode === 'CARLOS-SEC' || a.actorTag === 'CARLOS-SEC'
+        ),
+        false,
+        'CARLOS-SEC alerts should be completely purged'
+      );
+      assert.strictEqual(
+        carlosData.state.securityAlerts.some((a) => a.referralCode === 'MARIA-SEC'),
+        true,
+        'MARIA-SEC alerts must remain intact'
+      );
+
+      // Leader 1 calls scope='all' -> purges Leader 1's remaining alerts, does NOT touch Leader 2's LUIS-L2 alert
+      const leader1All = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ scope: 'all' }),
+      });
+      assert.strictEqual(leader1All.status, 200);
+      const leader1AllData = await leader1All.json();
+      assert.strictEqual(leader1AllData.ok, true);
+      assert.ok(leader1AllData.removedCount >= 1);
+      assert.strictEqual(leader1AllData.state.securityAlerts.length, 0);
+
+      // Verify Leader 2 still has LUIS-L2 alert intact
+      const l2AlertsRes = await fetch(`${baseUrl}/api/security/alerts`, {
+        headers: { Authorization: `Bearer ${leader2Token}` },
+      });
+      assert.strictEqual(l2AlertsRes.status, 200);
+      const l2Alerts = (await l2AlertsRes.json()).alerts;
+      assert.ok(
+        l2Alerts.some((a) => a.referralCode === 'LUIS-L2'),
+        'Leader 2 alerts must NOT be affected by Leader 1 scope=all sanitize'
+      );
+
+      // ai_manager calls scope='all' -> purges ALL remaining alerts globally (zero password)
+      const aiAll = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${aiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ scope: 'all' }),
+      });
+      assert.strictEqual(aiAll.status, 200);
+      const aiAllData = await aiAll.json();
+      assert.strictEqual(aiAllData.ok, true);
+      assert.ok(aiAllData.removedCount >= 1);
+      assert.strictEqual(aiAllData.state.securityAlerts.length, 0);
+    });
+  });
 });

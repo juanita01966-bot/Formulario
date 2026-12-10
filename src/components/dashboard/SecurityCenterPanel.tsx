@@ -44,6 +44,12 @@ interface SecurityCenterPanelProps {
     reviewNote?: string
   ) => Promise<void>;
   onBulkAction: (action: 'mark_all_reviewed' | 'clear_resolved') => Promise<void>;
+  onSanitizeAccount?: (payload: {
+    tag?: string;
+    accountId?: string;
+    actorName?: string;
+    scope?: 'account' | 'all';
+  }) => Promise<void>;
   onJumpToLead?: (leadId: string) => void;
   onBusyChange?: (busy: boolean) => void;
 }
@@ -148,6 +154,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   referrers,
   onUpdateAlertStatus,
   onBulkAction,
+  onSanitizeAccount,
   onJumpToLead,
   onBusyChange,
 }) => {
@@ -158,6 +165,8 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState<'mark_all_reviewed' | 'clear_resolved' | null>(null);
+  const [sanitizingKey, setSanitizingKey] = useState<string | null>(null);
+  const [confirmSanitizeAll, setConfirmSanitizeAll] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -230,6 +239,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   const vendedorRadar = useMemo(() => {
     interface VendedorRow {
       key: string;
+      accountId?: string;
       name: string;
       tag: string;
       active: boolean;
@@ -251,6 +261,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
       if (!tag) continue;
       byTag.set(tag, {
         key: acc.id || tag,
+        accountId: acc.id || undefined,
         name: acc.displayName || acc.username,
         tag,
         active: acc.active,
@@ -304,6 +315,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
     }
 
     for (const alert of alerts) {
+      if (alert.status === 'dismissed') continue;
       const candidateTags = new Set<string>();
       const refTag = normalizeKey(alert.referralCode);
       const actorTag = normalizeKey(alert.actorTag);
@@ -363,6 +375,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   const telemarketingRadar = useMemo(() => {
     interface OperatorRow {
       key: string;
+      accountId?: string;
       name: string;
       tag: string;
       active: boolean;
@@ -388,6 +401,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
       const canonical = acc.id || acc.username.toLowerCase();
       byKey.set(canonical, {
         key: canonical,
+        accountId: acc.id || undefined,
         name: acc.displayName || acc.username,
         tag: normalizeKey(acc.tag || acc.username),
         active: acc.active,
@@ -484,6 +498,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
     }
 
     for (const alert of alerts) {
+      if (alert.status === 'dismissed') continue;
       if (alert.category !== 'telemarketing' && alert.actorRole !== 'telemarketing') continue;
       const op = resolveOrCreateOperator(alert.actorName, alert.actorTag);
       if (!op) continue;
@@ -548,6 +563,21 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
 
   const totalLeakageDetected =
     counts.leakageAlertsTotal + telemarketingRadar.sellerBiasFlags.length;
+
+  const hasElevatedOrAlerts = useMemo(() => {
+    if (alerts.length > 0) return true;
+    if (vendedorRadar.some((r) => r.risk !== 'low' || r.totalAlerts > 0 || r.openAlerts > 0)) {
+      return true;
+    }
+    if (
+      telemarketingRadar.operators.some(
+        (op) => op.risk !== 'low' || op.openAlerts > 0 || op.rapidAlerts > 0
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }, [alerts.length, vendedorRadar, telemarketingRadar.operators]);
 
   // ---------------------------------------------------------------------------
   // Filtered Forensic Alerts Feed
@@ -615,7 +645,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   };
 
   const handleAlertStatusChange = async (id: string, status: SecurityAlertStatus) => {
-    if (busyId || bulkBusy) return;
+    if (busyId || bulkBusy || sanitizingKey) return;
     setBusyId(id);
     onBusyChange?.(true);
     try {
@@ -639,7 +669,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   };
 
   const handleBulk = async (action: 'mark_all_reviewed' | 'clear_resolved') => {
-    if (busyId || bulkBusy) return;
+    if (busyId || bulkBusy || sanitizingKey) return;
     setBulkBusy(action);
     onBusyChange?.(true);
     try {
@@ -657,6 +687,34 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
       );
     } finally {
       setBulkBusy(null);
+      onBusyChange?.(false);
+    }
+  };
+
+  const handleSanitize = async (
+    key: string,
+    payload: { tag?: string; accountId?: string; actorName?: string; scope?: 'account' | 'all' },
+    label?: string
+  ) => {
+    if (!onSanitizeAccount || busyId || bulkBusy || sanitizingKey) return;
+    setSanitizingKey(key);
+    onBusyChange?.(true);
+    try {
+      await onSanitizeAccount(payload);
+      setConfirmSanitizeAll(false);
+      showTemporaryFeedback(
+        'success',
+        payload.scope === 'all'
+          ? 'Todas las cuentas fueron saneadas y restauradas a Riesgo bajo.'
+          : `Cuenta "${label || payload.actorName || payload.tag || 'seleccionada'}" saneada a Riesgo bajo.`
+      );
+    } catch (err) {
+      showTemporaryFeedback(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo sanear la cuenta.'
+      );
+    } finally {
+      setSanitizingKey(null);
       onBusyChange?.(false);
     }
   };
@@ -695,9 +753,20 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0">
+            {onSanitizeAccount && hasElevatedOrAlerts && (
+              <button
+                type="button"
+                disabled={Boolean(bulkBusy) || Boolean(busyId) || Boolean(sanitizingKey)}
+                onClick={() => setConfirmSanitizeAll((prev) => !prev)}
+                className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-emerald-400/90 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <Sparkles className="h-4 w-4 shrink-0" />
+                <span>{sanitizingKey === 'all' ? 'Saneando...' : 'Sanear cuentas'}</span>
+              </button>
+            )}
             <button
               type="button"
-              disabled={counts.open === 0 || Boolean(bulkBusy) || Boolean(busyId)}
+              disabled={counts.open === 0 || Boolean(bulkBusy) || Boolean(busyId) || Boolean(sanitizingKey)}
               onClick={() => void handleBulk('mark_all_reviewed')}
               className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-emerald-300/80 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
@@ -706,7 +775,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             </button>
             <button
               type="button"
-              disabled={counts.resolved === 0 || Boolean(bulkBusy) || Boolean(busyId)}
+              disabled={counts.resolved === 0 || Boolean(bulkBusy) || Boolean(busyId) || Boolean(sanitizingKey)}
               onClick={() => void handleBulk('clear_resolved')}
               className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-slate-300/80 bg-slate-100 hover:bg-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
@@ -715,6 +784,35 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {confirmSanitizeAll && onSanitizeAccount && (
+          <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-emerald-300/90 bg-emerald-50/90 px-3.5 py-2.5">
+            <div className="flex items-start sm:items-center gap-2 text-xs font-semibold text-emerald-900">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5 sm:mt-0" />
+              <span>¿Limpiar alertas de prueba y dejar cuentas en Riesgo bajo?</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={Boolean(sanitizingKey)}
+                onClick={() => void handleSanitize('all', { scope: 'all' })}
+                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/80 bg-emerald-600 hover:bg-emerald-700 px-3 py-1 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                data-preserve-surface="true"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>{sanitizingKey === 'all' ? 'Saneando...' : 'Sí, sanear'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(sanitizingKey)}
+                onClick={() => setConfirmSanitizeAll(false)}
+                className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-slate-300 bg-white/80 hover:bg-white px-3 py-1 text-xs font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
 
         {feedback && (
           <div
@@ -860,11 +958,39 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           )}
                         </div>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
-                      >
-                        Riesgo {riskMeta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
+                        >
+                          Riesgo {riskMeta.label}
+                        </span>
+                        {onSanitizeAccount &&
+                          (row.risk !== 'low' || row.totalAlerts > 0 || row.openAlerts > 0) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(sanitizingKey) || Boolean(bulkBusy) || Boolean(busyId)}
+                              onClick={() =>
+                                void handleSanitize(
+                                  `vendedor:${row.key}`,
+                                  {
+                                    tag: row.tag,
+                                    ...(row.accountId ? { accountId: row.accountId } : {}),
+                                    actorName: row.name,
+                                    scope: 'account',
+                                  },
+                                  row.name
+                                )
+                              }
+                              title={`Sanear cuenta ${row.name} a Riesgo bajo`}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                              <ShieldCheck className="h-3 w-3 shrink-0" />
+                              <span>
+                                {sanitizingKey === `vendedor:${row.key}` ? 'Saneando...' : 'Sanear'}
+                              </span>
+                            </button>
+                          )}
+                      </div>
                     </div>
 
                     <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 text-[11px]">
@@ -983,11 +1109,39 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           </span>
                         )}
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
-                      >
-                        Riesgo {riskMeta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
+                        >
+                          Riesgo {riskMeta.label}
+                        </span>
+                        {onSanitizeAccount &&
+                          (op.risk !== 'low' || op.openAlerts > 0 || op.rapidAlerts > 0) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(sanitizingKey) || Boolean(bulkBusy) || Boolean(busyId)}
+                              onClick={() =>
+                                void handleSanitize(
+                                  `tele:${op.key}`,
+                                  {
+                                    ...(op.accountId ? { accountId: op.accountId } : {}),
+                                    ...(op.tag ? { tag: op.tag } : {}),
+                                    actorName: op.name,
+                                    scope: 'account',
+                                  },
+                                  op.name
+                                )
+                              }
+                              title={`Sanear cuenta ${op.name} a Riesgo bajo`}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                              <ShieldCheck className="h-3 w-3 shrink-0" />
+                              <span>
+                                {sanitizingKey === `tele:${op.key}` ? 'Saneando...' : 'Sanear'}
+                              </span>
+                            </button>
+                          )}
+                      </div>
                     </div>
 
                     <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 text-[11px]">
@@ -1152,7 +1306,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
           <div className="space-y-2.5">
             {paginatedAlerts.map((alert) => {
               const sevMeta = SEVERITY_META[alert.severity] || SEVERITY_META.info;
-              const isRowBusy = busyId === alert.id || Boolean(bulkBusy);
+              const isRowBusy = busyId === alert.id || Boolean(bulkBusy) || Boolean(sanitizingKey);
               return (
                 <article
                   key={alert.id}

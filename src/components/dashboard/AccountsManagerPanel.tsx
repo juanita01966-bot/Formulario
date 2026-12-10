@@ -526,7 +526,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     if (!passwordModalAccount || pSubmitting) return;
     setPError(null);
 
-    if (!pCurrent) {
+    if (!isAiManager && !pCurrent) {
       setPError('Ingresa la contraseña antigua del usuario.');
       return;
     }
@@ -534,18 +534,26 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       setPError('La nueva contraseña debe tener al menos 8 caracteres.');
       return;
     }
-    if (pNew !== pConfirm) {
+    if ((!isAiManager && pNew !== pConfirm) || (isAiManager && pConfirm && pNew !== pConfirm)) {
       setPError('La nueva contraseña y su confirmación no coinciden.');
       return;
     }
 
     setPSubmitting(true);
     try {
-      const msg = await onUpdateAccountPassword(passwordModalAccount.id, {
-        currentPassword: pCurrent,
-        newPassword: pNew,
-        confirmNewPassword: pConfirm,
-      });
+      const msg = await onUpdateAccountPassword(
+        passwordModalAccount.id,
+        isAiManager
+          ? {
+              newPassword: pNew,
+              ...(pConfirm ? { confirmNewPassword: pConfirm } : {}),
+            }
+          : {
+              currentPassword: pCurrent,
+              newPassword: pNew,
+              confirmNewPassword: pConfirm,
+            }
+      );
       setPasswordModalAccount(null);
       setBanner({
         type: 'success',
@@ -1663,7 +1671,15 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 </button>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                {isAiManager ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4CA73]/40 bg-[#F4CA73]/12 px-2.5 py-1 text-[10.5px] font-bold tracking-wide text-[#F4CA73]">
+                    <Crown className="h-3 w-3 shrink-0" />
+                    Autoridad Suprema · Sin clave previa
+                  </span>
+                ) : (
+                  <span />
+                )}
                 <button
                   type="button"
                   onClick={() => setPShow((prev) => !prev)}
@@ -1675,24 +1691,26 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               </div>
 
               <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
-                    Contraseña antigua *
-                  </label>
-                  <input
-                    type={pShow ? 'text' : 'password'}
-                    required
-                    autoFocus
-                    disabled={pSubmitting}
-                    value={pCurrent}
-                    onChange={(e) => {
-                      setPCurrent(e.target.value);
-                      setPError(null);
-                    }}
-                    placeholder="Ingresa la contraseña actual de la cuenta"
-                    className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
-                  />
-                </div>
+                {!isAiManager && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
+                      Contraseña antigua *
+                    </label>
+                    <input
+                      type={pShow ? 'text' : 'password'}
+                      required
+                      autoFocus
+                      disabled={pSubmitting}
+                      value={pCurrent}
+                      onChange={(e) => {
+                        setPCurrent(e.target.value);
+                        setPError(null);
+                      }}
+                      placeholder="Ingresa la contraseña actual de la cuenta"
+                      className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
@@ -1701,6 +1719,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   <input
                     type={pShow ? 'text' : 'password'}
                     required
+                    autoFocus={isAiManager}
                     disabled={pSubmitting}
                     value={pNew}
                     onChange={(e) => {
@@ -1714,18 +1733,24 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
-                    Confirmar nueva contraseña *
+                    {isAiManager
+                      ? 'Confirmar nueva contraseña (opcional)'
+                      : 'Confirmar nueva contraseña *'}
                   </label>
                   <input
                     type={pShow ? 'text' : 'password'}
-                    required
+                    required={!isAiManager}
                     disabled={pSubmitting}
                     value={pConfirm}
                     onChange={(e) => {
                       setPConfirm(e.target.value);
                       setPError(null);
                     }}
-                    placeholder="Repite la nueva contraseña"
+                    placeholder={
+                      isAiManager
+                        ? 'Opcional — repite la nueva contraseña'
+                        : 'Repite la nueva contraseña'
+                    }
                     className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
                   />
                 </div>

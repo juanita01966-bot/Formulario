@@ -1322,14 +1322,13 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
         captured: true,
       });
 
-      // C) Update password via POST /api/accounts/:id/password -> vault updates
+      // C) Update password via POST /api/accounts/:id/password with ONLY newPassword (zero currentPassword/confirmNewPassword) -> vault updates
       const updatedPass1 = 'VaultRotatedViaPwd2026!';
       const pwdUpdRes = await fetch(`${baseUrl}/api/accounts/${createdAcc.id}/password`, {
         method: 'POST',
         headers: aiHeaders,
         body: JSON.stringify({
           newPassword: updatedPass1,
-          confirmNewPassword: updatedPass1,
         }),
       });
       assert.strictEqual(pwdUpdRes.status, 200);
@@ -1342,12 +1341,26 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(revealAfterPwd.captured, true);
       assert.strictEqual(revealAfterPwd.password, updatedPass1);
 
-      // D) Update password via POST /api/ai-manager/accounts/:id/credentials -> vault updates
+      // Verify regular admin STILL must provide currentPassword on POST /api/accounts/:id/password
+      const adminNoCurrentRes = await fetch(`${baseUrl}/api/accounts/${createdAcc.id}/password`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminCiprianToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          newPassword: 'AdminShouldFail2026!',
+          confirmNewPassword: 'AdminShouldFail2026!',
+        }),
+      });
+      assert.strictEqual(adminNoCurrentRes.status, 400);
+
+      // D) Update password via PATCH /api/ai-manager/accounts/:id/credentials with ONLY newPassword -> vault updates
       const updatedPass2 = 'VaultRotatedViaAiCreds2027!';
       const aiCredsRes = await fetch(
         `${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/credentials`,
         {
-          method: 'POST',
+          method: 'PATCH',
           headers: aiHeaders,
           body: JSON.stringify({ newPassword: updatedPass2 }),
         }
@@ -1362,14 +1375,13 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(revealAfterAiCreds.captured, true);
       assert.strictEqual(revealAfterAiCreds.password, updatedPass2);
 
-      // E) Update admin password via POST /api/accounts/:id/admin-password -> vault updates
+      // E) Update admin password via POST /api/accounts/:id/admin-password with ONLY newPassword -> vault updates
       const updatedAdminPass = 'KevinAdminVault2028!';
       const admPwdRes = await fetch(`${baseUrl}/api/accounts/${secondAdminId}/admin-password`, {
         method: 'POST',
         headers: aiHeaders,
         body: JSON.stringify({
           newPassword: updatedAdminPass,
-          confirmNewPassword: updatedAdminPass,
         }),
       });
       assert.strictEqual(admPwdRes.status, 200);
@@ -1382,7 +1394,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(revealAdminAfterPwd.captured, true);
       assert.strictEqual(revealAdminAfterPwd.password, updatedAdminPass);
 
-      // F) Update admin password via POST /api/auth/update-credentials -> vault updates
+      // F) Update admin password via POST /api/auth/update-credentials with ONLY newPassword -> vault updates
       const updatedAdminPass2 = 'KevinUpdateCreds2029!';
       const updCredsRes = await fetch(`${baseUrl}/api/auth/update-credentials`, {
         method: 'POST',
@@ -1390,7 +1402,6 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
         body: JSON.stringify({
           targetAccountId: secondAdminId,
           newPassword: updatedAdminPass2,
-          confirmNewPassword: updatedAdminPass2,
         }),
       });
       assert.strictEqual(updCredsRes.status, 200);

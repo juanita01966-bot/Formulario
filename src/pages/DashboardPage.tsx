@@ -52,6 +52,7 @@ import {
   logoutDsbSession,
   resetAllWorkspaceData,
   resetDefaultGifts,
+  sanitizeAccountRisk,
   updateAccount,
   updateAccountPassword,
   updateAdminAccountPassword,
@@ -1135,6 +1136,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     action: 'mark_all_reviewed' | 'clear_resolved'
   ) => {
     const res = await bulkUpdateSecurityAlerts(action);
+    onStateChange(res.state);
+  };
+
+  const handleSanitizeAccountRisk = async (payload: {
+    tag?: string;
+    accountId?: string;
+    actorName?: string;
+    scope?: 'account' | 'all';
+  }) => {
+    const res = await sanitizeAccountRisk(payload);
     onStateChange(res.state);
   };
 
@@ -2443,6 +2454,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     userRole={userRole}
                     onUpdateAlertStatus={handleUpdateSecurityAlertStatus}
                     onBulkAction={handleBulkSecurityAlertsAction}
+                    onSanitizeAccount={handleSanitizeAccountRisk}
                     onJumpToLead={handleJumpToLeadFromSecurity}
                     onBusyChange={setSecurityBusy}
                   />

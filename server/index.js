@@ -6308,7 +6308,11 @@ app.post('/api/auth/update-credentials', requireAiManagerForAdminCreds, async (r
             error: 'La nueva contraseña debe tener al menos 8 caracteres.',
           });
         }
-        if (confirmNewPassword !== undefined && confirmNewPassword !== newPassword) {
+        if (
+          confirmNewPassword !== undefined &&
+          confirmNewPassword !== '' &&
+          confirmNewPassword !== newPassword
+        ) {
           return res.status(400).json({
             error: 'La confirmación de la nueva contraseña no coincide.',
           });
@@ -7092,7 +7096,15 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
   if (typeof newPassword !== 'string' || newPassword.length < 8) {
     return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' });
   }
-  if (typeof confirmNewPassword !== 'string' || newPassword !== confirmNewPassword) {
+  if (isAiManager) {
+    if (
+      confirmNewPassword !== undefined &&
+      confirmNewPassword !== '' &&
+      newPassword !== confirmNewPassword
+    ) {
+      return res.status(400).json({ error: 'La confirmación de la nueva contraseña no coincide.' });
+    }
+  } else if (typeof confirmNewPassword !== 'string' || newPassword !== confirmNewPassword) {
     return res.status(400).json({ error: 'La confirmación de la nueva contraseña no coincide.' });
   }
 
@@ -7182,9 +7194,28 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
         { store: USE_SUPABASE ? undefined : store }
       );
 
+      const isSelf = String(updatedAccount.id) === String(req.dsbSession.userId);
+      let freshSessionToken;
+      if (isSelf) {
+        const auth = ensureAuthStore();
+        const signingSecret = getSigningSecret(auth);
+        freshSessionToken = signToken(
+          {
+            scope: 'dsb_session',
+            userId: updatedAccount.id,
+            user: updatedAccount.username,
+            role: updatedAccount.role,
+            tokenVersion: updatedAccount.tokenVersion,
+            exp: Date.now() + 8 * 60 * 60 * 1000,
+          },
+          signingSecret
+        );
+      }
+
       return res.json({
         ok: true,
         account: sanitizeAccountForClient(updatedAccount, store.referrers, accounts),
+        ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
         message: 'Contraseña actualizada correctamente.',
       });
     } catch (err) {
@@ -7206,7 +7237,11 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
       error: 'La nueva contraseña de administrador debe tener al menos 8 caracteres.',
     });
   }
-  if (confirmNewPassword !== undefined && confirmNewPassword !== newPassword) {
+  if (
+    confirmNewPassword !== undefined &&
+    confirmNewPassword !== '' &&
+    confirmNewPassword !== newPassword
+  ) {
     return res.status(400).json({
       error: 'La confirmación de la nueva contraseña no coincide.',
     });
@@ -13423,6 +13458,359 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
   });
 });
 
+app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const rawTag = typeof body.tag === 'string' ? body.tag.trim() : '';
+  const rawAccountId = typeof body.accountId === 'string' ? body.accountId.trim() : '';
+  const rawActorName = typeof body.actorName === 'string' ? body.actorName.trim() : '';
+  const requestedScope = body.scope === 'all' || body.scope === 'account' ? body.scope : null;
+
+  const isAllScope =
+    requestedScope === 'all' || (!rawTag && !rawAccountId && !rawActorName);
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const currentAlerts = Array.isArray(store.securityAlerts)
+        ? store.securityAlerts.map(normalizeSecurityAlertRecord).filter(Boolean)
+        : [];
+      const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
+      const isAiManager = req.dsbSession?.role === 'ai_manager';
+      const leaderScopeId =
+        !isAiManager && req.dsbSession?.userId ? String(req.dsbSession.userId) : null;
+
+      const alertInScope = (item) => {
+        if (!leaderScopeId) return true;
+        if (isAiManagerHiddenSecurityAlert(item)) return false;
+        return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
+      };
+
+      const normTagKey = (value) => {
+        if (typeof value !== 'string' || !value.trim()) return '';
+        return normalizeReferralCode(value) || value.trim().toUpperCase();
+      };
+
+      const removedIds = [];
+      let nextAlerts = currentAlerts;
+      let sanitizeActivity;
+
+      if (isAllScope) {
+        nextAlerts = currentAlerts.filter((item) => {
+          if (alertInScope(item)) {
+            removedIds.push(item.id);
+            return false;
+          }
+          return true;
+        });
+
+        // Clear in-memory fraud rate trackers (global for ai_manager, scoped for admin/Líder)
+        if (!leaderScopeId) {
+          vendedorActivityTracker.clear();
+          teleReposoTracker.clear();
+          teleScheduleTracker.clear();
+          alertDedupBuckets.clear();
+        } else {
+          const scopedAccountIds = new Set([leaderScopeId]);
+          const scopedTags = new Set();
+          for (const acc of accounts) {
+            if (!acc || !acc.id) continue;
+            if (
+              acc.id === leaderScopeId ||
+              getEffectiveAccountLeaderId(acc, accounts) === leaderScopeId
+            ) {
+              scopedAccountIds.add(acc.id);
+              const t = normTagKey(acc.tag || acc.username);
+              if (t) scopedTags.add(t);
+            }
+          }
+          for (const accId of scopedAccountIds) {
+            vendedorActivityTracker.delete(accId);
+            teleReposoTracker.delete(accId);
+            teleScheduleTracker.delete(accId);
+          }
+          for (const key of Array.from(alertDedupBuckets.keys())) {
+            let shouldDelete = false;
+            for (const accId of scopedAccountIds) {
+              if (key.includes(accId)) {
+                shouldDelete = true;
+                break;
+              }
+            }
+            if (!shouldDelete) {
+              const upperKey = key.toUpperCase();
+              for (const tag of scopedTags) {
+                if (upperKey.includes(tag)) {
+                  shouldDelete = true;
+                  break;
+                }
+              }
+            }
+            if (shouldDelete) alertDedupBuckets.delete(key);
+          }
+        }
+
+        sanitizeActivity = {
+          action: 'security_alert_updated',
+          category: 'security',
+          ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+          leaderAccountId: leaderScopeId,
+          summary: `${reviewerName} saneó todas las cuentas y eliminó ${removedIds.length} alerta(s) de seguridad.`,
+          fromState: null,
+          toState: 'sanitized',
+          targetType: 'security',
+          targetId: null,
+          targetLabel: 'Saneamiento general de cuentas',
+          metadata: {
+            scope: 'all',
+            removedCount: removedIds.length,
+          },
+        };
+      } else {
+        // Resolve target account and/or referrer
+        const targetTagKey = normTagKey(rawTag);
+        const lowerActorName = rawActorName.toLowerCase();
+
+        const matchedAccount =
+          (rawAccountId && accounts.find((a) => a && a.id === rawAccountId)) ||
+          (targetTagKey &&
+            accounts.find(
+              (a) =>
+                a &&
+                (normTagKey(a.tag) === targetTagKey || normTagKey(a.username) === targetTagKey)
+            )) ||
+          (lowerActorName &&
+            accounts.find(
+              (a) =>
+                a &&
+                (String(a.username || '').trim().toLowerCase() === lowerActorName ||
+                  String(a.displayName || '').trim().toLowerCase() === lowerActorName)
+            )) ||
+          null;
+
+        const referrersList = Array.isArray(store.referrers) ? store.referrers : [];
+        const matchedReferrer =
+          (rawAccountId && referrersList.find((r) => r && r.id === rawAccountId)) ||
+          (targetTagKey &&
+            referrersList.find((r) => r && normTagKey(r.code) === targetTagKey)) ||
+          (lowerActorName &&
+            referrersList.find(
+              (r) => r && String(r.name || '').trim().toLowerCase() === lowerActorName
+            )) ||
+          null;
+
+        // Enforce strict leader ownership for admin (Líder)
+        if (leaderScopeId) {
+          if (matchedAccount) {
+            if (matchedAccount.role === 'ai_manager') {
+              return res.status(403).json({
+                error: 'No tienes permisos para sanear esta cuenta.',
+              });
+            }
+            const accountLeaderId =
+              matchedAccount.role === 'admin'
+                ? matchedAccount.id
+                : getEffectiveAccountLeaderId(matchedAccount, accounts);
+            if (accountLeaderId && accountLeaderId !== leaderScopeId) {
+              return res.status(403).json({
+                error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+              });
+            }
+          } else if (matchedReferrer) {
+            const refLeaderId = getEffectiveReferrerLeaderId(matchedReferrer, accounts);
+            if (refLeaderId && refLeaderId !== leaderScopeId) {
+              return res.status(403).json({
+                error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+              });
+            }
+          }
+        }
+
+        const tagSet = new Set();
+        const nameSet = new Set();
+
+        if (targetTagKey) tagSet.add(targetTagKey);
+        if (rawTag) nameSet.add(rawTag.toLowerCase());
+        if (lowerActorName) nameSet.add(lowerActorName);
+
+        if (matchedAccount) {
+          const accTag = normTagKey(matchedAccount.tag);
+          const accUserTag = normTagKey(matchedAccount.username);
+          if (accTag) tagSet.add(accTag);
+          if (accUserTag) tagSet.add(accUserTag);
+          if (matchedAccount.username) {
+            nameSet.add(String(matchedAccount.username).trim().toLowerCase());
+          }
+          if (matchedAccount.displayName) {
+            nameSet.add(String(matchedAccount.displayName).trim().toLowerCase());
+          }
+          if (matchedAccount.tag) {
+            nameSet.add(String(matchedAccount.tag).trim().toLowerCase());
+          }
+        }
+
+        if (matchedReferrer) {
+          const refTag = normTagKey(matchedReferrer.code);
+          if (refTag) tagSet.add(refTag);
+          if (matchedReferrer.name) {
+            nameSet.add(String(matchedReferrer.name).trim().toLowerCase());
+          }
+          if (matchedReferrer.code) {
+            nameSet.add(String(matchedReferrer.code).trim().toLowerCase());
+          }
+        }
+
+        const matchesAccountIdentifiers = (item) => {
+          const aTag = normTagKey(item.actorTag);
+          if (aTag && tagSet.has(aTag)) return true;
+          const rTag = normTagKey(item.referralCode);
+          if (rTag && tagSet.has(rTag)) return true;
+          const aName = String(item.actorName || '').trim().toLowerCase();
+          if (aName && nameSet.has(aName)) return true;
+          const aTagLower = String(item.actorTag || '').trim().toLowerCase();
+          if (aTagLower && nameSet.has(aTagLower)) return true;
+          return false;
+        };
+
+        // If no account/referrer record was resolved for a Líder, deny if matching alerts belong exclusively to another Líder
+        if (leaderScopeId && !matchedAccount && !matchedReferrer) {
+          const hasForeignMatch = currentAlerts.some(
+            (item) => matchesAccountIdentifiers(item) && !alertInScope(item)
+          );
+          const hasOwnedMatch = currentAlerts.some(
+            (item) => matchesAccountIdentifiers(item) && alertInScope(item)
+          );
+          if (hasForeignMatch && !hasOwnedMatch) {
+            return res.status(403).json({
+              error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+            });
+          }
+        }
+
+        nextAlerts = currentAlerts.filter((item) => {
+          if (alertInScope(item) && matchesAccountIdentifiers(item)) {
+            removedIds.push(item.id);
+            return false;
+          }
+          return true;
+        });
+
+        // Clear in-memory fraud rate trackers for this account
+        const trackerIds = new Set();
+        if (matchedAccount?.id) trackerIds.add(matchedAccount.id);
+        if (rawAccountId) trackerIds.add(rawAccountId);
+        for (const tid of trackerIds) {
+          vendedorActivityTracker.delete(tid);
+          teleReposoTracker.delete(tid);
+          teleScheduleTracker.delete(tid);
+        }
+        for (const key of Array.from(alertDedupBuckets.keys())) {
+          let shouldDelete = false;
+          for (const tid of trackerIds) {
+            if (key.includes(tid)) {
+              shouldDelete = true;
+              break;
+            }
+          }
+          if (!shouldDelete) {
+            const upperKey = key.toUpperCase();
+            for (const tag of tagSet) {
+              if (upperKey.includes(tag)) {
+                shouldDelete = true;
+                break;
+              }
+            }
+          }
+          if (shouldDelete) alertDedupBuckets.delete(key);
+        }
+
+        const targetLabel =
+          matchedAccount?.displayName ||
+          matchedAccount?.username ||
+          matchedReferrer?.name ||
+          rawActorName ||
+          rawTag ||
+          rawAccountId ||
+          'Cuenta';
+
+        sanitizeActivity = {
+          action: 'security_alert_updated',
+          category: 'security',
+          ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+          leaderAccountId: leaderScopeId,
+          summary: `${reviewerName} saneó la cuenta "${targetLabel}" y eliminó ${removedIds.length} alerta(s) de seguridad.`,
+          fromState: null,
+          toState: 'sanitized',
+          targetType: 'account',
+          targetId: matchedAccount?.id || matchedReferrer?.id || rawAccountId || null,
+          targetLabel,
+          metadata: {
+            scope: 'account',
+            tag: targetTagKey || matchedAccount?.tag || matchedReferrer?.code || null,
+            removedCount: removedIds.length,
+          },
+        };
+      }
+
+      if (USE_SUPABASE) {
+        saveFallbackSecurityAlerts(nextAlerts);
+        if (!securityAlertsTableMissing) {
+          try {
+            if (isAllScope && !leaderScopeId) {
+              await supabaseRest('security_alerts?id=not.is.null', { method: 'DELETE' });
+            } else {
+              for (const alertId of removedIds) {
+                await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
+                  method: 'DELETE',
+                });
+              }
+            }
+          } catch (err) {
+            if (isMissingSecurityAlertsTableError(err)) {
+              securityAlertsTableMissing = true;
+            } else {
+              throw err;
+            }
+          }
+        }
+        await recordActivityLog(sanitizeActivity);
+        const updatedStore = await getActiveStore();
+        const sanitized = sanitizeStateForClient(
+          updatedStore,
+          req.dsbSession,
+          req.dsbSession?.role || 'admin',
+          accounts
+        );
+        return res.json({
+          ok: true,
+          removedCount: removedIds.length,
+          alerts: sanitized.securityAlerts,
+          state: sanitized,
+        });
+      }
+
+      store.securityAlerts = nextAlerts.slice(0, MAX_SECURITY_ALERTS);
+      await recordActivityLog(sanitizeActivity, { store });
+      writeStore(store);
+      const sanitized = sanitizeStateForClient(
+        store,
+        req.dsbSession,
+        req.dsbSession?.role || 'admin',
+        accounts
+      );
+      return res.json({
+        ok: true,
+        removedCount: removedIds.length,
+        alerts: sanitized.securityAlerts,
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('POST /api/security/sanitize-account', err);
+      return res.status(503).json({ error: 'No se pudo sanear la cuenta.' });
+    }
+  });
+});
+
 // ----------------------------------------------------------------------------
 // Exclusive AI Manager Control Endpoints (/api/ai-manager/*)
 // ----------------------------------------------------------------------------
@@ -13519,7 +13907,7 @@ app.patch('/api/ai-manager/process-controls', requireAiManagerRole, async (req, 
   });
 });
 
-app.post('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, async (req, res) => {
+async function handleAiManagerUpdateAccountCredentials(req, res) {
   applyNoStoreHeaders(res);
   const { id } = req.params;
   const { username, displayName, tag, newPassword, newPin, active, role } = req.body || {};
@@ -13730,14 +14118,17 @@ app.post('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, async
         message: 'Credenciales actualizadas correctamente por AI Manager.',
       });
     } catch (err) {
-      logServerError('POST /api/ai-manager/accounts/:id/credentials', err);
+      logServerError(`${req.method} /api/ai-manager/accounts/:id/credentials`, err);
       if (isUniqueViolationError(err)) {
         return res.status(409).json({ error: 'El usuario o tag indicado ya está en uso.' });
       }
       return res.status(503).json({ error: 'No se pudieron actualizar las credenciales de la cuenta.' });
     }
   });
-});
+}
+
+app.post('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, handleAiManagerUpdateAccountCredentials);
+app.patch('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, handleAiManagerUpdateAccountCredentials);
 
 app.get('/api/ai-manager/accounts/:id/reveal-password', requireAiManagerRole, async (req, res) => {
   applyNoStoreHeaders(res);

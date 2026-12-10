@@ -1135,7 +1135,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         showToast('error', 'La nueva contraseña AI Manager debe tener al menos 8 caracteres.');
         return;
       }
-      if (cleanPass !== selfConfirmPassword) {
+      if (selfConfirmPassword && cleanPass !== selfConfirmPassword) {
         showToast('error', 'La confirmación de contraseña no coincide.');
         return;
       }
@@ -2716,14 +2716,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
               <div className="space-y-1">
                 <label htmlFor="ai-self-pass-confirm" className="block text-xs font-bold text-[#594133]">
-                  Confirmar Nueva Contraseña
+                  Confirmar Nueva Contraseña (opcional)
                 </label>
                 <input
                   id="ai-self-pass-confirm"
                   type={showSelfPassword ? 'text' : 'password'}
                   value={selfConfirmPassword}
                   onChange={(e) => setSelfConfirmPassword(e.target.value)}
-                  placeholder="Repite la contraseña"
+                  placeholder="Opcional — repite la contraseña"
                   className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
                 />
               </div>
