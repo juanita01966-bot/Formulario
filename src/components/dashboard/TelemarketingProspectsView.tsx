@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -7,8 +8,10 @@ import {
   Calendar,
   CalendarCheck2,
   Check,
+  ChevronDown,
   Clock,
   Gift,
+  History,
   MapPin,
   MessageCircle,
   MoonStar,
@@ -17,11 +20,18 @@ import {
   PhoneCall,
   QrCode,
   Search,
+  StickyNote,
   Sun,
   Sunrise,
   X,
 } from 'lucide-react';
-import type { CallOutcome, Lead, ReferralPartner, TimeSlot } from '../../types/app';
+import type {
+  CallOutcome,
+  Lead,
+  ReferralPartner,
+  ReposoHistoryEntry,
+  TimeSlot,
+} from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
 import {
   formatAppointmentDate,
@@ -45,6 +55,25 @@ interface TelemarketingProspectsViewProps {
 }
 
 type QueueFilter = 'all' | 'pending' | 'reposo';
+
+const REPOSO_QUICK_CHIPS = [
+  'No contestó',
+  'Pidió llamar otro día',
+  'Buzón de voz',
+  'Ocupado en este momento',
+] as const;
+
+function getReposoHistory(lead: Lead): ReposoHistoryEntry[] {
+  const fromLead = Array.isArray(lead.reposoHistory) ? lead.reposoHistory : [];
+  const fromQual = Array.isArray(lead.qualification?.reposoHistory)
+    ? lead.qualification.reposoHistory
+    : [];
+  const raw = fromLead.length > 0 ? fromLead : fromQual;
+  return raw.filter(
+    (entry): entry is ReposoHistoryEntry =>
+      Boolean(entry && typeof entry.reason === 'string' && entry.reason.trim())
+  );
+}
 
 function formatDate(iso?: string | null): string {
   if (!iso) return '';
@@ -82,6 +111,12 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
 
+  // Mandatory Reposo Reason modal state
+  const [reposoModal, setReposoModal] = useState<Lead | null>(null);
+  const [reposoReasonDraft, setReposoReasonDraft] = useState('');
+  const [reposoModalError, setReposoModalError] = useState<string | null>(null);
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
@@ -90,9 +125,22 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   } | null>(null);
 
   useEffect(() => {
-    onBusyChange?.(Boolean(scheduleModal) || Boolean(submittingId));
+    onBusyChange?.(Boolean(scheduleModal) || Boolean(reposoModal) || Boolean(submittingId));
     return () => onBusyChange?.(false);
-  }, [scheduleModal, submittingId, onBusyChange]);
+  }, [scheduleModal, reposoModal, submittingId, onBusyChange]);
+
+  useEffect(() => {
+    if (!reposoModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submittingId) {
+        setReposoModal(null);
+        setReposoReasonDraft('');
+        setReposoModalError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reposoModal, submittingId]);
 
   const cyanTheme = getRoleTheme('telemarketing');
 
@@ -154,6 +202,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       const address = (lead.address || '').toLowerCase();
       const claimCode = (lead.claimCode || '').toLowerCase();
       const eventName = (lead.eventName || '').toLowerCase();
+      const reposoReasonText = (
+        lead.reposoReason ||
+        lead.qualification?.reposoReason ||
+        ''
+      ).toLowerCase();
       const attr = resolveAttribution(lead);
       const sellerStr = `${attr.sellerName || ''} ${attr.code || ''}`.toLowerCase();
       return (
@@ -161,6 +214,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         phone.includes(q) ||
         address.includes(q) ||
         eventName.includes(q) ||
+        reposoReasonText.includes(q) ||
         sellerStr.includes(q) ||
         (claimCode
           ? claimCode.includes(rawCode) || claimCode.replace(/^otn-/, '').includes(rawCode)
@@ -169,24 +223,61 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     });
   }, [queueLeads, queueFilter, search, referrerLookup]);
 
-  const handleMarkReposo = async (lead: Lead) => {
+  const handleOpenReposoModal = (lead: Lead) => {
     if (submittingId) return;
-    setSubmittingId(lead.id);
+    setFeedbackBanner(null);
+    setReposoModalError(null);
+    setReposoReasonDraft('');
+    setReposoModal(lead);
+  };
+
+  const handleCloseReposoModal = () => {
+    if (submittingId) return;
+    setReposoModalError(null);
+    setReposoReasonDraft('');
+    setReposoModal(null);
+  };
+
+  const handleApplyReposoQuickChip = (chip: string) => {
+    setReposoModalError(null);
+    setReposoReasonDraft((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return chip;
+      if (trimmed.toLowerCase().includes(chip.toLowerCase())) return prev;
+      return `${trimmed}. ${chip}`;
+    });
+  };
+
+  const handleConfirmReposo = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!reposoModal || submittingId) return;
+    const trimmed = reposoReasonDraft.trim();
+    if (trimmed.length < 3) {
+      setReposoModalError('Escribe un motivo de reposo válido (mínimo 3 caracteres).');
+      return;
+    }
+
+    const targetLead = reposoModal;
+    setSubmittingId(targetLead.id);
+    setReposoModalError(null);
     setFeedbackBanner(null);
     try {
-      await onUpdateLead(lead.id, { callOutcome: 'not_scheduled' });
+      await onUpdateLead(targetLead.id, {
+        callOutcome: 'not_scheduled',
+        reposoReason: trimmed,
+      });
+      setReposoModal(null);
+      setReposoReasonDraft('');
       setFeedbackBanner({
         type: 'reposo',
-        text: `"${lead.name}" marcado como Ya llamó · En Reposo. Permanece en naranja en tu panel para volver a llamarlo y agendar cita.`,
+        text: `"${targetLead.name}" marcado en Reposo · Motivo registrado: "${trimmed}". Permanece en naranja en tu panel para seguimiento.`,
       });
     } catch (err) {
-      setFeedbackBanner({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo marcar el prospecto en Reposo.',
-      });
+      setReposoModalError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo marcar el prospecto en Reposo.'
+      );
     } finally {
       setSubmittingId(null);
     }
@@ -450,6 +541,18 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   : undefined;
                 const attr = resolveAttribution(lead);
                 const isBusy = submittingId === lead.id;
+                const reposoHistory = getReposoHistory(lead);
+                const latestReposoEntry =
+                  reposoHistory.length > 0 ? reposoHistory[reposoHistory.length - 1] : null;
+                const reposoReason = (
+                  lead.reposoReason ||
+                  lead.qualification?.reposoReason ||
+                  latestReposoEntry?.reason ||
+                  ''
+                ).trim();
+                const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
+                const reposoAt = latestReposoEntry?.at || lead.calledAt;
+                const historyOpen = Boolean(expandedHistoryIds[lead.id]);
 
                 return (
                   <motion.div
@@ -564,8 +667,91 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           </p>
                         )}
 
+                        {/* Prominent Recorded Motivo de Reposo + Expandable History on Reposo Cards */}
+                        {isReposo && reposoReason && (
+                          <div className="rounded-xl border border-orange-300/90 bg-orange-50/90 px-3 py-2.5 text-xs text-orange-950 space-y-1.5 min-w-0 max-w-full shadow-2xs">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-orange-800">
+                                  <StickyNote className="h-3.5 w-3.5 shrink-0 text-orange-600" />
+                                  Motivo de Reposo
+                                </span>
+                                {(reposoBy || reposoAt) && (
+                                  <span className="text-[11px] font-medium text-orange-700">
+                                    {reposoBy ? `por ${reposoBy}` : ''}
+                                    {reposoBy && reposoAt ? ' · ' : ''}
+                                    {reposoAt ? formatDate(reposoAt) : ''}
+                                  </span>
+                                )}
+                              </div>
+                              {reposoHistory.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedHistoryIds((prev) => ({
+                                      ...prev,
+                                      [lead.id]: !prev[lead.id],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-orange-300/80 bg-white/80 px-2.5 py-0.5 text-[10.5px] font-bold text-orange-800 hover:bg-orange-100 transition-colors cursor-pointer shrink-0"
+                                >
+                                  <History className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    {historyOpen
+                                      ? 'Ocultar historial'
+                                      : `Ver historial (${reposoHistory.length})`}
+                                  </span>
+                                  <ChevronDown
+                                    className={`h-3 w-3 shrink-0 transition-transform ${
+                                      historyOpen ? 'rotate-180' : ''
+                                    }`}
+                                  />
+                                </button>
+                              )}
+                            </div>
+                            <p className="min-w-0 break-words leading-relaxed font-semibold whitespace-pre-wrap">
+                              “{reposoReason}”
+                            </p>
+
+                            <AnimatePresence initial={false}>
+                              {historyOpen && reposoHistory.length > 1 && (
+                                <motion.div
+                                  initial={{ opacity: 0, height: 0 }}
+                                  animate={{ opacity: 1, height: 'auto' }}
+                                  exit={{ opacity: 0, height: 0 }}
+                                  className="overflow-hidden"
+                                >
+                                  <div className="pt-1.5 mt-1.5 border-t border-orange-300/60 space-y-1.5">
+                                    {[...reposoHistory].reverse().map((entry, hIdx) => (
+                                      <div
+                                        key={`${lead.id}-tm-rh-${hIdx}-${entry.at}`}
+                                        className="rounded-lg border border-orange-200/80 bg-white/75 px-2.5 py-1.5 text-[11px] space-y-0.5"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold text-orange-700">
+                                          <span>
+                                            Intento #{reposoHistory.length - hIdx}
+                                            {entry.by ? ` · ${entry.by}` : ''}
+                                          </span>
+                                          <span>{formatDate(entry.at)}</span>
+                                        </div>
+                                        <p className="min-w-0 break-words text-orange-950 leading-snug">
+                                          {entry.reason}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+                        )}
+
                         {/* ALL old & new prospect info + Event + Qualification + Client Note */}
-                        <ProspectQualificationBadges lead={lead} showAppointment={false} />
+                        <ProspectQualificationBadges
+                          lead={lead}
+                          showAppointment={false}
+                          hideReposoNote={isReposo && Boolean(reposoReason)}
+                        />
 
                         {/* Quick Contact Bar: Llamar · WhatsApp · Ubicación (Google Maps / Waze) */}
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
@@ -609,19 +795,22 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                         </button>
 
                         {isReposo ? (
-                          <div
-                            data-preserve-surface="true"
-                            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/75 bg-orange-500/20 px-3.5 py-2 text-xs font-bold text-orange-600 text-center leading-snug"
+                          <button
+                            type="button"
+                            disabled={Boolean(submittingId)}
+                            onClick={() => handleOpenReposoModal(lead)}
+                            title="Registrar un nuevo intento de llamada / actualizar motivo de Reposo"
+                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-3.5 py-2 text-xs font-bold text-orange-800 text-center leading-snug transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <PhoneCall className="h-3.5 w-3.5 shrink-0" />
-                            <span>En Reposo · Ya se llamó</span>
-                          </div>
+                            <span>En Reposo · Nuevo intento</span>
+                          </button>
                         ) : (
                           <button
                             type="button"
                             disabled={Boolean(submittingId)}
                             data-preserve-surface="true"
-                            onClick={() => handleMarkReposo(lead)}
+                            onClick={() => handleOpenReposoModal(lead)}
                             className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
                           >
                             <PauseCircle className="h-4 w-4 shrink-0" />
@@ -841,6 +1030,202 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Mandatory "Motivo de Reposo" Modal (portaled to .dsb-theme-root) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {reposoModal && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="telemarketing-reposo-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/55 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+                onClick={handleCloseReposoModal}
+              >
+                <motion.form
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleConfirmReposo}
+                  className="dsb-glass-strong relative w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-orange-400/55 p-4 sm:p-6 shadow-2xl space-y-4"
+                >
+                  {/* Top orange accent strip */}
+                  <div
+                    aria-hidden="true"
+                    data-preserve-surface="true"
+                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600"
+                  />
+
+                  {/* Modal Header */}
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <div
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-sm"
+                      >
+                        <PauseCircle className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 block">
+                          Nota Obligatoria · Seguimiento Telemarketing
+                        </span>
+                        <h3
+                          id="telemarketing-reposo-title"
+                          className="font-serif text-base sm:text-xl font-bold text-[#1F1714] leading-snug"
+                        >
+                          Colocar en Reposo
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingId)}
+                      onClick={handleCloseReposoModal}
+                      aria-label="Cerrar ventana"
+                      className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-orange-50 cursor-pointer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  {/* Prospect Summary */}
+                  <div className="rounded-2xl border border-orange-300/65 bg-orange-50/75 px-3.5 py-2.5 text-xs space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-orange-800 shrink-0">Prospecto:</span>
+                      <strong className="text-[#1F1714] text-right min-w-0 break-words">
+                        {reposoModal.name}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-orange-800 shrink-0">Teléfono:</span>
+                      <span className="font-mono font-bold text-[#1F1714]">
+                        {reposoModal.phone || 'Sin teléfono'}
+                      </span>
+                    </div>
+                    {reposoModal.claimCode && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-orange-800 shrink-0">Orden:</span>
+                        <span className="font-mono font-bold text-orange-800">
+                          {reposoModal.claimCode}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quick Helper Chips for Mobile Speed */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-[#594133]">
+                      Respuestas rápidas (toca para agregar):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {REPOSO_QUICK_CHIPS.map((chip) => {
+                        const alreadyIncluded = reposoReasonDraft
+                          .toLowerCase()
+                          .includes(chip.toLowerCase());
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={Boolean(submittingId)}
+                            onClick={() => handleApplyReposoQuickChip(chip)}
+                            data-preserve-surface={alreadyIncluded ? 'true' : undefined}
+                            className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                              alreadyIncluded
+                                ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-2xs'
+                                : 'border-orange-300/80 bg-orange-50/85 text-orange-900 hover:bg-orange-100'
+                            }`}
+                          >
+                            + {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Mandatory Textarea */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="telemarketing-reposo-reason"
+                        className="block text-xs font-bold text-[#1F1714]"
+                      >
+                        Motivo de Reposo *
+                      </label>
+                      <span
+                        className={`text-[10.5px] font-semibold tabular-nums ${
+                          reposoReasonDraft.trim().length >= 3
+                            ? 'text-emerald-700'
+                            : 'text-orange-700'
+                        }`}
+                      >
+                        {reposoReasonDraft.trim().length >= 3
+                          ? `${reposoReasonDraft.trim().length} caracteres · Listo`
+                          : `Mínimo 3 caracteres (${reposoReasonDraft.trim().length}/3)`}
+                      </span>
+                    </div>
+                    <textarea
+                      id="telemarketing-reposo-reason"
+                      rows={3}
+                      autoFocus
+                      required
+                      maxLength={500}
+                      disabled={Boolean(submittingId)}
+                      value={reposoReasonDraft}
+                      onChange={(e) => {
+                        setReposoReasonDraft(e.target.value);
+                        setReposoModalError(null);
+                      }}
+                      placeholder="Ej. No contestó tras 2 intentos, pidió llamar el viernes en la tarde..."
+                      className="w-full rounded-xl border border-orange-300/85 bg-white/90 px-3.5 py-2.5 text-base sm:text-sm text-[#1F1714] placeholder:text-[#8A7162] focus:border-orange-500 focus:bg-white focus:ring-4 focus:ring-orange-400/20 focus:outline-none resize-none transition-all"
+                    />
+                    <p className="text-[11px] text-[#6E5341] leading-relaxed">
+                      Este motivo quedará guardado en la tarjeta del prospecto y en el historial
+                      operativo para que todo el equipo sepa qué ocurrió en la llamada.
+                    </p>
+                  </div>
+
+                  {reposoModalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{reposoModalError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingId)}
+                      onClick={handleCloseReposoModal}
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-slate-300/80 bg-white/80 px-4 py-2 text-xs font-semibold text-[#594133] hover:bg-stone-100 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={Boolean(submittingId) || reposoReasonDraft.trim().length < 3}
+                      data-preserve-surface="true"
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 hover:brightness-105 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                    >
+                      <PauseCircle className="h-4 w-4 shrink-0" />
+                      <span>
+                        {submittingId === reposoModal.id
+                          ? 'Guardando...'
+                          : 'Confirmar Reposo'}
+                      </span>
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
     </>
   );
 };

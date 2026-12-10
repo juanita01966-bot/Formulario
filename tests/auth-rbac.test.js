@@ -531,7 +531,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
           Authorization: `Bearer ${teleSessionToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'No contestó la llamada' }),
       });
       assert.strictEqual(dupMark.status, 409);
 
@@ -542,7 +542,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
           Authorization: `Bearer ${teleSessionToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'Pidió llamar la próxima semana' }),
       });
       assert.strictEqual(reposoRes.status, 200);
       const reposoData = await reposoRes.json();

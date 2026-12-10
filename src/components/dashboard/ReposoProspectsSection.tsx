@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  History,
   MapPin,
   MessageCircle,
   PauseCircle,
@@ -15,7 +16,14 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { Lead, ReferralPartner, TimeSlot, UserAccount, UserRole } from '../../types/app';
+import type {
+  Lead,
+  ReferralPartner,
+  ReposoHistoryEntry,
+  TimeSlot,
+  UserAccount,
+  UserRole,
+} from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
 import { formatAppointmentDate, formatTimeSlot } from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
@@ -45,6 +53,18 @@ function formatDateTime(iso?: string | null): string {
   }).format(d);
 }
 
+function getReposoHistoryEntries(lead: Lead): ReposoHistoryEntry[] {
+  const fromLead = Array.isArray(lead.reposoHistory) ? lead.reposoHistory : [];
+  const fromQual = Array.isArray(lead.qualification?.reposoHistory)
+    ? lead.qualification.reposoHistory
+    : [];
+  const raw = fromLead.length > 0 ? fromLead : fromQual;
+  return raw.filter(
+    (entry): entry is ReposoHistoryEntry =>
+      Boolean(entry && typeof entry.reason === 'string' && entry.reason.trim())
+  );
+}
+
 export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   leads,
   referrers = [],
@@ -54,6 +74,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   onBusyChange,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -254,6 +275,20 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                           )}`
                         : undefined;
                       const isBusy = busyId === lead.id;
+                      const reposoHistory = getReposoHistoryEntries(lead);
+                      const latestReposoEntry =
+                        reposoHistory.length > 0
+                          ? reposoHistory[reposoHistory.length - 1]
+                          : null;
+                      const reposoReason = (
+                        lead.reposoReason ||
+                        lead.qualification?.reposoReason ||
+                        latestReposoEntry?.reason ||
+                        ''
+                      ).trim();
+                      const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
+                      const reposoAt = latestReposoEntry?.at || lead.calledAt;
+                      const historyOpen = Boolean(expandedHistoryIds[lead.id]);
 
                       return (
                         <motion.div
@@ -334,7 +369,90 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                               </p>
                             )}
 
-                            <ProspectQualificationBadges lead={lead} compact showAppointment={false} />
+                            {reposoReason && (
+                              <div className="rounded-xl border border-orange-300/85 bg-orange-50/85 px-3 py-2 text-xs text-orange-950 space-y-1.5 min-w-0 max-w-full">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-orange-800">
+                                      <PauseCircle className="h-3.5 w-3.5 shrink-0 text-orange-600" />
+                                      Motivo de Reposo
+                                    </span>
+                                    {(reposoBy || reposoAt) && (
+                                      <span className="text-[11px] font-medium text-orange-700">
+                                        {reposoBy ? `por ${reposoBy}` : ''}
+                                        {reposoBy && reposoAt ? ' · ' : ''}
+                                        {reposoAt ? formatDateTime(reposoAt) : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {reposoHistory.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedHistoryIds((prev) => ({
+                                          ...prev,
+                                          [lead.id]: !prev[lead.id],
+                                        }))
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-full border border-orange-300/80 bg-white/80 px-2 py-0.5 text-[10.5px] font-bold text-orange-800 hover:bg-orange-100 transition-colors cursor-pointer shrink-0"
+                                    >
+                                      <History className="h-3 w-3 shrink-0" />
+                                      <span>
+                                        {historyOpen
+                                          ? 'Ocultar historial'
+                                          : `Historial (${reposoHistory.length})`}
+                                      </span>
+                                      <ChevronDown
+                                        className={`h-3 w-3 shrink-0 transition-transform ${
+                                          historyOpen ? 'rotate-180' : ''
+                                        }`}
+                                      />
+                                    </button>
+                                  )}
+                                </div>
+                                <p className="min-w-0 break-words leading-relaxed font-semibold whitespace-pre-wrap">
+                                  “{reposoReason}”
+                                </p>
+
+                                <AnimatePresence initial={false}>
+                                  {historyOpen && reposoHistory.length > 1 && (
+                                    <motion.div
+                                      initial={{ opacity: 0, height: 0 }}
+                                      animate={{ opacity: 1, height: 'auto' }}
+                                      exit={{ opacity: 0, height: 0 }}
+                                      className="overflow-hidden"
+                                    >
+                                      <div className="pt-1.5 mt-1.5 border-t border-orange-300/60 space-y-1.5">
+                                        {[...reposoHistory].reverse().map((entry, hIdx) => (
+                                          <div
+                                            key={`${lead.id}-rh-${hIdx}-${entry.at}`}
+                                            className="rounded-lg border border-orange-200/80 bg-white/70 px-2.5 py-1.5 text-[11px] space-y-0.5"
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold text-orange-700">
+                                              <span>
+                                                Intento #{reposoHistory.length - hIdx}
+                                                {entry.by ? ` · ${entry.by}` : ''}
+                                              </span>
+                                              <span>{formatDateTime(entry.at)}</span>
+                                            </div>
+                                            <p className="min-w-0 break-words text-orange-950 leading-snug">
+                                              {entry.reason}
+                                            </p>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            )}
+
+                            <ProspectQualificationBadges
+                              lead={lead}
+                              compact
+                              showAppointment={false}
+                              hideReposoNote
+                            />
 
                             {/* Quick contact actions: Llamar, WhatsApp, Ubicación */}
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

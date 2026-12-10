@@ -252,7 +252,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
           Authorization: `Bearer ${teleToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'No contestó la llamada' }),
       });
       assert.strictEqual(r1.status, 200);
 

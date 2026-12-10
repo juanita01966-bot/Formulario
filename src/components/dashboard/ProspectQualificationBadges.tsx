@@ -7,6 +7,7 @@ import {
   Heart,
   MoonStar,
   Package,
+  PauseCircle,
   Scale,
   Sparkles,
   Star,
@@ -16,7 +17,12 @@ import {
   Ticket,
   UserCheck,
 } from 'lucide-react';
-import type { Lead, TimeSlot } from '../../types/app';
+import type {
+  Lead,
+  LeadQualification,
+  ReposoHistoryEntry,
+  TimeSlot,
+} from '../../types/app';
 import {
   formatAppointmentDate,
   formatHouseholdRole,
@@ -28,10 +34,68 @@ export interface ProspectQualificationBadgesProps {
   lead: Lead;
   compact?: boolean;
   showAppointment?: boolean;
+  hideReposoNote?: boolean;
 }
 
 const LEGACY_MANUAL_NOTE_BOILERPLATE =
   'registrado manualmente desde dashboard operativo.';
+
+function formatReposoDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('es-ES', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function getValidUsCreditScore(q?: LeadQualification | null): number | null {
+  if (!q || typeof q.usCreditScore !== 'number' || !Number.isFinite(q.usCreditScore)) {
+    return null;
+  }
+  const rounded = Math.round(q.usCreditScore);
+  if (rounded < 300 || rounded > 850) return null;
+  return rounded;
+}
+
+function getGoldenTicketArticles(q?: LeadQualification | null): string[] {
+  if (!q) return [];
+  if (Array.isArray(q.goldenTicketArticles) && q.goldenTicketArticles.length > 0) {
+    const cleaned = q.goldenTicketArticles
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter(Boolean);
+    if (cleaned.length > 0) {
+      return Array.from(new Set(cleaned)).slice(0, 2);
+    }
+  }
+  const single = (q.goldenTicketArticle || '').trim();
+  if (!single) return [];
+  if (single.includes(' + ')) {
+    const parts = single
+      .split(' + ')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return Array.from(new Set(parts)).slice(0, 2);
+    }
+  }
+  return [single];
+}
+
+function getReposoHistory(lead: Lead): ReposoHistoryEntry[] {
+  const fromLead = Array.isArray(lead.reposoHistory) ? lead.reposoHistory : [];
+  const fromQual = Array.isArray(lead.qualification?.reposoHistory)
+    ? lead.qualification.reposoHistory
+    : [];
+  const raw = fromLead.length > 0 ? fromLead : fromQual;
+  return raw.filter(
+    (entry): entry is ReposoHistoryEntry =>
+      Boolean(entry && typeof entry.reason === 'string' && entry.reason.trim())
+  );
+}
 
 function getSlotIcon(slot?: TimeSlot | null): React.ComponentType<{ className?: string }> | null {
   if (slot === 'manana') return Sunrise;
@@ -62,36 +126,46 @@ function getUsCreditBadge(lead: Lead): {
   const q = lead.qualification;
   if (!q) return null;
 
-  const status = q.usCreditEstablished;
+  const creditScore = getValidUsCreditScore(q);
+  const scorePart = creditScore !== null ? ` · ${creditScore} pts` : '';
+  const inferredStatus: 'yes' | 'building' | 'no' | null =
+    q.usCreditEstablished ??
+    (creditScore !== null
+      ? creditScore >= 680
+        ? 'yes'
+        : creditScore >= 580
+          ? 'building'
+          : 'no'
+      : null);
   const rawLabel = (q.usCreditLabel || '').trim();
 
-  if (status === 'yes') {
+  if (inferredStatus === 'yes') {
     return {
-      label: 'Buen Crédito · Alto potencial (VIP)',
-      title: rawLabel || 'Buen crédito establecido en EE. UU. · Alto potencial (VIP)',
+      label: `Buen Crédito${scorePart} · Alto potencial (VIP)`,
+      title: `${rawLabel || 'Buen crédito establecido en EE. UU. · Alto potencial (VIP)'}${scorePart}`,
       className:
         'border-amber-300/75 bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 font-bold text-white shadow-[0_4px_12px_-4px_rgba(5,150,105,0.45)]',
       preserveSurface: true,
     };
   }
-  if (status === 'building') {
+  if (inferredStatus === 'building') {
     return {
-      label: 'Construyendo crédito · Potencial medio',
-      title: rawLabel || 'Construyendo crédito en EE. UU. · Potencial medio',
+      label: `Construyendo crédito${scorePart} · Potencial medio`,
+      title: `${rawLabel || 'Construyendo crédito en EE. UU. · Potencial medio'}${scorePart}`,
       className: 'border-amber-300/85 bg-amber-50 font-bold text-amber-950',
     };
   }
-  if (status === 'no') {
+  if (inferredStatus === 'no') {
     return {
-      label: 'Sin historial de crédito · Básico',
-      title: rawLabel || 'Sin historial de crédito en EE. UU. · Básico',
+      label: `Sin historial de crédito${scorePart} · Básico`,
+      title: `${rawLabel || 'Sin historial de crédito en EE. UU. · Básico'}${scorePart}`,
       className: 'border-slate-300 bg-slate-100 font-semibold text-slate-700',
     };
   }
   if (rawLabel) {
     return {
-      label: rawLabel,
-      title: rawLabel,
+      label: `${rawLabel}${scorePart}`,
+      title: `${rawLabel}${scorePart}`,
       className: 'border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B]',
     };
   }
@@ -111,6 +185,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   lead,
   compact = false,
   showAppointment = true,
+  hideReposoNote = false,
 }) => {
   const q = lead.qualification ?? null;
 
@@ -126,13 +201,13 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const preferredSlotLabel = formatTimeSlot(q?.preferredTimeSlot, !compact);
   const PreferredSlotIcon = getSlotIcon(q?.preferredTimeSlot);
   const decisionMakerLabel = formatHouseholdRole(q?.decisionMaker);
-  const goldenArticle = (q?.goldenTicketArticle || '').trim();
+  const goldenArticles = getGoldenTicketArticles(q);
   const hasGoldenTicketInfo =
-    typeof q?.usesGoldenTicket === 'boolean' || goldenArticle.length > 0;
+    typeof q?.usesGoldenTicket === 'boolean' || goldenArticles.length > 0;
   const usesGoldenTicket =
     typeof q?.usesGoldenTicket === 'boolean'
       ? q.usesGoldenTicket
-      : goldenArticle.length > 0;
+      : goldenArticles.length > 0;
 
   // Old web qualification fields
   const usCredit = getUsCreditBadge(lead);
@@ -141,10 +216,22 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const hasProductRating =
     typeof q?.productRating === 'number' && Number.isFinite(q.productRating) && q.productRating > 0;
   const desiredProduct = (q?.desiredProduct || '').trim();
-  const goldenArticleProductKey = goldenArticle ? resolveRoyalProductKey(goldenArticle) : null;
   const desiredProductKey = desiredProduct ? resolveRoyalProductKey(desiredProduct) : null;
   const healthyEatingInterest = (q?.healthyEatingInterest || '').trim();
   const hasCedeGoldenTicket = typeof q?.cedeGoldenTicket === 'boolean';
+
+  // Reposo reason & history
+  const reposoHistory = getReposoHistory(lead);
+  const latestReposoEntry =
+    reposoHistory.length > 0 ? reposoHistory[reposoHistory.length - 1] : null;
+  const reposoReason = (
+    lead.reposoReason ||
+    q?.reposoReason ||
+    latestReposoEntry?.reason ||
+    ''
+  ).trim();
+  const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
+  const reposoAtFormatted = formatReposoDateTime(latestReposoEntry?.at || lead.calledAt);
 
   // Legacy fallback summary fields only if no structured web/new fields were captured
   const hasSecondaryQual = Boolean(
@@ -270,25 +357,48 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
             </span>
           )}
 
-          {hasGoldenTicketInfo && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border font-semibold leading-snug ${
-                usesGoldenTicket
-                  ? 'border-amber-300/80 bg-amber-50 text-amber-950'
-                  : 'border-stone-200 bg-stone-100 text-stone-700'
-              } ${pillPadding}`}
-            >
-              {usesGoldenTicket && goldenArticleProductKey ? (
-                <RoyalProductIcon productKey={goldenArticleProductKey} className="h-4 w-4 shrink-0" />
-              ) : (
+          {hasGoldenTicketInfo &&
+            (usesGoldenTicket && goldenArticles.length > 0 ? (
+              goldenArticles.map((article, idx) => {
+                const productKey = resolveRoyalProductKey(article);
+                return (
+                  <span
+                    key={`golden-article-${idx}-${article}`}
+                    className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-50 font-semibold text-amber-950 leading-snug ${pillPadding}`}
+                  >
+                    {productKey ? (
+                      <RoyalProductIcon productKey={productKey} className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <Ticket className={iconClass} />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {goldenArticles.length > 1 ? (
+                        <>
+                          Boleto Dorado <strong>#{idx + 1}</strong> · {article}
+                        </>
+                      ) : (
+                        <>
+                          Boleto Dorado: <strong>Sí</strong> · {article}
+                        </>
+                      )}
+                    </span>
+                  </span>
+                );
+              })
+            ) : (
+              <span
+                className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border font-semibold leading-snug ${
+                  usesGoldenTicket
+                    ? 'border-amber-300/80 bg-amber-50 text-amber-950'
+                    : 'border-stone-200 bg-stone-100 text-stone-700'
+                } ${pillPadding}`}
+              >
                 <Ticket className={iconClass} />
-              )}
-              <span className="min-w-0 break-words">
-                Boleto Dorado: <strong>{usesGoldenTicket ? 'Sí' : 'No'}</strong>
-                {usesGoldenTicket && goldenArticle ? ` · ${goldenArticle}` : ''}
+                <span className="min-w-0 break-words">
+                  Boleto Dorado: <strong>{usesGoldenTicket ? 'Sí' : 'No'}</strong>
+                </span>
               </span>
-            </span>
-          )}
+            ))}
 
           {/* Old Web Qualification Fields */}
           {hasIsClient && (
@@ -363,6 +473,49 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
               {summary}
             </span>
           ))}
+        </div>
+      )}
+
+      {/* Reposo Reason Callout Block */}
+      {!hideReposoNote && reposoReason && (
+        <div
+          className={`flex items-start gap-2 rounded-xl border border-orange-300/85 bg-orange-50/85 text-orange-950 min-w-0 max-w-full ${
+            compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+          }`}
+        >
+          <PauseCircle
+            className={`${compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'} shrink-0 text-orange-600`}
+          />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-bold uppercase tracking-wide text-[10px] text-orange-800">
+                Motivo de Reposo
+              </span>
+              {(reposoBy || reposoAtFormatted) && (
+                <span className="text-[10.5px] font-medium text-orange-700">
+                  {reposoBy ? `por ${reposoBy}` : ''}
+                  {reposoBy && reposoAtFormatted ? ' · ' : ''}
+                  {reposoAtFormatted}
+                </span>
+              )}
+              {reposoHistory.length > 1 && (
+                <span
+                  data-preserve-surface="true"
+                  className="inline-flex items-center rounded-full bg-orange-500/90 px-1.5 py-[1px] text-[9.5px] font-bold text-white tabular-nums"
+                >
+                  {reposoHistory.length} intentos
+                </span>
+              )}
+            </div>
+            <p
+              title={reposoReason}
+              className={`min-w-0 break-words leading-relaxed font-medium ${
+                compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
+              }`}
+            >
+              “{reposoReason}”
+            </p>
+          </div>
         </div>
       )}
 

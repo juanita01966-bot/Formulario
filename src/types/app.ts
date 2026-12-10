@@ -28,6 +28,12 @@ export interface EventItem {
   createdAt: string;
 }
 
+export interface ReposoHistoryEntry {
+  reason: string;
+  by: string;
+  at: string;
+}
+
 export interface LeadQualification {
   creditProfile?: string;
   housingStatus?: string;
@@ -42,11 +48,15 @@ export interface LeadQualification {
   cedeGoldenTicket?: boolean;
   usCreditEstablished?: 'yes' | 'building' | 'no' | null;
   usCreditLabel?: string;
+  usCreditScore?: number | null;
   whoCooks?: HouseholdRoleOption | null;
   preferredTimeSlot?: TimeSlot | null;
   decisionMaker?: HouseholdRoleOption | null;
   usesGoldenTicket?: boolean | null;
   goldenTicketArticle?: string | null;
+  goldenTicketArticles?: string[] | null;
+  reposoReason?: string | null;
+  reposoHistory?: ReposoHistoryEntry[] | null;
   addressCoords?: { lat: number; lng: number } | null;
 }
 
@@ -175,6 +185,8 @@ export interface Lead {
   orderVerificationStatus?: OrderVerificationStatus;
   orderVerifiedAt?: string | null;
   orderVerifiedBy?: string | null;
+  reposoReason?: string | null;
+  reposoHistory?: ReposoHistoryEntry[] | null;
   createdAt: string;
 }
 

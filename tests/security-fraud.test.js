@@ -463,7 +463,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
             Authorization: `Bearer ${teleToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+          body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'No contestó la llamada' }),
         });
         assert.strictEqual(rr.status, 200);
       }

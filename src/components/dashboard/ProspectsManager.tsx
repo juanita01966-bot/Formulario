@@ -185,38 +185,55 @@ function isClientLead(lead: Lead): boolean | null {
   return null;
 }
 
+function inferUsCreditTierFromScore(score: number): 'yes' | 'building' | 'no' {
+  if (score >= 680) return 'yes';
+  if (score >= 580) return 'building';
+  return 'no';
+}
+
 function getUsCreditDisplay(lead: Lead): {
   badgeLabel: string;
   csvLabel: string;
   className: string;
 } | null {
-  const status = lead.qualification?.usCreditEstablished;
-  const rawLabel = lead.qualification?.usCreditLabel?.trim() || '';
+  const q = lead.qualification;
+  const rawScore =
+    typeof q?.usCreditScore === 'number' &&
+    Number.isFinite(q.usCreditScore) &&
+    q.usCreditScore >= 300 &&
+    q.usCreditScore <= 850
+      ? Math.round(q.usCreditScore)
+      : null;
+  const scoreSuffix = rawScore !== null ? ` (${rawScore} pts)` : '';
+  const status =
+    q?.usCreditEstablished ??
+    (rawScore !== null ? inferUsCreditTierFromScore(rawScore) : null);
+  const rawLabel = q?.usCreditLabel?.trim() || '';
   if (status === 'yes') {
     return {
-      badgeLabel: 'Crédito EE. UU.: Establecido',
-      csvLabel: rawLabel || 'Crédito establecido en EE. UU.',
+      badgeLabel: `Crédito EE. UU.: Establecido${scoreSuffix}`,
+      csvLabel: `${rawLabel || 'Crédito establecido en EE. UU.'}${scoreSuffix}`,
       className: 'bg-emerald-50 border-emerald-200 text-emerald-800',
     };
   }
   if (status === 'building') {
     return {
-      badgeLabel: 'Crédito EE. UU.: En construcción',
-      csvLabel: rawLabel || 'Construyendo crédito en EE. UU.',
+      badgeLabel: `Crédito EE. UU.: En construcción${scoreSuffix}`,
+      csvLabel: `${rawLabel || 'Construyendo crédito en EE. UU.'}${scoreSuffix}`,
       className: 'bg-amber-50 border-amber-200 text-amber-900',
     };
   }
   if (status === 'no') {
     return {
-      badgeLabel: 'Crédito EE. UU.: Sin establecer',
-      csvLabel: rawLabel || 'Sin crédito establecido en EE. UU.',
+      badgeLabel: `Crédito EE. UU.: Sin establecer${scoreSuffix}`,
+      csvLabel: `${rawLabel || 'Sin crédito establecido en EE. UU.'}${scoreSuffix}`,
       className: 'bg-stone-100 border-stone-300 text-stone-700',
     };
   }
   if (rawLabel) {
     return {
-      badgeLabel: rawLabel,
-      csvLabel: rawLabel,
+      badgeLabel: `${rawLabel}${scoreSuffix}`,
+      csvLabel: `${rawLabel}${scoreSuffix}`,
       className: 'bg-[#FAF3E8] border-[#EAD9C2] text-[#4E382B]',
     };
   }
@@ -369,11 +386,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualGiftId, setManualGiftId] = useState(defaultGiftId);
   // Optional Qualification fields
   const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
+  const [manualUsCreditScore, setManualUsCreditScore] = useState('');
+  const [manualUsCreditPickedManually, setManualUsCreditPickedManually] = useState(false);
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [manualPreferredSlot, setManualPreferredSlot] = useState<TimeSlot | null>(null);
   const [manualDecisionMaker, setManualDecisionMaker] = useState<HouseholdRoleOption | null>(null);
   const [manualUsesGoldenTicket, setManualUsesGoldenTicket] = useState<boolean | null>(null);
-  const [manualGoldenTicketArticle, setManualGoldenTicketArticle] = useState('');
+  const [manualGoldenArticles, setManualGoldenArticles] = useState<string[]>([]);
+  const [manualGoldenMaxHint, setManualGoldenMaxHint] = useState(false);
   const [manualNotes, setManualNotes] = useState('');
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -837,6 +857,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       const claimDigits = claimLower.replace(/^otn-/, '');
       const refInfo = resolveLeadReferral(lead);
       const usCreditInfo = getUsCreditDisplay(lead);
+      const reposoReasonLower = (
+        lead.reposoReason ||
+        lead.qualification?.reposoReason ||
+        ''
+      ).toLowerCase();
+      const goldenArticlesLower = (
+        Array.isArray(lead.qualification?.goldenTicketArticles) &&
+        lead.qualification.goldenTicketArticles.length > 0
+          ? lead.qualification.goldenTicketArticles.join(' ')
+          : lead.qualification?.goldenTicketArticle || ''
+      ).toLowerCase();
+      const creditScoreStr =
+        typeof lead.qualification?.usCreditScore === 'number'
+          ? String(lead.qualification.usCreditScore)
+          : '';
       return (
         lead.name.toLowerCase().includes(q) ||
         lead.phone.toLowerCase().includes(q) ||
@@ -848,7 +883,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         (refInfo?.code || '').toLowerCase().includes(q) ||
         (refInfo?.name || '').toLowerCase().includes(q) ||
         (lead.qualification?.usCreditLabel || '').toLowerCase().includes(q) ||
-        (usCreditInfo?.badgeLabel || '').toLowerCase().includes(q)
+        (usCreditInfo?.badgeLabel || '').toLowerCase().includes(q) ||
+        creditScoreStr.includes(q) ||
+        goldenArticlesLower.includes(q) ||
+        reposoReasonLower.includes(q)
       );
     });
   }, [leads, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter]);
@@ -1209,8 +1247,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'BoletoDorado',
       'ArticuloBoletoDorado',
       'CreditoEEUU',
+      'PuntajeCreditoEEUU',
       'EstadoMarca',
       'Llamado',
+      'MotivoReposo',
       'Categoria',
       'TieneDemo',
       'TieneOrden',
@@ -1224,6 +1264,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const rows = filteredLeads.map((l) => {
       const refInfo = resolveLeadReferral(l);
       const usCreditInfo = getUsCreditDisplay(l);
+      const goldenExport =
+        Array.isArray(l.qualification?.goldenTicketArticles) &&
+        l.qualification.goldenTicketArticles.length > 0
+          ? l.qualification.goldenTicketArticles.join(' + ')
+          : l.qualification?.goldenTicketArticle || '';
+      const reposoReasonExport = (
+        l.reposoReason ||
+        l.qualification?.reposoReason ||
+        ''
+      ).trim();
       return [
         `"${l.name.replace(/"/g, '""')}"`,
         `"${l.phone}"`,
@@ -1240,10 +1290,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         `"${formatTimeSlot(l.qualification?.preferredTimeSlot)}"`,
         `"${formatHouseholdRole(l.qualification?.decisionMaker)}"`,
         `"${l.qualification?.usesGoldenTicket === true ? 'Sí' : l.qualification?.usesGoldenTicket === false ? 'No' : ''}"`,
-        `"${(l.qualification?.goldenTicketArticle || '').replace(/"/g, '""')}"`,
+        `"${goldenExport.replace(/"/g, '""')}"`,
         `"${(usCreditInfo?.csvLabel || '').replace(/"/g, '""')}"`,
+        l.qualification?.usCreditScore ?? '',
         `"${(l.qualification?.creditProfile || '').replace(/"/g, '""')}"`,
         l.called ? 'Si' : 'No',
+        `"${reposoReasonExport.replace(/"/g, '""')}"`,
         l.category,
         leadHasDemo(l) ? 'Si' : 'No',
         leadHasOrder(l) ? 'Si' : 'No',
@@ -1327,11 +1379,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualAddressCoords(null);
     setManualGiftId(defaultGiftId);
     setManualUsCredit(null);
+    setManualUsCreditScore('');
+    setManualUsCreditPickedManually(false);
     setManualWhoCooks(null);
     setManualPreferredSlot(null);
     setManualDecisionMaker(null);
     setManualUsesGoldenTicket(null);
-    setManualGoldenTicketArticle('');
+    setManualGoldenArticles([]);
+    setManualGoldenMaxHint(false);
     setManualNotes('');
     setManualError(null);
     setCreateEventOpen(false);
@@ -1339,6 +1394,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setNewEventDate('');
     setNewEventLocation('');
     setCreateEventError(null);
+  };
+
+  const handleToggleManualGoldenArticle = (articleValue: string) => {
+    setManualGoldenArticles((prev) => {
+      if (prev.includes(articleValue)) {
+        setManualGoldenMaxHint(false);
+        return prev.filter((item) => item !== articleValue);
+      }
+      if (prev.length >= 2) {
+        setManualGoldenMaxHint(true);
+        window.setTimeout(() => setManualGoldenMaxHint(false), 3200);
+        return prev;
+      }
+      setManualGoldenMaxHint(false);
+      return [...prev, articleValue];
+    });
   };
 
   const closeManualModal = () => {
@@ -1406,27 +1477,44 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         ? manualGiftId
         : defaultGiftId;
 
+    const trimmedCreditScore = manualUsCreditScore.trim();
+    let parsedUsCreditScore: number | null = null;
+    if (trimmedCreditScore !== '') {
+      const numericScore = Number(trimmedCreditScore);
+      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
+        setManualError(
+          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
+        );
+        return;
+      }
+      parsedUsCreditScore = numericScore;
+    }
+
+    const resolvedGoldenArticles =
+      manualUsesGoldenTicket === true ? manualGoldenArticles.slice(0, 2) : [];
     const resolvedGoldenArticle =
-      manualUsesGoldenTicket === true
-        ? manualGoldenTicketArticle.trim() || null
-        : null;
+      resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles.join(' + ') : null;
+
+    const effectiveUsCredit =
+      manualUsCredit ??
+      (parsedUsCreditScore !== null ? inferUsCreditTierFromScore(parsedUsCreditScore) : null);
 
     const creditMeta =
-      manualUsCredit === 'yes'
+      effectiveUsCredit === 'yes'
         ? {
             usCreditEstablished: 'yes' as const,
             usCreditLabel: 'Sí, crédito establecido en EE. UU.',
             tier: 'alto' as const,
             score: 90,
           }
-        : manualUsCredit === 'building'
+        : effectiveUsCredit === 'building'
           ? {
               usCreditEstablished: 'building' as const,
               usCreditLabel: 'En proceso de construir crédito',
               tier: 'medio' as const,
               score: 62,
             }
-          : manualUsCredit === 'no'
+          : effectiveUsCredit === 'no'
             ? {
                 usCreditEstablished: 'no' as const,
                 usCreditLabel: 'Sin historial de crédito en EE. UU.',
@@ -1440,7 +1528,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       manualPreferredSlot !== null ||
       manualDecisionMaker !== null ||
       manualUsesGoldenTicket !== null ||
-      Boolean(resolvedGoldenArticle) ||
+      resolvedGoldenArticles.length > 0 ||
+      parsedUsCreditScore !== null ||
       creditMeta !== null ||
       manualAddressCoords !== null;
 
@@ -1450,7 +1539,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           preferredTimeSlot: manualPreferredSlot,
           decisionMaker: manualDecisionMaker,
           usesGoldenTicket: manualUsesGoldenTicket,
+          goldenTicketArticles: resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles : null,
           goldenTicketArticle: resolvedGoldenArticle,
+          ...(parsedUsCreditScore !== null ? { usCreditScore: parsedUsCreditScore } : {}),
           ...(creditMeta ?? {}),
           ...(manualAddressCoords ? { addressCoords: manualAddressCoords } : {}),
         }
@@ -1880,6 +1971,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         {isReposo && (
                           <span
                             data-preserve-surface="true"
+                            title={
+                              (lead.reposoReason || lead.qualification?.reposoReason || '').trim()
+                                ? `Motivo de Reposo: ${(lead.reposoReason || lead.qualification?.reposoReason || '').trim()}`
+                                : 'En Reposo'
+                            }
                             className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
                           >
                             <PauseCircle className="h-2.5 w-2.5 shrink-0" />
@@ -2268,11 +2364,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     : 'bg-stone-100 text-stone-700 border-stone-200'
                               }`}
                             >
-                              {lead.qualification.tier === 'alto'
-                                ? `🔥 Buen Crédito · Alto Potencial (${lead.qualification.score} pts)`
-                                : lead.qualification.tier === 'medio'
-                                  ? `⭐ Crédito Calificable (${lead.qualification.score} pts)`
-                                  : `🌱 Potencial Básico (${lead.qualification.score} pts)`}
+                              {(() => {
+                                const scoreLabel =
+                                  typeof lead.qualification.usCreditScore === 'number' &&
+                                  Number.isFinite(lead.qualification.usCreditScore) &&
+                                  lead.qualification.usCreditScore >= 300 &&
+                                  lead.qualification.usCreditScore <= 850
+                                    ? `${Math.round(lead.qualification.usCreditScore)} pts crédito`
+                                    : `${lead.qualification.score} pts`;
+                                if (lead.qualification.tier === 'alto') {
+                                  return `🔥 Buen Crédito · Alto Potencial (${scoreLabel})`;
+                                }
+                                if (lead.qualification.tier === 'medio') {
+                                  return `⭐ Crédito Calificable (${scoreLabel})`;
+                                }
+                                return `🌱 Potencial Básico (${scoreLabel})`;
+                              })()}
                             </span>
                           )}
                         </div>
@@ -3438,7 +3545,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </div>
 
                 {/* Historial de crédito en EE. UU. (Potencial) */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                     Historial de crédito en EE. UU. (Potencial)
@@ -3472,7 +3579,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           key={opt.value}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => setManualUsCredit(active ? null : opt.value)}
+                          onClick={() => {
+                            if (active) {
+                              setManualUsCredit(null);
+                              setManualUsCreditPickedManually(false);
+                            } else {
+                              setManualUsCredit(opt.value);
+                              setManualUsCreditPickedManually(true);
+                            }
+                          }}
                           data-preserve-surface={active ? 'true' : undefined}
                           className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
                             active
@@ -3484,6 +3599,80 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </button>
                       );
                     })}
+                  </div>
+
+                  {/* Optional US Credit Score Numeric Input (300–850) */}
+                  <div className="pt-0.5 space-y-1">
+                    <label
+                      htmlFor="manual-us-credit-score"
+                      className="block text-[11px] font-semibold text-[#594133]"
+                    >
+                      Puntaje de crédito EE. UU. (opcional, 300–850)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="manual-us-credit-score"
+                        type="number"
+                        inputMode="numeric"
+                        min={300}
+                        max={850}
+                        step={1}
+                        value={manualUsCreditScore}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+                          setManualUsCreditScore(raw);
+                          setManualError(null);
+                          if (!raw) {
+                            if (!manualUsCreditPickedManually) {
+                              setManualUsCredit(null);
+                            }
+                            return;
+                          }
+                          const parsed = Number(raw);
+                          if (
+                            Number.isInteger(parsed) &&
+                            parsed >= 300 &&
+                            parsed <= 850 &&
+                            !manualUsCreditPickedManually
+                          ) {
+                            setManualUsCredit(inferUsCreditTierFromScore(parsed));
+                          }
+                        }}
+                        placeholder="Ej. 720"
+                        className="w-32 sm:w-36 min-h-[38px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 font-mono text-base sm:text-xs font-bold text-[#22150E] placeholder:font-sans placeholder:font-normal placeholder:text-[#9A806E] tabular-nums focus:border-[#B84A27] focus:outline-none"
+                      />
+                      {(() => {
+                        const trimmed = manualUsCreditScore.trim();
+                        if (!trimmed) return null;
+                        const num = Number(trimmed);
+                        if (!Number.isInteger(num) || num < 300 || num > 850) {
+                          return (
+                            <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
+                              Rango válido: 300–850
+                            </span>
+                          );
+                        }
+                        if (num >= 680) {
+                          return (
+                            <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                              {num} pts · Alto potencial (VIP)
+                            </span>
+                          );
+                        }
+                        if (num >= 580) {
+                          return (
+                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
+                              {num} pts · Potencial medio
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                            {num} pts · Básico
+                          </span>
+                        );
+                      })()}
+                    </div>
                   </div>
                 </div>
 
@@ -3585,7 +3774,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       onClick={() => {
                         if (manualUsesGoldenTicket === true) {
                           setManualUsesGoldenTicket(null);
-                          setManualGoldenTicketArticle('');
+                          setManualGoldenArticles([]);
+                          setManualGoldenMaxHint(false);
                         } else {
                           setManualUsesGoldenTicket(true);
                         }
@@ -3606,7 +3796,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           setManualUsesGoldenTicket(null);
                         } else {
                           setManualUsesGoldenTicket(false);
-                          setManualGoldenTicketArticle('');
+                          setManualGoldenArticles([]);
+                          setManualGoldenMaxHint(false);
                         }
                       }}
                       data-preserve-surface={manualUsesGoldenTicket === false ? 'true' : undefined}
@@ -3620,7 +3811,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     </button>
                   </div>
 
-                  {/* Reveal "¿En qué artículo se lo gastaría?" when Boleto Dorado === Sí */}
+                  {/* Reveal "¿En qué artículo se lo gastaría?" when Boleto Dorado === Sí (Multi-select 1 or 2) */}
                   <AnimatePresence initial={false}>
                     {manualUsesGoldenTicket === true && (
                       <motion.div
@@ -3630,14 +3821,31 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         className="overflow-hidden"
                       >
                         <div className="pt-2 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="block text-[11px] font-bold text-[#8C4A19]">
-                              ¿En qué artículo se lo gastaría?
-                            </span>
-                            {manualGoldenTicketArticle && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="block text-[11px] font-bold text-[#8C4A19]">
+                                ¿En qué artículo se lo gastaría?
+                              </span>
+                              <span
+                                data-preserve-surface={
+                                  manualGoldenArticles.length === 2 ? 'true' : undefined
+                                }
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums transition-colors ${
+                                  manualGoldenArticles.length === 2
+                                    ? 'border-[#F4CA73] bg-gradient-to-r from-[#B8860B] to-[#D4AF37] text-white'
+                                    : 'border-amber-300/80 bg-amber-50 text-amber-900'
+                                }`}
+                              >
+                                Elige 1 o 2 artículos · Seleccionados: {manualGoldenArticles.length} / 2
+                              </span>
+                            </div>
+                            {manualGoldenArticles.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setManualGoldenTicketArticle('')}
+                                onClick={() => {
+                                  setManualGoldenArticles([]);
+                                  setManualGoldenMaxHint(false);
+                                }}
                                 className="text-[10.5px] font-semibold text-[#8C4A19] underline-offset-2 hover:underline cursor-pointer"
                               >
                                 Quitar selección
@@ -3645,28 +3853,47 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             )}
                           </div>
 
+                          <AnimatePresence>
+                            {manualGoldenMaxHint && (
+                              <motion.div
+                                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                className="rounded-lg border border-amber-300/85 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 flex items-center gap-1.5"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <span>Máximo 2 artículos — desmarca uno para cambiar</span>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+
                           <div
-                            role="radiogroup"
-                            aria-label="Artículo para Boleto Dorado"
+                            role="group"
+                            aria-label="Artículos para Boleto Dorado (elige 1 o 2)"
                             className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                           >
                             {ROYAL_PRESTIGE_PRODUCTS.map((product) => {
-                              const selected = manualGoldenTicketArticle === product.value;
+                              const selectedIndex = manualGoldenArticles.indexOf(product.value);
+                              const selected = selectedIndex !== -1;
+                              const atLimit = !selected && manualGoldenArticles.length >= 2;
                               return (
                                 <button
                                   key={product.key}
                                   type="button"
-                                  role="radio"
-                                  aria-checked={selected}
-                                  title={product.label}
-                                  onClick={() =>
-                                    setManualGoldenTicketArticle(selected ? '' : product.value)
+                                  aria-pressed={selected}
+                                  title={
+                                    atLimit
+                                      ? 'Máximo 2 artículos — desmarca uno para cambiar'
+                                      : product.label
                                   }
+                                  onClick={() => handleToggleManualGoldenArticle(product.value)}
                                   data-preserve-surface={selected ? 'true' : undefined}
                                   className={`group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer min-h-[60px] ${
                                     selected
                                       ? 'border-[#E5AE4E] bg-gradient-to-br from-[#2B170B] via-[#472811] to-[#1F1007] text-[#FFFDF9] ring-2 ring-[#E5AE4E]/45 shadow-[0_10px_22px_-10px_rgba(184,134,11,0.55)]'
-                                      : 'border-[#DFCBB3] bg-white text-[#22150E] hover:border-[#C88A2B] hover:bg-[#FAF3E8]/75'
+                                      : atLimit
+                                        ? 'border-[#DFCBB3] bg-white/70 text-[#22150E] opacity-60 hover:opacity-85 hover:border-amber-400'
+                                        : 'border-[#DFCBB3] bg-white text-[#22150E] hover:border-[#C88A2B] hover:bg-[#FAF3E8]/75'
                                   }`}
                                 >
                                   <span
@@ -3681,7 +3908,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       className="h-9 w-9 shrink-0"
                                     />
                                   </span>
-                                  <div className="min-w-0 flex-1 pr-4">
+                                  <div className="min-w-0 flex-1 pr-7">
                                     <p
                                       className={`text-xs font-bold leading-snug ${
                                         selected ? 'text-[#FFFDF9]' : 'text-[#22150E]'
@@ -3697,15 +3924,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       {product.description}
                                     </p>
                                   </div>
-                                  <span
-                                    className={`absolute right-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-full border transition-colors ${
-                                      selected
-                                        ? 'border-[#FEF08A] bg-gradient-to-br from-[#D4AF37] to-[#B8860B] text-[#1D0F06]'
-                                        : 'border-[#D4BE9F] bg-white/70'
-                                    }`}
-                                  >
-                                    {selected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                                  </span>
+                                  {selected ? (
+                                    <span
+                                      data-preserve-surface="true"
+                                      className="absolute right-2 top-2 inline-flex h-5 min-w-[24px] items-center justify-center rounded-full border border-[#FEF08A] bg-gradient-to-br from-[#D4AF37] to-[#B8860B] px-1.5 text-[10px] font-black text-[#1D0F06] shadow-xs tabular-nums"
+                                    >
+                                      #{selectedIndex + 1}
+                                    </span>
+                                  ) : (
+                                    <span className="absolute right-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#D4BE9F] bg-white/70" />
+                                  )}
                                 </button>
                               );
                             })}

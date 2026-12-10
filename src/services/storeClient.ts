@@ -23,6 +23,7 @@ import type {
   ReferralPartnerType,
   ReferralPrizeRule,
   ReferralVisitEvent,
+  ReposoHistoryEntry,
   SecurityAlert,
   SecurityAlertCategory,
   SecurityAlertSeverity,
@@ -755,6 +756,27 @@ function normalizeLead(lead: Lead): Lead {
       : hasOrder
         ? 'pending'
         : 'none';
+  const rawReposoReason = lead.reposoReason ?? lead.qualification?.reposoReason ?? null;
+  const reposoReason =
+    typeof rawReposoReason === 'string' && rawReposoReason.trim() ? rawReposoReason.trim() : null;
+  const rawReposoHistory = Array.isArray(lead.reposoHistory)
+    ? lead.reposoHistory
+    : Array.isArray(lead.qualification?.reposoHistory)
+      ? lead.qualification.reposoHistory
+      : [];
+  const reposoHistory: ReposoHistoryEntry[] = rawReposoHistory
+    .filter(
+      (entry): entry is ReposoHistoryEntry =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        typeof entry.reason === 'string' &&
+        entry.reason.trim().length > 0
+    )
+    .map((entry) => ({
+      reason: entry.reason.trim(),
+      by: typeof entry.by === 'string' && entry.by.trim() ? entry.by.trim() : 'Sistema',
+      at: typeof entry.at === 'string' && entry.at.trim() ? entry.at.trim() : new Date().toISOString(),
+    }));
 
   return {
     ...lead,
@@ -784,6 +806,8 @@ function normalizeLead(lead: Lead): Lead {
     orderVerificationStatus,
     orderVerifiedAt: lead.orderVerifiedAt ?? null,
     orderVerifiedBy: lead.orderVerifiedBy ?? null,
+    reposoReason,
+    reposoHistory,
   };
 }
 
@@ -1433,6 +1457,7 @@ export interface UpdateLeadPayload {
   called?: boolean;
   calledAt?: string | null;
   callOutcome?: CallOutcome;
+  reposoReason?: string | null;
   category?: LeadCategory;
   orderAmount?: number | null;
   notes?: string;

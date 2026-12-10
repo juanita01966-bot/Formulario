@@ -585,7 +585,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       const crossTmk = await fetch(`${baseUrl}/api/leads/${manualGeneralLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(teleCiprianToken),
-        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'No contestó la llamada' }),
       });
       assert.strictEqual(crossTmk.status, 403);
     });
@@ -595,7 +595,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       const reposoRes = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(teleCiprianToken),
-        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: 'No contestó la llamada' }),
       });
       assert.strictEqual(reposoRes.status, 200);
       const reposoBody = await reposoRes.json();
@@ -1378,6 +1378,165 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
         body: JSON.stringify({ avatarUrl: samplePng }),
       });
       assert.strictEqual(vendSelfRes.status, 403);
+    });
+  });
+
+  describe('Credit Score, Golden Ticket Multi-Article (max 2), & Mandatory Reposo Reason', () => {
+    let reposoTestLeadId;
+
+    test('POST /api/leads persists valid usCreditScore (300-850), rejects out-of-range as null, and caps goldenTicketArticles at 2 while syncing goldenTicketArticle', async () => {
+      const createRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Lucia Credito Y Ticket',
+          phone: '555-820-9001',
+          address: '1200 Main St, Dallas, TX',
+          acceptedTerms: true,
+          qualification: {
+            usCreditEstablished: 'yes',
+            usCreditScore: 740,
+            usesGoldenTicket: true,
+            goldenTicketArticles: [
+              'Sartén de 10 pulgadas',
+              'Olla de 6 cuartos',
+              'Tercer artículo extra que debe descartarse',
+            ],
+          },
+        }),
+      });
+      assert.strictEqual(createRes.status, 201);
+      const { lead } = await createRes.json();
+      reposoTestLeadId = lead.id;
+
+      assert.strictEqual(lead.qualification.usCreditScore, 740);
+      assert.deepStrictEqual(lead.qualification.goldenTicketArticles, [
+        'Sartén de 10 pulgadas',
+        'Olla de 6 cuartos',
+      ]);
+      assert.strictEqual(
+        lead.qualification.goldenTicketArticle,
+        'Sartén de 10 pulgadas + Olla de 6 cuartos'
+      );
+
+      // Out-of-range credit score -> sanitized to null; duplicate articles deduplicated
+      const invalidScoreRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Mateo Score Invalido',
+          phone: '555-820-9002',
+          address: '1201 Main St, Dallas, TX',
+          acceptedTerms: true,
+          qualification: {
+            usCreditScore: 950,
+            goldenTicketArticles: ['  Licuadora Power  ', 'licuadora power', 'Extractor Max', 'Sartén Extra'],
+          },
+        }),
+      });
+      assert.strictEqual(invalidScoreRes.status, 201);
+      const { lead: invalidLead } = await invalidScoreRes.json();
+      assert.strictEqual(invalidLead.qualification.usCreditScore, null);
+      assert.deepStrictEqual(invalidLead.qualification.goldenTicketArticles, [
+        'Licuadora Power',
+        'Extractor Max',
+      ]);
+      assert.strictEqual(
+        invalidLead.qualification.goldenTicketArticle,
+        'Licuadora Power + Extractor Max'
+      );
+    });
+
+    test('Telemarketing not_scheduled WITHOUT reposoReason returns 400; WITH reposoReason returns 200, persists reposoReason + reposoHistory, and logs exact reason in GET /api/activity', async () => {
+      // 1. Missing reposoReason -> 400
+      const missingRes = await fetch(`${baseUrl}/api/leads/${reposoTestLeadId}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+      });
+      assert.strictEqual(missingRes.status, 400);
+      const missingBody = await missingRes.json();
+      assert.strictEqual(
+        missingBody.error,
+        'Debes escribir el motivo por el cual pones este prospecto en reposo (mínimo 3 caracteres).'
+      );
+
+      // 2. Too-short reposoReason (< 3 chars) -> 400
+      const shortRes = await fetch(`${baseUrl}/api/leads/${reposoTestLeadId}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: '  no  ' }),
+      });
+      assert.strictEqual(shortRes.status, 400);
+
+      // 3. Valid reposoReason -> 200, persisted on top-level & qualification + reposoHistory + GET /api/activity
+      const exactReason = 'Cliente de viaje hasta el próximo lunes, pidió volver a llamar';
+      const okRes = await fetch(`${baseUrl}/api/leads/${reposoTestLeadId}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: exactReason }),
+      });
+      assert.strictEqual(okRes.status, 200);
+      const okBody = await okRes.json();
+      assert.strictEqual(okBody.lead.callOutcome, 'not_scheduled');
+      assert.strictEqual(okBody.lead.reposoReason, exactReason);
+      assert.strictEqual(okBody.lead.qualification.reposoReason, exactReason);
+      assert.strictEqual(Array.isArray(okBody.lead.reposoHistory), true);
+      assert.strictEqual(okBody.lead.reposoHistory.length, 1);
+      assert.strictEqual(okBody.lead.reposoHistory[0].reason, exactReason);
+      assert.ok(okBody.lead.reposoHistory[0].by);
+      assert.ok(okBody.lead.reposoHistory[0].at);
+
+      // Verify state hydration in Líder GET /api/state
+      const kevState = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      }).then((r) => r.json());
+      const storedLead = kevState.leads.find((l) => l.id === reposoTestLeadId);
+      assert.ok(storedLead);
+      assert.strictEqual(storedLead.reposoReason, exactReason);
+      assert.strictEqual(storedLead.reposoHistory.length, 1);
+      assert.strictEqual(storedLead.reposoHistory[0].reason, exactReason);
+
+      // Verify exact reason is logged in GET /api/activity
+      const actRes = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      });
+      assert.strictEqual(actRes.status, 200);
+      const { logs } = await actRes.json();
+      const reposoLog = logs.find(
+        (e) => e.action === 'telemarketing_called' && e.targetId === reposoTestLeadId
+      );
+      assert.ok(reposoLog, 'Expected telemarketing_called activity log');
+      assert.strictEqual(reposoLog.toState, 'En Reposo');
+      assert.ok(
+        reposoLog.summary.includes(exactReason),
+        `Expected activity summary to include exact reposoReason, got: ${reposoLog.summary}`
+      );
+      assert.strictEqual(reposoLog.metadata?.reposoReason, exactReason);
+
+      // 4. Líder can also record a second reposoReason entry -> appends to reposoHistory & logs in GET /api/activity
+      const leaderReason = 'Confirmado por Líder: reactivar en campaña de enero';
+      const leaderReposoRes = await fetch(`${baseUrl}/api/leads/${reposoTestLeadId}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled', reposoReason: leaderReason }),
+      });
+      assert.strictEqual(leaderReposoRes.status, 200);
+      const leaderReposoBody = await leaderReposoRes.json();
+      assert.strictEqual(leaderReposoBody.lead.reposoReason, leaderReason);
+      assert.strictEqual(leaderReposoBody.lead.reposoHistory.length, 2);
+      assert.strictEqual(leaderReposoBody.lead.reposoHistory[0].reason, exactReason);
+      assert.strictEqual(leaderReposoBody.lead.reposoHistory[1].reason, leaderReason);
+
+      const actRes2 = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      });
+      const { logs: logs2 } = await actRes2.json();
+      const leaderLog = logs2.find(
+        (e) => e.targetId === reposoTestLeadId && e.metadata?.reposoReason === leaderReason
+      );
+      assert.ok(leaderLog, 'Expected Líder reposoReason to be logged in GET /api/activity');
+      assert.ok(leaderLog.summary.includes(leaderReason));
     });
   });
 });

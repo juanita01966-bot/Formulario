@@ -1749,11 +1749,87 @@ function normalizeVisitEvent(entry) {
   };
 }
 
+function sanitizeReposoHistory(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(
+      (entry) =>
+        entry &&
+        typeof entry === 'object' &&
+        typeof entry.reason === 'string' &&
+        entry.reason.trim().length > 0
+    )
+    .map((entry) => ({
+      reason: entry.reason.trim().slice(0, 500),
+      by:
+        typeof entry.by === 'string' && entry.by.trim()
+          ? entry.by.trim().slice(0, 120)
+          : 'Sistema',
+      at:
+        typeof entry.at === 'string' && entry.at.trim()
+          ? entry.at.trim()
+          : new Date().toISOString(),
+    }))
+    .slice(-50);
+}
+
+function applyReposoReasonToLead(next, current, rawReason, actorName, nowIso) {
+  const cleanReason =
+    typeof rawReason === 'string' && rawReason.trim() ? rawReason.trim().slice(0, 500) : '';
+  if (!cleanReason) return '';
+  const prevHistory = sanitizeReposoHistory(
+    Array.isArray(current.reposoHistory)
+      ? current.reposoHistory
+      : Array.isArray(current.qualification?.reposoHistory)
+        ? current.qualification.reposoHistory
+        : []
+  );
+  const nextHistory = [
+    ...prevHistory,
+    {
+      reason: cleanReason,
+      by: typeof actorName === 'string' && actorName.trim() ? actorName.trim().slice(0, 120) : 'Sistema',
+      at: nowIso,
+    },
+  ].slice(-50);
+  const baseQual =
+    next.qualification && typeof next.qualification === 'object' && !Array.isArray(next.qualification)
+      ? { ...next.qualification }
+      : {};
+  next.qualification = {
+    ...baseQual,
+    reposoReason: cleanReason,
+    reposoHistory: nextHistory,
+  };
+  next.reposoReason = cleanReason;
+  next.reposoHistory = nextHistory;
+  return cleanReason;
+}
+
 function sanitizeQualification(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const cleaned = { ...raw };
   if ('cedeGoldenTicket' in raw && raw.cedeGoldenTicket !== undefined) {
     cleaned.cedeGoldenTicket = Boolean(raw.cedeGoldenTicket);
+  }
+  if ('usCreditScore' in raw) {
+    if (
+      raw.usCreditScore === null ||
+      raw.usCreditScore === undefined ||
+      raw.usCreditScore === '' ||
+      typeof raw.usCreditScore === 'boolean'
+    ) {
+      cleaned.usCreditScore = null;
+    } else {
+      const parsedScore =
+        typeof raw.usCreditScore === 'number'
+          ? raw.usCreditScore
+          : Number(String(raw.usCreditScore).trim());
+      cleaned.usCreditScore =
+        Number.isInteger(parsedScore) && parsedScore >= 300 && parsedScore <= 850
+          ? parsedScore
+          : null;
+    }
   }
   if ('whoCooks' in raw) {
     const val = typeof raw.whoCooks === 'string' ? raw.whoCooks.trim().toLowerCase() : '';
@@ -1778,6 +1854,40 @@ function sanitizeQualification(raw) {
       typeof raw.goldenTicketArticle === 'string' && raw.goldenTicketArticle.trim()
         ? raw.goldenTicketArticle.trim().slice(0, 160)
         : null;
+  }
+  if ('goldenTicketArticles' in raw) {
+    if (Array.isArray(raw.goldenTicketArticles)) {
+      const seen = new Set();
+      const articles = [];
+      for (const item of raw.goldenTicketArticles) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim().slice(0, 120);
+        if (!trimmed) continue;
+        const dedupeKey = trimmed.toLowerCase();
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        articles.push(trimmed);
+        if (articles.length >= 2) break;
+      }
+      cleaned.goldenTicketArticles = articles;
+      const hasExplicitArticle =
+        typeof cleaned.goldenTicketArticle === 'string' &&
+        cleaned.goldenTicketArticle.trim().length > 0;
+      if (!hasExplicitArticle) {
+        cleaned.goldenTicketArticle = articles.length > 0 ? articles.join(' + ') : null;
+      }
+    } else {
+      cleaned.goldenTicketArticles = null;
+    }
+  }
+  if ('reposoReason' in raw) {
+    cleaned.reposoReason =
+      typeof raw.reposoReason === 'string' && raw.reposoReason.trim()
+        ? raw.reposoReason.trim().slice(0, 500)
+        : null;
+  }
+  if ('reposoHistory' in raw) {
+    cleaned.reposoHistory = sanitizeReposoHistory(raw.reposoHistory);
   }
   return cleaned;
 }
@@ -1897,6 +2007,19 @@ function normalizeLeadRecord(lead) {
     lead.orderVerifiedBy.trim()
       ? lead.orderVerifiedBy.trim()
       : null;
+  const qualification = sanitizeQualification(lead.qualification);
+  const rawReposoReason = lead.reposoReason ?? qualification?.reposoReason ?? null;
+  const reposoReason =
+    typeof rawReposoReason === 'string' && rawReposoReason.trim()
+      ? rawReposoReason.trim().slice(0, 500)
+      : null;
+  const reposoHistory = sanitizeReposoHistory(
+    Array.isArray(lead.reposoHistory)
+      ? lead.reposoHistory
+      : Array.isArray(qualification?.reposoHistory)
+        ? qualification.reposoHistory
+        : []
+  );
 
   return {
     ...lead,
@@ -1906,7 +2029,7 @@ function normalizeLeadRecord(lead) {
     calledBy,
     scheduledAt,
     category,
-    qualification: sanitizeQualification(lead.qualification),
+    qualification,
     promoCodeInvalidated,
     promoCodeInvalidatedAt,
     sellerLocked,
@@ -1927,6 +2050,8 @@ function normalizeLeadRecord(lead) {
     orderVerificationStatus,
     orderVerifiedAt,
     orderVerifiedBy,
+    reposoReason,
+    reposoHistory,
   };
 }
 
@@ -4035,6 +4160,23 @@ function mapLeadRow(row) {
       (category !== 'none' ? calledAt ?? row.created_at ?? null : null)
     : null;
 
+  const qualification = sanitizeQualification(row.qualification);
+  const rawReposoReason =
+    row.reposo_reason ?? row.reposoReason ?? qualification?.reposoReason ?? null;
+  const reposoReason =
+    typeof rawReposoReason === 'string' && rawReposoReason.trim()
+      ? rawReposoReason.trim().slice(0, 500)
+      : null;
+  const reposoHistory = sanitizeReposoHistory(
+    Array.isArray(row.reposo_history)
+      ? row.reposo_history
+      : Array.isArray(row.reposoHistory)
+        ? row.reposoHistory
+        : Array.isArray(qualification?.reposoHistory)
+          ? qualification.reposoHistory
+          : []
+  );
+
   return {
     id: row.id,
     name: row.name,
@@ -4054,7 +4196,7 @@ function mapLeadRow(row) {
     orderAmount:
       row.order_amount !== null && row.order_amount !== undefined ? Number(row.order_amount) : null,
     notes: row.notes || '',
-    qualification: sanitizeQualification(row.qualification),
+    qualification,
     promoCodeInvalidated,
     promoCodeInvalidatedAt,
     sellerLocked,
@@ -4121,6 +4263,8 @@ function mapLeadRow(row) {
       typeof row.order_verified_by === 'string' && row.order_verified_by.trim()
         ? row.order_verified_by.trim()
         : memWorkflow?.orderVerifiedBy ?? null,
+    reposoReason,
+    reposoHistory,
     createdAt: row.created_at,
   };
 }
@@ -5141,6 +5285,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       calledAt: l.calledAt ?? null,
       calledBy: l.calledBy ?? null,
       callOutcome: l.callOutcome,
+      reposoReason: l.reposoReason ?? null,
+      reposoHistory: Array.isArray(l.reposoHistory) ? l.reposoHistory : [],
     }));
     return {
       settings: {
@@ -8359,6 +8505,8 @@ app.post('/api/leads', async (req, res) => {
         orderVerificationStatus: 'none',
         orderVerifiedAt: null,
         orderVerifiedBy: null,
+        reposoReason: null,
+        reposoHistory: [],
         createdAt: nowIso,
       };
 
@@ -8694,7 +8842,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
           });
         }
-        const allowedKeys = new Set(['callOutcome', 'appointmentDate', 'appointmentSlot']);
+        const allowedKeys = new Set(['callOutcome', 'appointmentDate', 'appointmentSlot', 'reposoReason']);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
         if (hasForbidden) {
@@ -8737,6 +8885,9 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
+        const teleActor = buildActorFromSession(session, 'telemarketing', 'Telemarketing');
+        let recordedReposoReason = '';
+
         if (updates.callOutcome === 'scheduled') {
           const cleanDate =
             typeof updates.appointmentDate === 'string' ? updates.appointmentDate.trim() : '';
@@ -8765,6 +8916,12 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.promoCodeInvalidated = true;
           next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
         } else {
+          const rawReason = typeof updates.reposoReason === 'string' ? updates.reposoReason.trim() : '';
+          if (rawReason.length < 3) {
+            return res.status(400).json({
+              error: 'Debes escribir el motivo por el cual pones este prospecto en reposo (mínimo 3 caracteres).',
+            });
+          }
           next.callOutcome = 'not_scheduled';
           next.called = true;
           next.calledAt = nowIso;
@@ -8772,9 +8929,15 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.scheduledAt = null;
           next.appointmentDate = null;
           next.appointmentSlot = null;
+          recordedReposoReason = applyReposoReasonToLead(
+            next,
+            current,
+            rawReason,
+            teleActor.actorName,
+            nowIso
+          );
         }
 
-        const teleActor = buildActorFromSession(session, 'telemarketing', 'Telemarketing');
         const teleFromState = formatCallOutcomeLabel(current.callOutcome);
         const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
         postMutationActivity = {
@@ -8785,7 +8948,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           summary:
             updates.callOutcome === 'scheduled'
               ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot}).`
-              : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}.`,
+              : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
           fromState: teleFromState,
           toState: teleToState,
           targetType: 'lead',
@@ -8795,6 +8958,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             callOutcome: next.callOutcome,
             appointmentDate: next.appointmentDate ?? null,
             appointmentSlot: next.appointmentSlot ?? null,
+            ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
             referralCode: next.referralCode ?? null,
             claimCode: next.claimCode,
           },
@@ -9797,6 +9961,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
         }
 
+        let recordedAdminReposoReason = '';
         if (typeof updates.callOutcome === 'string' && VALID_CALL_OUTCOMES.has(updates.callOutcome)) {
           next.callOutcome = updates.callOutcome;
           if (updates.callOutcome === 'pending') {
@@ -9847,6 +10012,17 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.sellerLocked = false;
             next.sellerConfirmedAt = null;
             next.sellerConfirmedBy = null;
+            if (typeof updates.reposoReason === 'string' && updates.reposoReason.trim()) {
+              const adminActorName =
+                session.displayName || session.user || (isAiManager ? 'AI Manager' : 'Líder');
+              recordedAdminReposoReason = applyReposoReasonToLead(
+                next,
+                current,
+                updates.reposoReason,
+                adminActorName,
+                nowIso
+              );
+            }
           }
         } else if (typeof updates.called === 'boolean') {
           next.called = updates.called;
@@ -10198,7 +10374,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             category: 'status',
             ...adminActor,
             leaderAccountId: currentLeadLeaderId,
-            summary: `${adminActor.actorName} revirtió el estatus de "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${currentLocked && !next.sellerLocked ? ' (desbloqueado)' : ''}.`,
+            summary: `${adminActor.actorName} revirtió el estatus de "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${currentLocked && !next.sellerLocked ? ' (desbloqueado)' : ''}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : '.'}`,
             fromState: fromLabel,
             toState: toLabel,
             targetType: 'lead',
@@ -10209,11 +10385,26 @@ app.patch('/api/leads/:id', async (req, res) => {
               toCategory: next.category,
               previousLocked: currentLocked,
               nextLocked: Boolean(next.sellerLocked),
+              ...(recordedAdminReposoReason ? { reposoReason: recordedAdminReposoReason } : {}),
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
           };
         } else {
+          if (
+            !recordedAdminReposoReason &&
+            next.callOutcome === 'not_scheduled' &&
+            typeof updates.reposoReason === 'string' &&
+            updates.reposoReason.trim()
+          ) {
+            recordedAdminReposoReason = applyReposoReasonToLead(
+              next,
+              current,
+              updates.reposoReason,
+              adminActor.actorName,
+              nowIso
+            );
+          }
           const callChanged = current.callOutcome !== next.callOutcome;
           const fromCall = callChanged ? formatCallOutcomeLabel(current.callOutcome) : null;
           const toCall = callChanged ? formatCallOutcomeLabel(next.callOutcome) : null;
@@ -10223,8 +10414,8 @@ app.patch('/api/leads/:id', async (req, res) => {
             ...adminActor,
             leaderAccountId: currentLeadLeaderId,
             summary: callChanged
-              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}.`
-              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode}).`,
+              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : '.'}`
+              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode})${recordedAdminReposoReason ? `. Motivo de reposo: ${recordedAdminReposoReason}` : '.'}`,
             fromState: fromCall,
             toState: toCall,
             targetType: 'lead',
@@ -10234,6 +10425,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               callOutcome: next.callOutcome,
               category: next.category,
               orderAmount: next.orderAmount ?? null,
+              ...(recordedAdminReposoReason ? { reposoReason: recordedAdminReposoReason } : {}),
               claimCode: next.claimCode,
             },
           };
@@ -10252,7 +10444,33 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.giftVisualKey = updates.giftVisualKey;
         }
         if (updates.qualification !== undefined) {
-          next.qualification = sanitizeQualification(updates.qualification);
+          const sanitizedIncomingQual = sanitizeQualification(updates.qualification);
+          const existingReposoReason = next.reposoReason ?? next.qualification?.reposoReason ?? null;
+          const existingReposoHistory =
+            Array.isArray(next.reposoHistory) && next.reposoHistory.length > 0
+              ? next.reposoHistory
+              : Array.isArray(next.qualification?.reposoHistory)
+                ? next.qualification.reposoHistory
+                : [];
+          if (sanitizedIncomingQual) {
+            next.qualification = {
+              ...sanitizedIncomingQual,
+              ...(sanitizedIncomingQual.reposoReason === undefined && existingReposoReason
+                ? { reposoReason: existingReposoReason }
+                : {}),
+              ...(sanitizedIncomingQual.reposoHistory === undefined && existingReposoHistory.length > 0
+                ? { reposoHistory: existingReposoHistory }
+                : {}),
+            };
+          } else {
+            next.qualification =
+              existingReposoReason || existingReposoHistory.length > 0
+                ? {
+                    ...(existingReposoReason ? { reposoReason: existingReposoReason } : {}),
+                    ...(existingReposoHistory.length > 0 ? { reposoHistory: existingReposoHistory } : {}),
+                  }
+                : null;
+          }
         }
       }
 
@@ -10284,6 +10502,8 @@ app.patch('/api/leads/:id', async (req, res) => {
                 calledBy: next.calledBy ?? null,
                 callOutcome: next.callOutcome,
                 category: next.category,
+                reposoReason: next.reposoReason ?? null,
+                reposoHistory: Array.isArray(next.reposoHistory) ? next.reposoHistory : [],
               }
             : {
                 id: next.id,
