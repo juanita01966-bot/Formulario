@@ -1623,11 +1623,18 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                   {activeEmbajadores.length > 0 && (
                     <optgroup label="Embajadores (sin acceso)">
                       {activeEmbajadores.map((emb) => {
+                        const embLeaderName =
+                          emb.leaderName ||
+                          (emb.leaderAccountId
+                            ? accounts.find((a) => a.id === emb.leaderAccountId)?.displayName
+                            : null);
                         const ownerTag = emb.ownerVendedorTag
                           ? ` · Vendedor: ${emb.ownerVendedorTag}`
                           : emb.ownerVendedorName
                           ? ` · Vendedor: ${emb.ownerVendedorName}`
-                          : ' · Ciprian Directo';
+                          : embLeaderName
+                          ? ` · Líder: ${embLeaderName}`
+                          : ' · Líder Directo';
                         return (
                           <option key={`embajador:${emb.id}`} value={`embajador:${emb.id}`}>
                             {emb.emoji ? `${emb.emoji} ` : ''}

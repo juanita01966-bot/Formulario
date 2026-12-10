@@ -22,12 +22,12 @@ interface SecretKeyModalProps {
 export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
   open,
   title,
-  badgeLabel = 'Autorización de Administrador',
+  badgeLabel = 'Autorización de Líder',
   description,
   confirmLabel = 'Autorizar y guardar',
-  inputLabel = 'Tu contraseña de Administrador',
+  inputLabel = 'Tu contraseña de Líder',
   inputPlaceholder = 'Ingresa tu contraseña de acceso',
-  emptyErrorMessage = 'Ingresa tu contraseña de Administrador.',
+  emptyErrorMessage = 'Ingresa tu contraseña de Líder.',
   bypassPassword = false,
   closeOnNonAuthError = false,
   onNonAuthError,
@@ -95,7 +95,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
         setError(
           err instanceof Error
             ? err.message
-            : 'Contraseña de Administrador incorrecta o error de autorización.'
+            : 'Contraseña de Líder incorrecta o error de autorización.'
         );
       }
     } finally {
@@ -143,7 +143,13 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F7DC88] block">
-                    {bypassPassword ? 'Autorización Suprema · AI MANAGER' : badgeLabel}
+                    {bypassPassword ? (
+                      <>
+                        Autorización Suprema · <span className="font-role-fraktur text-sm tracking-normal">AI Manager</span>
+                      </>
+                    ) : (
+                      badgeLabel
+                    )}
                   </span>
                   <h3 id="secret-key-modal-title" className="font-serif text-base sm:text-xl font-bold text-white leading-snug break-words">
                     {title}
@@ -176,7 +182,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#F7DC88]">
-                    Autorización Suprema · AI MANAGER
+                    Autorización Suprema · <span className="font-role-fraktur text-[15px] tracking-normal">AI Manager</span>
                   </p>
                   <p className="text-[11px] text-[#F3E5C2]/85 leading-snug mt-0.5">
                     Acceso directo confirmado sin solicitud de contraseña.

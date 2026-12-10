@@ -446,7 +446,11 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
             Authorization: `Bearer ${teleToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ callOutcome: 'scheduled' }),
+          body: JSON.stringify({
+            callOutcome: 'scheduled',
+            appointmentDate: `2026-12-2${i + 1}`,
+            appointmentSlot: 'manana',
+          }),
         });
         assert.strictEqual(sr.status, 200);
       }
@@ -464,14 +468,14 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
         assert.strictEqual(rr.status, 200);
       }
 
-      // Vendedor closes lead 0 immediately (< 10 min) as 'orden' with $0 -> vendedor_fast_close + vendedor_order_burst (lowAmountFlag)
+      // Vendedor closes lead 0 immediately (< 10 min) as 'orden' with low amount $50 (< $100) -> vendedor_fast_close + vendedor_order_burst (lowAmountFlag)
       const c0 = await fetch(`${baseUrl}/api/leads/${leadIds[0]}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${carlosToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'orden', orderAmount: 0, confirmLock: true }),
+        body: JSON.stringify({ category: 'orden', orderAmount: 50, confirmLock: true }),
       });
       assert.strictEqual(c0.status, 200);
 
@@ -486,14 +490,14 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       });
       assert.strictEqual(c1.status, 200);
 
-      // Vendedor closes lead 2 as 'cita' -> vendedor_order_burst (3rd classification in 15 min)
+      // Vendedor advances lead 2 to 'demo' -> vendedor_order_burst (3rd classification in 15 min)
       const c2 = await fetch(`${baseUrl}/api/leads/${leadIds[2]}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${carlosToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'cita', confirmLock: true }),
+        body: JSON.stringify({ category: 'demo', confirmLock: true }),
       });
       assert.strictEqual(c2.status, 200);
 

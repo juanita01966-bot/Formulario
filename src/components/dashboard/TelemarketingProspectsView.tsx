@@ -2,20 +2,37 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
   CalendarCheck2,
   Check,
+  Clock,
   Gift,
   MapPin,
+  MessageCircle,
+  MoonStar,
   PauseCircle,
   Phone,
+  PhoneCall,
   QrCode,
   Search,
+  Sun,
+  Sunrise,
   X,
 } from 'lucide-react';
-import type { CallOutcome, Lead, ReferralPartner } from '../../types/app';
+import type { CallOutcome, Lead, ReferralPartner, TimeSlot } from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
+import {
+  formatAppointmentDate,
+  formatTimeSlot,
+  getTimeSlotOption,
+} from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
+import { LocationNavMenu } from './LocationNavMenu';
+import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { RoleEmblemBadge, RoleSymbolSvg } from './RoleEmblem';
 import { getRoleTheme } from './roleTheme';
 
@@ -26,6 +43,8 @@ interface TelemarketingProspectsViewProps {
   onUpdateLead: (id: string, updates: UpdateLeadPayload) => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
 }
+
+type QueueFilter = 'all' | 'pending' | 'reposo';
 
 function formatDate(iso?: string | null): string {
   if (!iso) return '';
@@ -39,6 +58,12 @@ function formatDate(iso?: string | null): string {
   }).format(d);
 }
 
+function SlotIcon({ slot, className = 'h-4 w-4 shrink-0' }: { slot: TimeSlot; className?: string }) {
+  if (slot === 'manana') return <Sunrise className={className} />;
+  if (slot === 'tarde') return <Sun className={className} />;
+  return <MoonStar className={className} />;
+}
+
 export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProps> = ({
   leads,
   referrers = [],
@@ -47,21 +72,27 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   onBusyChange,
 }) => {
   const [search, setSearch] = useState('');
-  const [pendingConfirm, setPendingConfirm] = useState<{
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
+
+  // 2-step Agendar Cita modal state
+  const [scheduleModal, setScheduleModal] = useState<{
     lead: Lead;
-    outcome: Exclude<CallOutcome, 'pending'>;
+    step: 'pick' | 'confirm';
   } | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
+
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
-    type: 'success' | 'error';
+    type: 'success' | 'reposo' | 'error';
     text: string;
   } | null>(null);
 
   useEffect(() => {
-    onBusyChange?.(Boolean(pendingConfirm) || Boolean(submittingId));
+    onBusyChange?.(Boolean(scheduleModal) || Boolean(submittingId));
     return () => onBusyChange?.(false);
-  }, [pendingConfirm, submittingId, onBusyChange]);
+  }, [scheduleModal, submittingId, onBusyChange]);
 
   const cyanTheme = getRoleTheme('telemarketing');
 
@@ -87,436 +118,721 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     return { sellerName, code: finalCode, avatarUrl: partner?.avatarUrl ?? null };
   };
 
-  // Queue strictly displays ONLY pending leads
-  const pendingLeads = useMemo(
+  // Queue displays BOTH pending (Por llamar) AND not_scheduled (En Reposo) leads
+  const queueLeads = useMemo(() => {
+    return leads.filter((lead) => {
+      const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+      return outcome === 'pending' || outcome === 'not_scheduled';
+    });
+  }, [leads]);
+
+  const pendingCount = useMemo(
     () =>
-      leads.filter((lead) => {
-        const outcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
-        return outcome === 'pending';
-      }),
-    [leads]
+      queueLeads.filter((l) => (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending')
+        .length,
+    [queueLeads]
+  );
+
+  const reposoCount = useMemo(
+    () =>
+      queueLeads.filter(
+        (l) => (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'not_scheduled'
+      ).length,
+    [queueLeads]
   );
 
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return pendingLeads;
     const rawCode = q.replace(/^#/, '');
-    return pendingLeads.filter((lead) => {
+    return queueLeads.filter((lead) => {
+      const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+      if (queueFilter === 'pending' && outcome !== 'pending') return false;
+      if (queueFilter === 'reposo' && outcome !== 'not_scheduled') return false;
+      if (!q) return true;
       const name = (lead.name || '').toLowerCase();
       const phone = (lead.phone || '').toLowerCase();
       const address = (lead.address || '').toLowerCase();
       const claimCode = (lead.claimCode || '').toLowerCase();
+      const eventName = (lead.eventName || '').toLowerCase();
       const attr = resolveAttribution(lead);
       const sellerStr = `${attr.sellerName || ''} ${attr.code || ''}`.toLowerCase();
       return (
         name.includes(q) ||
         phone.includes(q) ||
         address.includes(q) ||
+        eventName.includes(q) ||
         sellerStr.includes(q) ||
         (claimCode
           ? claimCode.includes(rawCode) || claimCode.replace(/^otn-/, '').includes(rawCode)
           : false)
       );
     });
-  }, [pendingLeads, search, referrerLookup]);
+  }, [queueLeads, queueFilter, search, referrerLookup]);
 
-  const handleOpenConfirm = (lead: Lead, outcome: Exclude<CallOutcome, 'pending'>) => {
+  const handleMarkReposo = async (lead: Lead) => {
+    if (submittingId) return;
+    setSubmittingId(lead.id);
+    setFeedbackBanner(null);
+    try {
+      await onUpdateLead(lead.id, { callOutcome: 'not_scheduled' });
+      setFeedbackBanner({
+        type: 'reposo',
+        text: `"${lead.name}" marcado como Ya llamó · En Reposo. Permanece en naranja en tu panel para volver a llamarlo y agendar cita.`,
+      });
+    } catch (err) {
+      setFeedbackBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo marcar el prospecto en Reposo.',
+      });
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleOpenScheduleModal = (lead: Lead) => {
     setFeedbackBanner(null);
     setModalError(null);
-    setPendingConfirm({ lead, outcome });
+    setSelectedDate(lead.appointmentDate ?? null);
+    setSelectedSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
+    setScheduleModal({ lead, step: 'pick' });
   };
 
-  const handleCancelConfirm = () => {
+  const handleCloseScheduleModal = () => {
     if (submittingId) return;
     setModalError(null);
-    setPendingConfirm(null);
+    setScheduleModal(null);
   };
 
-  const handleConfirmOutcome = async () => {
-    if (!pendingConfirm || submittingId) return;
-    const { lead, outcome } = pendingConfirm;
+  const handleContinueToConfirm = () => {
+    if (!selectedDate || !selectedSlot) {
+      setModalError('Debes seleccionar el día y la franja horaria antes de continuar.');
+      return;
+    }
+    setModalError(null);
+    setScheduleModal((prev) => (prev ? { ...prev, step: 'confirm' } : null));
+  };
+
+  const handleConfirmSchedule = async () => {
+    if (!scheduleModal || submittingId || !selectedDate || !selectedSlot) return;
+    const { lead } = scheduleModal;
     setSubmittingId(lead.id);
     setModalError(null);
     setFeedbackBanner(null);
     try {
-      await onUpdateLead(lead.id, { callOutcome: outcome });
-      setPendingConfirm(null);
+      await onUpdateLead(lead.id, {
+        callOutcome: 'scheduled',
+        appointmentDate: selectedDate,
+        appointmentSlot: selectedSlot,
+      });
+      setScheduleModal(null);
       setFeedbackBanner({
         type: 'success',
-        text:
-          outcome === 'scheduled'
-            ? `"${lead.name}" marcado como Llamado · Sí agendó cita y enviado al Vendedor.`
-            : `"${lead.name}" marcado como Llamado · No agendó y movido a Reposo.`,
+        text: `¡Cita agendada! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}) salió de tu cola y ya aparece en el panel del Vendedor.`,
       });
     } catch (err) {
       setModalError(
-        err instanceof Error ? err.message : 'No se pudo registrar el resultado de la llamada.'
+        err instanceof Error ? err.message : 'No se pudo agendar la cita del prospecto.'
       );
     } finally {
       setSubmittingId(null);
     }
   };
 
+  const scheduleAttr = scheduleModal ? resolveAttribution(scheduleModal.lead) : null;
+  const selectedSlotMeta = selectedSlot ? getTimeSlotOption(selectedSlot) : null;
+
   return (
     <>
-    <GlassSpotlightCard
-      as="section"
-      role="telemarketing"
-      className="rounded-[24px] sm:rounded-[28px] border border-[#0891B2]/25 p-3 sm:p-6 shadow-[0_18px_42px_-18px_rgba(11,79,108,0.22)]"
-    >
-      {/* Top Tactical Cyan Accent Strip */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none -mx-3 -mt-3 sm:-mx-6 sm:-mt-6 mb-3.5 sm:mb-5 h-1.5"
-        style={{ background: cyanTheme.headerStrip }}
-      />
-
-      {/* Tactical Cyan Glass Header Banner */}
-      <div
-        data-dsb-banner="cyan"
-        className="relative overflow-hidden rounded-2xl border border-[#0891B2]/25 bg-gradient-to-r from-[#0B4F6C]/10 via-white/65 to-[#06B6D4]/12 backdrop-blur-md p-3 sm:p-5"
+      <GlassSpotlightCard
+        as="section"
+        role="telemarketing"
+        className="rounded-[24px] sm:rounded-[28px] border border-[#0891B2]/25 p-3 sm:p-6 shadow-[0_18px_42px_-18px_rgba(11,79,108,0.22)]"
       >
-        {/* Cyan sonar ambient glow */}
+        {/* Top Tactical Cyan Accent Strip */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full blur-2xl"
-          style={{ background: 'radial-gradient(circle, rgba(6, 182, 212, 0.30) 0%, transparent 72%)' }}
+          className="pointer-events-none -mx-3 -mt-3 sm:-mx-6 sm:-mt-6 mb-3.5 sm:mb-5 h-1.5"
+          style={{ background: cyanTheme.headerStrip }}
         />
 
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
-            <div className="flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#0B4F6C]/10 border border-[#0891B2]/30 shadow-[0_6px_18px_-8px_rgba(6,182,212,0.45)]">
-              <RoleSymbolSvg role="telemarketing" className="h-7 w-7 sm:h-9 sm:w-9" />
-            </div>
+        {/* Tactical Cyan Glass Header Banner */}
+        <div
+          data-dsb-banner="cyan"
+          className="relative overflow-hidden rounded-2xl border border-[#0891B2]/25 bg-gradient-to-r from-[#0B4F6C]/10 via-white/65 to-[#06B6D4]/12 backdrop-blur-md p-3 sm:p-5"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full blur-2xl"
+            style={{
+              background: 'radial-gradient(circle, rgba(6, 182, 212, 0.30) 0%, transparent 72%)',
+            }}
+          />
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h2 className="font-serif text-base sm:text-2xl font-bold text-[#082F40] leading-snug">
-                  Cola de Llamadas · Telemarketing
-                </h2>
-                <RoleEmblemBadge
-                  role="telemarketing"
-                  displayName={operatorName}
-                  size="sm"
-                  showCodename={!operatorName}
-                />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#0B4F6C]/10 border border-[#0891B2]/30 shadow-[0_6px_18px_-8px_rgba(6,182,212,0.45)]">
+                <RoleSymbolSvg role="telemarketing" className="h-7 w-7 sm:h-9 sm:w-9" />
               </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#2A596D] leading-relaxed">
-                Contacta a cada prospecto pendiente y registra si agendó cita o pasa a reposo. Una vez marcado desaparecerá de esta cola.
-              </p>
-            </div>
-          </div>
 
-          <div className="text-left sm:text-right shrink-0">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-md border border-[#0891B2]/35 px-3 py-1.5 text-xs font-semibold text-[#0B4F6C] shadow-[0_6px_16px_-10px_rgba(8,145,178,0.4)]">
-              <span className="h-2 w-2 rounded-full bg-[#06B6D4] shadow-[0_0_8px_#06B6D4]" />
-              Pendientes:{' '}
-              <strong className="text-sm font-bold text-[#07364B] tabular-nums">
-                {filteredLeads.length}
-              </strong>
-            </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h2 className="font-serif text-base sm:text-2xl font-bold text-[#082F40] leading-snug">
+                    Cola de Llamadas ·{' '}
+                    <span className="font-role-fraktur font-normal tracking-wide">
+                      Telemarketing
+                    </span>
+                  </h2>
+                  <RoleEmblemBadge
+                    role="telemarketing"
+                    displayName={operatorName}
+                    size="sm"
+                    showCodename={!operatorName}
+                  />
+                </div>
+                <p className="mt-1 text-xs sm:text-sm text-[#2A596D] leading-relaxed">
+                  Llama a cada prospecto. Si aún no agenda, márcalo en{' '}
+                  <strong className="text-orange-600">Reposo (naranja)</strong> y permanecerá aquí
+                  para seguimiento. Al confirmar una <strong>Cita Agendada</strong>, pasará al panel
+                  del Vendedor.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-[#0891B2]/35 px-3 py-1.5 text-xs font-semibold text-[#0B4F6C] shadow-2xs">
+                <span className="h-2 w-2 rounded-full bg-[#06B6D4] shadow-[0_0_8px_#06B6D4]" />
+                Por llamar:{' '}
+                <strong className="text-sm font-bold text-[#07364B] tabular-nums">
+                  {pendingCount}
+                </strong>
+              </span>
+              <span
+                data-preserve-surface="true"
+                className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/90 border border-orange-300/60 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs"
+              >
+                <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                En Reposo:{' '}
+                <strong className="text-sm font-bold tabular-nums">{reposoCount}</strong>
+              </span>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Feedback Banner */}
-      <AnimatePresence>
-        {feedbackBanner && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className={`mt-4 flex items-start justify-between gap-3 rounded-2xl border backdrop-blur-md px-4 py-3 text-xs font-semibold ${
-              feedbackBanner.type === 'success'
-                ? 'border-emerald-300/80 bg-emerald-50/85 text-emerald-950'
-                : 'border-rose-300/80 bg-rose-50/85 text-rose-950'
-            }`}
+        {/* Feedback Banner */}
+        <AnimatePresence>
+          {feedbackBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              data-preserve-surface={feedbackBanner.type === 'reposo' ? 'true' : undefined}
+              className={`mt-4 flex items-start justify-between gap-3 rounded-2xl border backdrop-blur-md px-4 py-3 text-xs font-semibold ${
+                feedbackBanner.type === 'success'
+                  ? 'border-emerald-300/80 bg-emerald-50/90 text-emerald-950'
+                  : feedbackBanner.type === 'reposo'
+                    ? 'border-orange-400/80 bg-orange-500/15 text-orange-700'
+                    : 'border-rose-300/80 bg-rose-50/90 text-rose-950'
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {feedbackBanner.type === 'success' ? (
+                  <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                ) : feedbackBanner.type === 'reposo' ? (
+                  <PauseCircle className="h-4 w-4 shrink-0 text-orange-500 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                )}
+                <span>{feedbackBanner.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedbackBanner(null)}
+                aria-label="Cerrar mensaje"
+                className="text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Search + Quick Filter Pills (Todos | Por llamar | En Reposo) */}
+        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#0891B2]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por nombre, teléfono, evento, vendedor o Nº de orden..."
+              className="w-full min-h-[44px] rounded-xl border border-[#0891B2]/28 bg-white/72 backdrop-blur-md py-2.5 pl-10 pr-4 text-base sm:text-sm text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white/95 focus:ring-4 focus:ring-[#06B6D4]/15 focus:outline-none transition-all"
+            />
+          </div>
+
+          <div
+            role="group"
+            aria-label="Filtrar cola de telemarketing"
+            className="inline-flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0"
           >
-            <div className="flex items-start gap-2">
-              {feedbackBanner.type === 'success' ? (
-                <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-              )}
-              <span>{feedbackBanner.text}</span>
-            </div>
             <button
               type="button"
-              onClick={() => setFeedbackBanner(null)}
-              aria-label="Cerrar mensaje"
-              className="text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              onClick={() => setQueueFilter('all')}
+              data-preserve-surface={queueFilter === 'all' ? 'true' : undefined}
+              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                queueFilter === 'all'
+                  ? cyanTheme.activePillClass
+                  : 'dsb-glass-subtle text-[#0B4F6C] hover:bg-white/85'
+              }`}
             >
-              <X className="h-4 w-4" />
+              Todos ({queueLeads.length})
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Search Input */}
-      <div className="mt-4">
-        <div className="relative max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#0891B2]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre, teléfono, vendedor, tag o Nº de orden..."
-            className="w-full min-h-[44px] rounded-xl border border-[#0891B2]/28 bg-white/72 backdrop-blur-md py-2.5 pl-10 pr-4 text-base sm:text-sm text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white/95 focus:ring-4 focus:ring-[#06B6D4]/15 focus:outline-none transition-all"
-          />
+            <button
+              type="button"
+              onClick={() => setQueueFilter('pending')}
+              data-preserve-surface={queueFilter === 'pending' ? 'true' : undefined}
+              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                queueFilter === 'pending'
+                  ? cyanTheme.activePillClass
+                  : 'dsb-glass-subtle text-[#0B4F6C] hover:bg-white/85'
+              }`}
+            >
+              Por llamar ({pendingCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setQueueFilter('reposo')}
+              data-preserve-surface="true"
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                queueFilter === 'reposo'
+                  ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white border-orange-300/70 shadow-sm'
+                  : 'bg-orange-500/15 text-orange-600 border-orange-400/50 hover:bg-orange-500/25'
+              }`}
+            >
+              <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>En Reposo ({reposoCount})</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Pending Leads List */}
-      <div className="mt-4 sm:mt-5 space-y-3">
-        {filteredLeads.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="dsb-glass-subtle rounded-2xl border border-dashed border-[#0891B2]/35 py-12 text-center px-4"
-          >
-            <p className="font-serif text-lg font-semibold text-[#0B4F6C]">
-              {pendingLeads.length === 0
-                ? '¡Cola al día! Sin prospectos pendientes por llamar'
-                : 'Sin coincidencias para tu búsqueda'}
-            </p>
-            <p className="mt-1 text-xs text-[#3C6C80]">
-              {pendingLeads.length === 0
-                ? 'Cuando ingresen nuevos registros desde los QRs de los vendedores aparecerán aquí automáticamente.'
-                : 'Intenta con otro nombre, teléfono, tag o número de orden.'}
-            </p>
-          </motion.div>
-        ) : (
-          <AnimatePresence mode="popLayout">
-            {filteredLeads.map((lead, index) => {
-              const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
-              const attr = resolveAttribution(lead);
-              const isBusy = submittingId === lead.id;
+        {/* Leads Queue List */}
+        <div className="mt-4 sm:mt-5 space-y-3">
+          {filteredLeads.length === 0 ? (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="dsb-glass-subtle rounded-2xl border border-dashed border-[#0891B2]/35 py-12 text-center px-4"
+            >
+              <p className="font-serif text-lg font-semibold text-[#0B4F6C]">
+                {queueLeads.length === 0
+                  ? '¡Cola al día! Sin prospectos pendientes por llamar'
+                  : 'Sin coincidencias para este filtro o búsqueda'}
+              </p>
+              <p className="mt-1 text-xs text-[#3C6C80]">
+                {queueLeads.length === 0
+                  ? 'Cuando ingresen nuevos registros desde QRs o registro manual aparecerán aquí automáticamente.'
+                  : 'Intenta cambiar el filtro o buscar otro nombre, teléfono o número de orden.'}
+              </p>
+            </motion.div>
+          ) : (
+            <AnimatePresence mode="popLayout">
+              {filteredLeads.map((lead, index) => {
+                const outcome: CallOutcome =
+                  lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+                const isReposo = outcome === 'not_scheduled';
+                const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+                const whatsappUrl = cleanTel
+                  ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
+                      `Hola ${lead.name}, te saludamos del equipo de Royal Prestige / Show de Cocina para coordinar tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
+                    )}`
+                  : undefined;
+                const attr = resolveAttribution(lead);
+                const isBusy = submittingId === lead.id;
 
-              return (
-                <motion.div
-                  key={lead.id || `lead-${index}`}
-                  layout
-                  initial={{ opacity: 0, y: 10, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 24, scale: 0.97 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  className="dsb-glass-subtle min-w-0 max-w-full rounded-2xl border border-[#0891B2]/25 p-3 sm:p-4 hover:border-[#06B6D4]/70 hover:bg-white/78 hover:shadow-[0_12px_28px_-12px_rgba(6,182,212,0.34)] transition-all space-y-3"
-                >
-                  {/* Top Attribution & Lead Info */}
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                        <p className="text-[15px] sm:text-base font-bold text-[#082F40] min-w-0 max-w-full break-words">
-                          {lead.name || 'Sin nombre'}
-                        </p>
-                        {lead.claimCode && (
-                          <span className="max-w-full break-words rounded-md bg-[#CFFAFE]/75 border border-[#0891B2]/30 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0B4F6C]">
-                            Orden {lead.claimCode}
-                          </span>
-                        )}
-                        {attr.sellerName || attr.code ? (
-                          <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/35 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[11px] font-bold text-[#2B3A24] shadow-2xs">
-                            {attr.avatarUrl ? (
-                              <AmbassadorAvatar
-                                name={attr.sellerName || attr.code}
-                                avatarUrl={attr.avatarUrl}
-                                size="xs"
-                                ring="none"
-                              />
-                            ) : (
-                              <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
-                            )}
-                            <span className="min-w-0 break-words">
-                              Vendedor: {attr.sellerName || attr.code}
-                              {attr.sellerName && attr.code ? ` · ${attr.code}` : ''}
+                return (
+                  <motion.div
+                    key={lead.id || `lead-${index}`}
+                    layout
+                    initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: 24, scale: 0.97 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className={`relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl p-3 sm:p-4 transition-all space-y-3 ${
+                      isReposo
+                        ? 'border-2 border-orange-500/75 shadow-[0_12px_30px_-14px_rgba(234,88,12,0.42)]'
+                        : 'border border-[#0891B2]/28 hover:border-[#06B6D4]/70 hover:shadow-[0_12px_28px_-12px_rgba(6,182,212,0.34)]'
+                    }`}
+                  >
+                    {/* Distinctive warm ORANGE tint overlay for Reposo cards (works in porcelain, obsidian-marble & royal-blue) */}
+                    {isReposo && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          data-preserve-surface="true"
+                          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600"
+                        />
+                        <span
+                          aria-hidden="true"
+                          data-preserve-surface="true"
+                          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/14 via-orange-400/8 to-amber-500/6"
+                        />
+                      </>
+                    )}
+
+                    {/* Top Attribution & Lead Info */}
+                    <div className="relative z-10 flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                          <p className="text-[15px] sm:text-base font-bold text-[#082F40] min-w-0 max-w-full break-words">
+                            {lead.name || 'Sin nombre'}
+                          </p>
+                          {lead.claimCode && (
+                            <span className="max-w-full break-words rounded-md bg-[#CFFAFE]/75 border border-[#0891B2]/30 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0B4F6C]">
+                              Orden {lead.claimCode}
                             </span>
+                          )}
+                          {isReposo ? (
+                            <span
+                              data-preserve-surface="true"
+                              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/70 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-xs"
+                            >
+                              <PauseCircle className="h-3 w-3 shrink-0" />
+                              En Reposo · Ya se llamó
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/70 bg-sky-50/90 px-2.5 py-0.5 text-[10.5px] font-bold text-sky-900">
+                              <Clock className="h-3 w-3 shrink-0 text-sky-600" />
+                              Por llamar
+                            </span>
+                          )}
+                          {attr.sellerName || attr.code ? (
+                            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/35 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[11px] font-bold text-[#2B3A24] shadow-2xs">
+                              {attr.avatarUrl ? (
+                                <AmbassadorAvatar
+                                  name={attr.sellerName || attr.code}
+                                  avatarUrl={attr.avatarUrl}
+                                  size="xs"
+                                  ring="none"
+                                />
+                              ) : (
+                                <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
+                              )}
+                              <span className="min-w-0 break-words">
+                                Vendedor: {attr.sellerName || attr.code}
+                                {attr.sellerName && attr.code ? ` · ${attr.code}` : ''}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                              Orgánico
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-[#1E4455] min-w-0">
+                          <span className="font-mono text-sm font-bold text-[#0B4F6C] tabular-nums break-all">
+                            {lead.phone || 'Sin teléfono'}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                            Orgánico
-                          </span>
+
+                          {lead.giftName && (
+                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold text-[#0B4F6C]">
+                              <Gift className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                              <span className="min-w-0 break-words">{lead.giftName}</span>
+                            </span>
+                          )}
+
+                          {lead.createdAt && (
+                            <span className="text-xs text-[#4C7385]">
+                              {formatDate(lead.createdAt)}
+                            </span>
+                          )}
+
+                          {isReposo && lead.calledAt && (
+                            <span className="text-[11px] font-semibold text-orange-600">
+                              Última llamada: {formatDate(lead.calledAt)}
+                              {lead.calledBy ? ` · ${lead.calledBy}` : ''}
+                            </span>
+                          )}
+                        </div>
+
+                        {lead.address && (
+                          <p className="flex items-start gap-1.5 w-full min-w-0 text-xs text-[#31596B]">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0891B2] mt-0.5" />
+                            <span className="break-words min-w-0">{lead.address}</span>
+                          </p>
                         )}
+
+                        {/* ALL old & new prospect info + Event + Qualification + Client Note */}
+                        <ProspectQualificationBadges lead={lead} showAppointment={false} />
+
+                        {/* Quick Contact Bar: Llamar · WhatsApp · Ubicación (Google Maps / Waze) */}
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
+                          <a
+                            href={cleanTel ? `tel:${cleanTel}` : undefined}
+                            className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-[#0891B2]/35 bg-[#CFFAFE]/60 px-3 py-1.5 text-xs font-bold text-[#0B4F6C] hover:bg-[#CFFAFE] transition-colors"
+                          >
+                            <Phone className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                            <span>Llamar</span>
+                          </a>
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-300/80 bg-emerald-50/90 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          <LocationNavMenu address={lead.address} size="sm" />
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-[#1E4455] min-w-0">
-                        <a
-                          href={cleanTel ? `tel:${cleanTel}` : undefined}
-                          className="inline-flex min-h-[38px] sm:min-h-0 max-w-full items-center gap-1.5 rounded-xl sm:rounded-none border border-[#0891B2]/30 sm:border-0 bg-[#CFFAFE]/55 sm:bg-transparent px-3 sm:px-0 py-1.5 sm:py-0 font-mono text-sm font-bold text-[#0B4F6C] hover:text-[#0891B2] hover:underline"
+                      {/* Two Telemarketing Disposition Buttons */}
+                      <div className="grid grid-cols-1 sm:flex sm:flex-col items-stretch gap-2 w-full lg:w-[215px] shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
+                        <button
+                          type="button"
+                          disabled={Boolean(submittingId)}
+                          data-preserve-surface="true"
+                          onClick={() => handleOpenScheduleModal(lead)}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-sm transition-all cursor-pointer disabled:opacity-50"
                         >
-                          <Phone className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
-                          <span className="tabular-nums break-all">{lead.phone || 'Sin teléfono'}</span>
-                        </a>
+                          <CalendarCheck2 className="h-4 w-4 shrink-0" />
+                          <span>{isBusy ? 'Guardando...' : 'Agendar Cita'}</span>
+                        </button>
 
-                        {lead.giftName && (
-                          <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold text-[#0B4F6C]">
-                            <Gift className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
-                            <span className="min-w-0 break-words">{lead.giftName}</span>
-                          </span>
-                        )}
-
-                        {lead.createdAt && (
-                          <span className="text-xs text-[#4C7385]">{formatDate(lead.createdAt)}</span>
+                        {isReposo ? (
+                          <div
+                            data-preserve-surface="true"
+                            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/75 bg-orange-500/20 px-3.5 py-2 text-xs font-bold text-orange-600 text-center leading-snug"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                            <span>En Reposo · Ya se llamó</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(submittingId)}
+                            data-preserve-surface="true"
+                            onClick={() => handleMarkReposo(lead)}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <PauseCircle className="h-4 w-4 shrink-0" />
+                            <span>{isBusy ? 'Guardando...' : 'Ya llamó · Reposo'}</span>
+                          </button>
                         )}
                       </div>
-
-                      {lead.address && (
-                        <p className="flex items-start gap-1.5 w-full min-w-0 text-xs text-[#31596B]">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0891B2] mt-0.5" />
-                          <span className="break-words min-w-0">{lead.address}</span>
-                        </p>
-                      )}
                     </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          )}
+        </div>
+      </GlassSpotlightCard>
 
-                    {/* Two Telemarketing Disposition Buttons */}
-                    <div className="grid grid-cols-1 sm:flex sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
-                      <button
-                        type="button"
-                        disabled={Boolean(submittingId)}
-                        onClick={() => handleOpenConfirm(lead, 'scheduled')}
-                        className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 sm:px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        <CalendarCheck2 className="h-4 w-4 shrink-0" />
-                        <span>{isBusy ? 'Guardando...' : 'Llamado · Sí agendó cita'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(submittingId)}
-                        onClick={() => handleOpenConfirm(lead, 'not_scheduled')}
-                        className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-amber-300/90 bg-amber-50/85 hover:bg-amber-100/90 px-3.5 sm:px-4 py-2 text-xs font-bold text-amber-950 text-center leading-snug transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        <PauseCircle className="h-4 w-4 shrink-0 text-amber-700" />
-                        <span>{isBusy ? 'Guardando...' : 'Llamado · No agendó (Reposo)'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        )}
-      </div>
-
-      {/* Quick Confirmation Modal (outside GlassSpotlightCard so overflow-hidden/backdrop-filter never clips fixed modal) */}
-    </GlassSpotlightCard>
+      {/* 2-Step "Agendar Cita" Modal (Step 1: Custom Calendar + Slot, Step 2: "¿Estás seguro?") */}
       <AnimatePresence>
-        {pendingConfirm && (
+        {scheduleModal && (
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="telemarketing-confirm-title"
+            aria-labelledby="telemarketing-schedule-title"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#062331]/60 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
-            onClick={handleCancelConfirm}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#062331]/65 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+            onClick={handleCloseScheduleModal}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
-              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-[#0891B2]/35 p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-[#0891B2]/35 p-4 sm:p-6 shadow-2xl space-y-4"
             >
+              {/* Modal Header */}
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <div
-                    className={`flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border ${
-                      pendingConfirm.outcome === 'scheduled'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-amber-50 border-amber-300 text-amber-800'
-                    }`}
+                    data-preserve-surface="true"
+                    className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-emerald-600 text-white shadow-sm"
                   >
-                    {pendingConfirm.outcome === 'scheduled' ? (
-                      <CalendarCheck2 className="h-5 w-5" />
-                    ) : (
-                      <PauseCircle className="h-5 w-5" />
-                    )}
+                    <CalendarCheck2 className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#0891B2] block">
-                      Confirmar gestión telefónica
+                      {scheduleModal.step === 'pick'
+                        ? 'Paso 1 de 2 · Fecha y Franja Horaria'
+                        : 'Paso 2 de 2 · Confirmación Final'}
                     </span>
                     <h3
-                      id="telemarketing-confirm-title"
-                      className="font-serif text-base sm:text-lg font-bold text-[#082F40] leading-snug"
+                      id="telemarketing-schedule-title"
+                      className="font-serif text-base sm:text-xl font-bold text-[#082F40] leading-snug"
                     >
-                      {pendingConfirm.outcome === 'scheduled'
-                        ? '¿Confirmar cita agendada?'
-                        : '¿Mover prospecto a Reposo?'}
+                      {scheduleModal.step === 'pick'
+                        ? `Agendar cita · ${scheduleModal.lead.name}`
+                        : '¿Estás seguro de agendar esta cita?'}
                     </h3>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={Boolean(submittingId)}
-                  onClick={handleCancelConfirm}
-                  aria-label="Cerrar confirmación"
-                  className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-[#3C6C80] hover:bg-[#CFFAFE]/60 cursor-pointer"
+                  onClick={handleCloseScheduleModal}
+                  aria-label="Cerrar ventana"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#3C6C80] hover:bg-[#CFFAFE]/60 cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-[#0891B2]/25 bg-white/75 p-3 sm:p-3.5 text-xs space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[#3C6C80] shrink-0">Prospecto:</span>
-                  <strong className="text-[#082F40] text-right min-w-0 break-words">{pendingConfirm.lead.name}</strong>
-                </div>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[#3C6C80] shrink-0">Teléfono:</span>
-                  <span className="font-mono font-bold text-[#082F40] text-right min-w-0 break-all">{pendingConfirm.lead.phone}</span>
-                </div>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[#3C6C80] shrink-0">Resultado:</span>
-                  <strong
-                    className={`text-right min-w-0 break-words ${
-                      pendingConfirm.outcome === 'scheduled' ? 'text-emerald-700' : 'text-amber-900'
-                    }`}
-                  >
-                    {pendingConfirm.outcome === 'scheduled'
-                      ? 'Llamado · Sí agendó cita'
-                      : 'Llamado · No agendó (Reposo)'}
-                  </strong>
-                </div>
-              </div>
+              {scheduleModal.step === 'pick' ? (
+                <>
+                  <CustomAppointmentCalendar
+                    mode="schedule"
+                    userRole="telemarketing"
+                    selectedDate={selectedDate}
+                    onSelectDate={(d) => {
+                      setSelectedDate(d);
+                      setModalError(null);
+                    }}
+                    selectedSlot={selectedSlot}
+                    onSelectSlot={(s) => {
+                      setSelectedSlot(s);
+                      setModalError(null);
+                    }}
+                    preferredSlot={scheduleModal.lead.qualification?.preferredTimeSlot ?? null}
+                    title="Elige el día y la franja horaria de la cita"
+                  />
 
-              <p className="text-xs text-[#2A596D] leading-relaxed">
-                {pendingConfirm.outcome === 'scheduled'
-                  ? 'El prospecto desaparecerá de tu cola y quedará habilitado en el panel del Vendedor para su seguimiento.'
-                  : 'El prospecto desaparecerá de tu cola y pasará a la sección En Reposo del panel de métricas.'}
-              </p>
+                  {modalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span>{modalError}</span>
+                    </div>
+                  )}
 
-              {modalError && (
-                <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                  <span>{modalError}</span>
-                </div>
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingId)}
+                      onClick={handleCloseScheduleModal}
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#0891B2]/30 bg-white/75 px-4 py-2 text-xs font-semibold text-[#0B4F6C] hover:bg-[#CFFAFE]/50 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedDate || !selectedSlot}
+                      data-preserve-surface="true"
+                      onClick={handleContinueToConfirm}
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <span>Continuar a confirmación</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Step 2 Summary Card */}
+                  <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/8 p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[#3C6C80] shrink-0">Cliente:</span>
+                      <strong className="text-[#082F40] text-right min-w-0 break-words">
+                        {scheduleModal.lead.name}
+                      </strong>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[#3C6C80] shrink-0">Teléfono:</span>
+                      <span className="font-mono font-bold text-[#082F40] text-right">
+                        {scheduleModal.lead.phone}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-emerald-400/25">
+                      <span className="text-[#3C6C80] shrink-0 inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5 text-emerald-600" />
+                        Día de la cita:
+                      </span>
+                      <strong className="text-emerald-700 text-right font-bold">
+                        {formatAppointmentDate(selectedDate)}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#3C6C80] shrink-0">Franja horaria:</span>
+                      {selectedSlot && (
+                        <span
+                          data-preserve-surface="true"
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            selectedSlot === 'manana'
+                              ? 'bg-amber-500/90 text-white'
+                              : selectedSlot === 'tarde'
+                                ? 'bg-orange-500/90 text-white'
+                                : 'bg-indigo-600/90 text-white'
+                          }`}
+                        >
+                          <SlotIcon slot={selectedSlot} className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {selectedSlotMeta
+                              ? `${selectedSlotMeta.label} (${selectedSlotMeta.range})`
+                              : formatTimeSlot(selectedSlot)}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-start justify-between gap-2 pt-1 border-t border-emerald-400/25">
+                      <span className="text-[#3C6C80] shrink-0">Vendedor destino:</span>
+                      <strong className="text-[#082F40] text-right min-w-0 break-words">
+                        {scheduleAttr?.sellerName || scheduleAttr?.code || 'Equipo del Líder'}
+                        {scheduleAttr?.sellerName && scheduleAttr?.code
+                          ? ` (${scheduleAttr.code})`
+                          : ''}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-[#2A596D] leading-relaxed">
+                    Al confirmar, este prospecto <strong>desaparecerá de tu panel de Telemarketing</strong>{' '}
+                    y aparecerá inmediatamente en el panel del Vendedor con la fecha y franja
+                    seleccionadas.
+                  </p>
+
+                  {modalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span>{modalError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingId)}
+                      onClick={() =>
+                        setScheduleModal((prev) => (prev ? { ...prev, step: 'pick' } : null))
+                      }
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-[#0891B2]/30 bg-white/75 px-4 py-2 text-xs font-semibold text-[#0B4F6C] hover:bg-[#CFFAFE]/50 cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Cambiar fecha / horario</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingId)}
+                      data-preserve-surface="true"
+                      onClick={handleConfirmSchedule}
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-60"
+                    >
+                      <Check className="h-4 w-4" />
+                      <span>{submittingId ? 'Agendando...' : 'Sí, agendar cita'}</span>
+                    </button>
+                  </div>
+                </>
               )}
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={Boolean(submittingId)}
-                  onClick={handleCancelConfirm}
-                  className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#0891B2]/30 bg-white/75 px-4 py-2 text-xs font-semibold text-[#0B4F6C] hover:bg-[#CFFAFE]/50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(submittingId)}
-                  onClick={handleConfirmOutcome}
-                  className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-60 ${
-                    pendingConfirm.outcome === 'scheduled'
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-amber-700 hover:bg-amber-800'
-                  }`}
-                >
-                  <Check className="h-4 w-4" />
-                  {submittingId ? 'Guardando...' : 'Confirmar y quitar de cola'}
-                </button>
-              </div>
             </motion.div>
           </motion.div>
         )}

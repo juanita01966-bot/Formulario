@@ -3,18 +3,25 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   CalendarCheck2,
+  Check,
   ChevronDown,
   Clock,
   MapPin,
+  MessageCircle,
   PauseCircle,
   Phone,
   QrCode,
   RotateCcw,
   UserCheck,
+  X,
 } from 'lucide-react';
-import type { Lead, ReferralPartner, UserAccount, UserRole } from '../../types/app';
+import type { Lead, ReferralPartner, TimeSlot, UserAccount, UserRole } from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
+import { formatAppointmentDate, formatTimeSlot } from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
+import { LocationNavMenu } from './LocationNavMenu';
+import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { getRoleTheme } from './roleTheme';
 
 interface ReposoProspectsSectionProps {
@@ -50,10 +57,16 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Schedule modal for Líder / AI Manager promoting from Reposo to Agendado
+  const [scheduleLead, setScheduleLead] = useState<Lead | null>(null);
+  const [scheduleDate, setScheduleDate] = useState<string | null>(null);
+  const [scheduleSlot, setScheduleSlot] = useState<TimeSlot | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+
   useEffect(() => {
-    onBusyChange?.(Boolean(busyId));
+    onBusyChange?.(Boolean(busyId) || Boolean(scheduleLead));
     return () => onBusyChange?.(false);
-  }, [busyId, onBusyChange]);
+  }, [busyId, scheduleLead, onBusyChange]);
 
   const roleTheme = getRoleTheme(userRole);
 
@@ -107,12 +120,12 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     return null;
   };
 
-  const handleTransition = async (lead: Lead, nextOutcome: 'pending' | 'scheduled') => {
+  const handleTransitionPending = async (lead: Lead) => {
     if (!onUpdateLead || busyId) return;
     setErrorMsg(null);
     setBusyId(lead.id);
     try {
-      await onUpdateLead(lead.id, { callOutcome: nextOutcome });
+      await onUpdateLead(lead.id, { callOutcome: 'pending' });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo actualizar el estado del prospecto.');
     } finally {
@@ -120,192 +133,365 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     }
   };
 
-  const isAdminLike = userRole === 'admin' || userRole === 'ai_manager';
+  const openScheduleModal = (lead: Lead) => {
+    setScheduleError(null);
+    setScheduleDate(lead.appointmentDate ?? null);
+    setScheduleSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
+    setScheduleLead(lead);
+  };
+
+  const handleConfirmSchedule = async () => {
+    if (!onUpdateLead || !scheduleLead || busyId) return;
+    if (!scheduleDate || !scheduleSlot) {
+      setScheduleError('Selecciona el día y la franja horaria de la cita.');
+      return;
+    }
+    setScheduleError(null);
+    setBusyId(scheduleLead.id);
+    try {
+      await onUpdateLead(scheduleLead.id, {
+        callOutcome: 'scheduled',
+        appointmentDate: scheduleDate,
+        appointmentSlot: scheduleSlot,
+      });
+      setScheduleLead(null);
+    } catch (err) {
+      setScheduleError(
+        err instanceof Error ? err.message : 'No se pudo agendar la cita del prospecto.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const isLeaderLike = userRole === 'admin' || userRole === 'ai_manager';
 
   return (
-    <section
-      aria-label="Prospectos en reposo (No agendados)"
-      className="dsb-glass rounded-[18px] sm:rounded-[20px] overflow-hidden border border-amber-400/45 shadow-[0_12px_28px_-18px_rgba(34,21,14,0.16)]"
-      style={{
-        boxShadow: `0 12px 28px -18px ${roleTheme.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.85)`,
-      }}
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        data-dsb-banner="amber"
-        onClick={() => setExpanded((prev) => !prev)}
-        className="w-full min-h-[46px] px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 bg-gradient-to-r from-amber-50/70 via-white/40 to-amber-50/35 text-left cursor-pointer hover:bg-white/60 transition-colors"
+    <>
+      <section
+        aria-label="Prospectos en reposo (Ya se llamó · Seguimiento)"
+        className="dsb-glass rounded-[18px] sm:rounded-[20px] overflow-hidden border border-orange-500/55 shadow-[0_12px_28px_-18px_rgba(234,88,12,0.22)]"
+        style={{
+          boxShadow: `0 12px 28px -18px ${roleTheme.glowRgba}, inset 0 1px 0 rgba(251,146,60,0.28)`,
+        }}
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100/85 border border-amber-300/90 text-amber-900 shadow-2xs">
-            <PauseCircle className="h-4 w-4" />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <h2 className="font-serif text-sm sm:text-base font-bold text-[#1F1714] leading-snug">
-              En Reposo
-            </h2>
-            <span className="inline-flex items-center rounded-full bg-amber-200/75 border border-amber-400/50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950 tabular-nums">
-              {reposoLeads.length} {reposoLeads.length === 1 ? 'prospecto' : 'prospectos'}
-            </span>
-            <span className="hidden md:inline text-xs text-[#6B5447] truncate">
-              {isAdminLike
-                ? '· No agendados por Telemarketing (clic para reactivar o agendar)'
-                : '· No agendados por Telemarketing (solo lectura)'}
-            </span>
-          </div>
-        </div>
-
-        <div
-          className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-white/65 bg-white/65 px-3 py-1 text-xs font-bold shrink-0 shadow-2xs ${roleTheme.textAccent}`}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          data-dsb-banner="amber"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="w-full min-h-[46px] px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 bg-gradient-to-r from-orange-100/80 via-orange-50/55 to-amber-50/40 text-left cursor-pointer hover:bg-white/60 transition-colors"
         >
-          <span>{expanded ? 'Ocultar lista' : 'Ver lista'}</span>
-          <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-          />
-        </div>
-      </button>
-
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden border-t border-white/60"
-          >
-            <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3">
-              {errorMsg && (
-                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                  <span className="min-w-0 break-words">{errorMsg}</span>
-                </div>
-              )}
-
-              {reposoLeads.length === 0 ? (
-                <div className="dsb-glass-subtle rounded-2xl border border-dashed border-amber-300/70 py-8 px-4 text-center">
-                  <p className="font-serif text-base font-semibold text-[#4B362A]">
-                    No hay prospectos en reposo en este período
-                  </p>
-                  <p className="mt-1 text-xs text-[#7B6253]">
-                    Los contactos que Telemarketing marque como “No agendó” aparecerán aquí automáticamente.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {reposoLeads.map((lead) => {
-                    const seller = resolveSeller(lead);
-                    const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
-                    const isBusy = busyId === lead.id;
-
-                    return (
-                      <motion.div
-                        key={lead.id}
-                        layout
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.2 }}
-                        className="dsb-glass-subtle min-w-0 max-w-full rounded-2xl border border-amber-300/55 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-white/75 transition-colors"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                            <h3 className="text-sm sm:text-[15px] font-bold text-[#1F1714] min-w-0 max-w-full break-words">
-                              {lead.name}
-                            </h3>
-                            <span className="max-w-full break-words rounded-md bg-white/80 border border-amber-300/70 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#8C4A19]">
-                              Orden {lead.claimCode}
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                              <PauseCircle className="h-3 w-3 shrink-0" />
-                              En Reposo
-                            </span>
-                            {seller ? (
-                              <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/30 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[10.5px] font-bold text-[#2B3A24]">
-                                {seller.avatarUrl ? (
-                                  <AmbassadorAvatar
-                                    name={seller.name}
-                                    avatarUrl={seller.avatarUrl}
-                                    size="xs"
-                                    ring="none"
-                                  />
-                                ) : (
-                                  <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
-                                )}
-                                <span className="min-w-0 break-words">
-                                  Vendedor: {seller.name}
-                                  {seller.code ? ` · ${seller.code}` : ''}
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="rounded-full border border-stone-200/80 bg-white/70 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
-                                Orgánico
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#594336] min-w-0">
-                            <a
-                              href={cleanTel ? `tel:${cleanTel}` : undefined}
-                              className={`inline-flex items-center gap-1 font-mono font-semibold hover:underline break-all ${roleTheme.textAccent}`}
-                            >
-                              <Phone className="h-3 w-3 shrink-0" />
-                              {lead.phone}
-                            </a>
-                            {lead.calledBy && (
-                              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-                                <UserCheck className="h-3 w-3 shrink-0 text-[#0891B2]" />
-                                <span className="min-w-0 break-words">
-                                  Llamado por: <strong className="text-[#1F1714]">{lead.calledBy}</strong>
-                                </span>
-                              </span>
-                            )}
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="h-3 w-3 shrink-0 text-[#8A7162]" />
-                              {formatDateTime(lead.calledAt || lead.createdAt)}
-                            </span>
-                          </div>
-
-                          {lead.address && (
-                            <p className="flex items-start gap-1.5 w-full min-w-0 text-xs text-[#594336]">
-                              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#8B0018]/75 mt-0.5" />
-                              <span className="min-w-0 break-words">{lead.address}</span>
-                            </p>
-                          )}
-                        </div>
-
-                        {isAdminLike && onUpdateLead && (
-                          <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-amber-300/40">
-                            <button
-                              type="button"
-                              disabled={Boolean(busyId)}
-                              onClick={() => handleTransition(lead, 'pending')}
-                              className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-3.5 py-2 text-xs font-bold text-[#8B0018] hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
-                              <span>{isBusy ? 'Actualizando...' : 'Reactivar a Pendiente'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(busyId)}
-                              onClick={() => handleTransition(lead, 'scheduled')}
-                              className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
-                              <span>{isBusy ? 'Actualizando...' : 'Pasar a Agendado'}</span>
-                            </button>
-                          </div>
-                        )}
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              )}
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div
+              data-preserve-surface="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 border border-orange-300/60 text-white shadow-xs"
+            >
+              <PauseCircle className="h-4 w-4" />
             </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <h2 className="font-serif text-sm sm:text-base font-bold text-[#1F1714] leading-snug">
+                En Reposo
+              </h2>
+              <span
+                data-preserve-surface="true"
+                className="inline-flex items-center rounded-full bg-orange-500/90 border border-orange-300/60 px-2.5 py-0.5 text-[11px] font-bold text-white tabular-nums shadow-2xs"
+              >
+                {reposoLeads.length} {reposoLeads.length === 1 ? 'prospecto' : 'prospectos'}
+              </span>
+              <span className="hidden md:inline text-xs text-[#6B5447] truncate">
+                {isLeaderLike
+                  ? '· Ya se llamó, siguen en seguimiento de Telemarketing (clic para reactivar o agendar)'
+                  : '· En seguimiento por Telemarketing (solo lectura)'}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-white/65 bg-white/65 px-3 py-1 text-xs font-bold shrink-0 shadow-2xs ${roleTheme.textAccent}`}
+          >
+            <span>{expanded ? 'Ocultar lista' : 'Ver lista'}</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+            />
+          </div>
+        </button>
+
+        <AnimatePresence initial={false}>
+          {expanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden border-t border-orange-400/35"
+            >
+              <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3">
+                {errorMsg && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                    <span className="min-w-0 break-words">{errorMsg}</span>
+                  </div>
+                )}
+
+                {reposoLeads.length === 0 ? (
+                  <div className="dsb-glass-subtle rounded-2xl border border-dashed border-orange-400/60 py-8 px-4 text-center">
+                    <p className="font-serif text-base font-semibold text-[#4B362A]">
+                      No hay prospectos en reposo en este período
+                    </p>
+                    <p className="mt-1 text-xs text-[#7B6253]">
+                      Los contactos que Telemarketing marque como “Ya llamó · Reposo” aparecerán aquí automáticamente.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {reposoLeads.map((lead) => {
+                      const seller = resolveSeller(lead);
+                      const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+                      const whatsappUrl = cleanTel
+                        ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
+                            `Hola ${lead.name}, te saludamos de Royal Prestige / Show de Cocina para dar seguimiento a tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
+                          )}`
+                        : undefined;
+                      const isBusy = busyId === lead.id;
+
+                      return (
+                        <motion.div
+                          key={lead.id}
+                          layout
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.2 }}
+                          className="relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl border-2 border-orange-500/65 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors"
+                        >
+                          {/* Subtle warm orange wash that works in all 3 DSB themes */}
+                          <span
+                            aria-hidden="true"
+                            data-preserve-surface="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
+                          />
+
+                          <div className="relative z-10 min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                              <h3 className="text-sm sm:text-[15px] font-bold text-[#1F1714] min-w-0 max-w-full break-words">
+                                {lead.name}
+                              </h3>
+                              <span className="max-w-full break-words rounded-md bg-white/80 border border-orange-300/70 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#8C4A19]">
+                                Orden {lead.claimCode}
+                              </span>
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              >
+                                <PauseCircle className="h-3 w-3 shrink-0" />
+                                En Reposo · Ya se llamó
+                              </span>
+                              {seller ? (
+                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/30 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[10.5px] font-bold text-[#2B3A24]">
+                                  {seller.avatarUrl ? (
+                                    <AmbassadorAvatar
+                                      name={seller.name}
+                                      avatarUrl={seller.avatarUrl}
+                                      size="xs"
+                                      ring="none"
+                                    />
+                                  ) : (
+                                    <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
+                                  )}
+                                  <span className="min-w-0 break-words">
+                                    Vendedor: {seller.name}
+                                    {seller.code ? ` · ${seller.code}` : ''}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="rounded-full border border-stone-200/80 bg-white/70 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                                  Orgánico
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#594336] min-w-0">
+                              <span className="font-mono font-semibold break-all">{lead.phone}</span>
+                              {lead.calledBy && (
+                                <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                                  <UserCheck className="h-3 w-3 shrink-0 text-[#0891B2]" />
+                                  <span className="min-w-0 break-words">
+                                    Llamado por: <strong className="text-[#1F1714]">{lead.calledBy}</strong>
+                                  </span>
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3 shrink-0 text-[#8A7162]" />
+                                {formatDateTime(lead.calledAt || lead.createdAt)}
+                              </span>
+                            </div>
+
+                            {lead.address && (
+                              <p className="flex items-start gap-1.5 w-full min-w-0 text-xs text-[#594336]">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-orange-600 mt-0.5" />
+                                <span className="min-w-0 break-words">{lead.address}</span>
+                              </p>
+                            )}
+
+                            <ProspectQualificationBadges lead={lead} compact showAppointment={false} />
+
+                            {/* Quick contact actions: Llamar, WhatsApp, Ubicación */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <a
+                                href={cleanTel ? `tel:${cleanTel}` : undefined}
+                                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-orange-300/75 bg-orange-50/80 px-2.5 py-1 text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors"
+                              >
+                                <Phone className="h-3 w-3 shrink-0 text-orange-600" />
+                                <span>Llamar</span>
+                              </a>
+                              {whatsappUrl && (
+                                <a
+                                  href={whatsappUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/80 bg-emerald-50/85 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                                >
+                                  <MessageCircle className="h-3 w-3 shrink-0" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                              <LocationNavMenu address={lead.address} size="sm" />
+                            </div>
+                          </div>
+
+                          {isLeaderLike && onUpdateLead && (
+                            <div className="relative z-10 grid grid-cols-1 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => handleTransitionPending(lead)}
+                                className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-3.5 py-2 text-xs font-bold text-[#8B0018] hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
+                                <span>{isBusy ? 'Actualizando...' : 'Reactivar a Pendiente'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                data-preserve-surface="true"
+                                onClick={() => openScheduleModal(lead)}
+                                className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>{isBusy ? 'Actualizando...' : 'Agendar Cita'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </section>
+
+      {/* Schedule Modal when Líder / AI Manager promotes a Reposo lead to Scheduled */}
+      <AnimatePresence>
+        {scheduleLead && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reposo-schedule-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+            onClick={() => !busyId && setScheduleLead(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              onClick={(e) => e.stopPropagation()}
+              className="dsb-glass-strong w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] border p-4 sm:p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">
+                    Pasar de Reposo a Cita Agendada
+                  </span>
+                  <h3
+                    id="reposo-schedule-title"
+                    className="font-serif text-lg font-bold text-[#1F1714] leading-snug truncate"
+                  >
+                    Agendar cita · {scheduleLead.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(busyId)}
+                  onClick={() => setScheduleLead(null)}
+                  aria-label="Cerrar calendario"
+                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-slate-500 hover:bg-black/5 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <CustomAppointmentCalendar
+                mode="schedule"
+                userRole={userRole}
+                selectedDate={scheduleDate}
+                onSelectDate={(d) => {
+                  setScheduleDate(d);
+                  setScheduleError(null);
+                }}
+                selectedSlot={scheduleSlot}
+                onSelectSlot={(s) => {
+                  setScheduleSlot(s);
+                  setScheduleError(null);
+                }}
+                preferredSlot={scheduleLead.qualification?.preferredTimeSlot ?? null}
+                title="Selecciona día y franja horaria"
+              />
+
+              {scheduleDate && scheduleSlot && (
+                <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
+                  Cita seleccionada: <strong>{formatAppointmentDate(scheduleDate)}</strong> ·{' '}
+                  <strong>{formatTimeSlot(scheduleSlot)}</strong>
+                </div>
+              )}
+
+              {scheduleError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                  <span>{scheduleError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(busyId)}
+                  onClick={() => setScheduleLead(null)}
+                  className="min-h-[42px] w-full sm:w-auto rounded-full border border-slate-300/70 px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(busyId) || !scheduleDate || !scheduleSlot}
+                  data-preserve-surface="true"
+                  onClick={handleConfirmSchedule}
+                  className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>{busyId ? 'Agendando...' : 'Confirmar y Agendar Cita'}</span>
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-    </section>
+    </>
   );
 };

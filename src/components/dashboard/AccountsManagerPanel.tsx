@@ -103,6 +103,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const [cPassword, setCPassword] = useState('');
   const [cConfirmPassword, setCConfirmPassword] = useState('');
   const [cPin, setCPin] = useState('');
+  const [cLeaderAccountId, setCLeaderAccountId] = useState('');
   const [cShowPasswords, setCShowPasswords] = useState(false);
   const [cSubmitting, setCSubmitting] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
@@ -118,11 +119,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const secretBackdropDownRef = useRef(false);
   const lastCreateAdminSignalRef = useRef(openCreateAdminSignal);
 
-  // Edit Modal (displayName, tag, active, avatarUrl)
+  // Edit Modal (displayName, tag, active, avatarUrl, leaderAccountId)
   const [editingAccount, setEditingAccount] = useState<UserAccount | null>(null);
   const [eDisplayName, setEDisplayName] = useState('');
   const [eTag, setETag] = useState('');
   const [eAvatarUrl, setEAvatarUrl] = useState('');
+  const [eLeaderAccountId, setELeaderAccountId] = useState('');
   const [eActive, setEActive] = useState(true);
   const [eMasterPassword, setEMasterPassword] = useState('');
   const [eShowMaster, setEShowMaster] = useState(false);
@@ -164,6 +166,46 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
           }),
     [accounts, isAiManager, currentUserId, currentUsername]
   );
+
+  const activeLeaderAccounts = useMemo(
+    () =>
+      accounts
+        .filter((a) => a.role === 'admin' && a.active)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es', { sensitivity: 'base' })),
+    [accounts]
+  );
+
+  const allLeaderAccounts = useMemo(
+    () =>
+      accounts
+        .filter((a) => a.role === 'admin')
+        .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es', { sensitivity: 'base' })),
+    [accounts]
+  );
+
+  const leaderNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const acc of accounts) {
+      if (acc.role === 'admin') {
+        map.set(acc.id, acc.displayName || acc.username);
+      }
+    }
+    return map;
+  }, [accounts]);
+
+  const resolveAccountLeaderLabel = (acc: UserAccount): { label: string; isGlobal: boolean; isUnassigned: boolean } => {
+    if (acc.leaderName?.trim()) {
+      return { label: acc.leaderName.trim(), isGlobal: false, isUnassigned: false };
+    }
+    if (acc.leaderAccountId) {
+      const found = leaderNameById.get(acc.leaderAccountId);
+      if (found) return { label: found, isGlobal: false, isUnassigned: false };
+    }
+    if (acc.role === 'telemarketing') {
+      return { label: 'Global', isGlobal: true, isUnassigned: false };
+    }
+    return { label: 'Sin asignar', isGlobal: false, isUnassigned: true };
+  };
 
   const currentAdminAccount = useMemo(
     () =>
@@ -251,15 +293,23 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   }, [scopedAccounts, roleFilter]);
 
   const openCreateModal = (initialRole: 'vendedor' | 'telemarketing' | 'admin' = 'vendedor') => {
+    const resolvedRole = initialRole === 'admin' && !isAiManager ? 'vendedor' : initialRole;
     setCDisplayName('');
     setCUsername('');
-    setCRole(initialRole === 'admin' && !isAiManager ? 'vendedor' : initialRole);
+    setCRole(resolvedRole);
     setCTag('');
     setCTagTouched(false);
     setCAvatarUrl('');
     setCPassword('');
     setCConfirmPassword('');
     setCPin('');
+    setCLeaderAccountId(
+      isAiManager
+        ? resolvedRole === 'vendedor'
+          ? activeLeaderAccounts[0]?.id || ''
+          : ''
+        : currentUserId || ''
+    );
     setCShowPasswords(false);
     setCError(null);
     setPendingCreateDraft(null);
@@ -312,7 +362,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     }
     const cleanPin = cPin.trim();
     if (cRole === 'admin' && !/^\d{4,8}$/.test(cleanPin)) {
-      setCError('El PIN 2FA de Administrador es obligatorio y debe tener entre 4 y 8 dígitos.');
+      setCError('El PIN 2FA de Líder es obligatorio y debe tener entre 4 y 8 dígitos.');
       return;
     }
 
@@ -322,6 +372,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       role: cRole,
       tag: cleanTag,
       ...(cRole === 'vendedor' && avatarCheck.value ? { avatarUrl: avatarCheck.value } : {}),
+      ...(isAiManager && (cRole === 'vendedor' || cRole === 'telemarketing')
+        ? { leaderAccountId: cLeaderAccountId || null }
+        : {}),
       password: cPassword,
       confirmPassword: cConfirmPassword,
       ...(cRole === 'admin' ? { pin: cleanPin } : {}),
@@ -338,7 +391,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         setCreateOpen(false);
         const roleLabel =
           draft.role === 'admin'
-            ? 'Administrador'
+            ? 'Líder'
             : draft.role === 'vendedor'
               ? 'Vendedor / Embajador'
               : 'Telemarketing';
@@ -375,7 +428,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       setCreateOpen(false);
       const roleLabel =
         draft.role === 'admin'
-          ? 'Administrador'
+          ? 'Líder'
           : draft.role === 'vendedor'
             ? 'Vendedor / Embajador'
             : 'Telemarketing';
@@ -393,6 +446,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     setEDisplayName(acc.displayName);
     setETag(acc.tag);
     setEAvatarUrl(acc.avatarUrl || '');
+    setELeaderAccountId(acc.leaderAccountId || '');
     setEActive(acc.active);
     setEMasterPassword('');
     setEShowMaster(false);
@@ -424,7 +478,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       return;
     }
     if (!isAiManager && !eMasterPassword) {
-      setEError('Ingresa tu contraseña de Administrador para guardar los cambios.');
+      setEError('Ingresa tu contraseña de Líder para guardar los cambios.');
       return;
     }
 
@@ -435,6 +489,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         displayName: cleanDisplay,
         tag: cleanTag,
         ...(editingAccount.role === 'vendedor' ? { avatarUrl: avatarCheck.value } : {}),
+        ...(isAiManager &&
+        (editingAccount.role === 'vendedor' || editingAccount.role === 'telemarketing')
+          ? { leaderAccountId: eLeaderAccountId || null }
+          : {}),
         active: eActive,
       });
       setEditingAccount(null);
@@ -515,7 +573,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     if (!secretActionModal || sSubmitting) return;
     setSError(null);
     if (!isAiManager && !sMasterPassword) {
-      setSError('Ingresa tu contraseña de Administrador.');
+      setSError('Ingresa tu contraseña de Líder.');
       return;
     }
 
@@ -546,7 +604,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       setSError(
         err instanceof DsbAuthError || err instanceof Error
           ? err.message
-          : 'Contraseña de Administrador incorrecta o error al aplicar la acción.'
+          : 'Contraseña de Líder incorrecta o error al aplicar la acción.'
       );
     } finally {
       setSSubmitting(false);
@@ -586,12 +644,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               </span>
               <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-snug">
                 {isAiManager
-                  ? 'Todas las Cuentas (Administradores, Vendedores y Telemarketing)'
+                  ? 'Todas las Cuentas (Líderes, Vendedores y Telemarketing)'
                   : 'Cuentas de Telemarketing y Vendedores'}
               </h2>
               <p className="text-xs text-[#594133] mt-0.5 max-w-2xl">
                 {isAiManager
-                  ? 'Crea, edita, activa/desactiva o elimina cualquier cuenta (incluyendo Administradores) en 1 clic sin contraseñas. Para rotar contraseñas o PIN 2FA de Administradores usa Centro AI.'
+                  ? 'Crea, edita, activa/desactiva o elimina cualquier cuenta (incluyendo Líderes) en 1 clic sin contraseñas. Para rotar contraseñas o PIN 2FA de Líderes usa Centro AI.'
                   : `Cada Vendedor / Embajador tiene su Tag único sincronizado con Estudio QR y Métricas. Crear, editar o eliminar cuentas de equipo se autoriza con tu contraseña (${adminLabel}).`}
               </p>
             </div>
@@ -653,8 +711,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               {
                 id: 'admin',
                 label: isAiManager
-                  ? `Administradores (${counts.admin})`
-                  : `Mi cuenta Admin (${counts.admin})`,
+                  ? `Líderes (${counts.admin})`
+                  : `Mi cuenta Líder (${counts.admin})`,
                 roleKey: 'admin' as const,
               },
             ] as const
@@ -771,6 +829,23 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           size="sm"
                           showCodename
                         />
+                        {(acc.role === 'vendedor' || acc.role === 'telemarketing') && (() => {
+                          const leaderInfo = resolveAccountLeaderLabel(acc);
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                leaderInfo.isGlobal
+                                  ? 'border-sky-300/80 bg-sky-50 text-sky-900'
+                                  : leaderInfo.isUnassigned
+                                    ? 'border-amber-300/80 bg-amber-50 text-amber-900'
+                                    : 'border-[#8B0018]/25 bg-rose-50/90 text-[#8B0018]'
+                              }`}
+                            >
+                              <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
+                              <span>{leaderInfo.label}</span>
+                            </span>
+                          );
+                        })()}
                         {!acc.active && (
                           <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-700">
                             Inactiva
@@ -889,7 +964,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => openSecretAction('delete', acc)}
-                            title="Eliminar cuenta Admin"
+                            title="Eliminar cuenta de Líder"
                             aria-label={`Eliminar cuenta ${acc.displayName}`}
                             className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                           >
@@ -899,7 +974,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       </>
                     ) : (
                       <span className="rounded-xl border border-[#E6D5BF] bg-[#FAF3E8]/80 px-3 py-1.5 text-[11px] font-semibold text-[#7B5D4A]">
-                        Tu cuenta de Administrador
+                        Tu cuenta de <span className="font-role-fraktur text-[13.5px]">Líder</span>
                       </span>
                     )}
                   </div>
@@ -910,9 +985,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         )}
       </section>
 
-      {/* Compact Single-Card Policy Banner (Opción A for Admin, Centro AI shortcut for AI Manager) */}
+      {/* Compact Single-Card Policy Banner (Opción A for Líder, Centro AI shortcut for AI Manager) */}
       <section
-        aria-label="Política de credenciales Administradoras"
+        aria-label="Política de credenciales de Líderes"
         className="relative overflow-hidden dsb-glass rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         style={{ borderColor: adminTheme.borderTint }}
       >
@@ -927,13 +1002,13 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-bold text-[#22150E] leading-snug">
               {isAiManager
-                ? 'Cambio de contraseña y PIN 2FA de cuentas Administradoras'
-                : 'El cambio de contraseña o PIN de cuentas Administradoras es gestionado exclusivamente por el AI Manager.'}
+                ? 'Cambio de contraseña y PIN 2FA de cuentas de Líder'
+                : 'El cambio de contraseña o PIN de cuentas de Líder es gestionado exclusivamente por el AI Manager.'}
             </p>
             <p className="text-[11px] sm:text-xs text-[#6E5341] mt-0.5">
               {isAiManager
-                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA y revocar sesiones activas de cualquier Administrador en 1 clic.'
-                : 'Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de Administrador.'}
+                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA y revocar sesiones activas de cualquier Líder en 1 clic.'
+                : 'Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de Líder.'}
             </p>
           </div>
         </div>
@@ -1013,7 +1088,16 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     <button
                       key={roleOption}
                       type="button"
-                      onClick={() => setCRole(roleOption)}
+                      onClick={() => {
+                        setCRole(roleOption);
+                        if (isAiManager) {
+                          if (roleOption === 'vendedor' && !cLeaderAccountId && activeLeaderAccounts[0]) {
+                            setCLeaderAccountId(activeLeaderAccounts[0].id);
+                          } else if (roleOption === 'telemarketing') {
+                            setCLeaderAccountId('');
+                          }
+                        }
+                      }}
                       style={{
                         borderColor: selected ? optTheme.primary : optTheme.borderTint,
                         boxShadow: selected ? `0 8px 22px -10px ${optTheme.glowRgba}` : undefined,
@@ -1028,11 +1112,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       <div className="min-w-0 flex-1">
                         <span
                           data-dsb-role-label={roleOption}
-                          className="block text-xs font-bold leading-tight truncate"
+                          className="block font-role-fraktur text-[16px] leading-tight truncate"
                           style={{ color: optTheme.primary }}
                         >
                           {roleOption === 'admin'
-                            ? 'Administrador'
+                            ? 'Líder'
                             : roleOption === 'vendedor'
                               ? 'Vendedor'
                               : 'Telemarketing'}
@@ -1104,10 +1188,55 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   {cRole === 'vendedor'
                     ? 'Se vinculará automáticamente a su perfil Embajador y a todos los códigos QR que generes para este vendedor.'
                     : cRole === 'admin'
-                      ? 'Identificador único de la nueva cuenta Administradora (acceso con contraseña + PIN 2FA).'
+                      ? 'Identificador único de la nueva cuenta de Líder (acceso con contraseña + PIN 2FA).'
                       : 'Identificador único interno del operador de Telemarketing.'}
                 </p>
               </div>
+
+              {(cRole === 'vendedor' || cRole === 'telemarketing') && (
+                isAiManager ? (
+                  <div>
+                    <label
+                      htmlFor="create-account-leader-select"
+                      className="block text-xs font-semibold text-[#594133] mb-1"
+                    >
+                      Líder asignado
+                    </label>
+                    <select
+                      id="create-account-leader-select"
+                      value={cLeaderAccountId}
+                      disabled={cSubmitting}
+                      onChange={(e) => setCLeaderAccountId(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:bg-white focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
+                    >
+                      {cRole === 'telemarketing' ? (
+                        <option value="">Global (Todos los Líderes)</option>
+                      ) : (
+                        <option value="">Sin Líder específico (Predeterminado)</option>
+                      )}
+                      {activeLeaderAccounts.map((leader) => (
+                        <option key={leader.id} value={leader.id}>
+                          {leader.displayName} (@{leader.username}) · {leader.tag}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-[#7B5D4A]">
+                      {cRole === 'telemarketing'
+                        ? 'Asigna este operador a un Líder específico o déjalo en Global para atender prospectos de todos los Líderes.'
+                        : 'Define el equipo de Líder al que pertenecerán este Vendedor, sus Embajadores y sus prospectos.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#8B0018]/20 bg-rose-50/75 px-3 py-2 text-[11.5px] font-semibold text-[#8B0018]">
+                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    <span>
+                      Esta cuenta se vinculará automáticamente a tu equipo de{' '}
+                      <span className="font-role-fraktur text-[14px]">Líder</span> (
+                      {currentDisplayName || currentAdminAccount?.displayName || adminLabel}).
+                    </span>
+                  </div>
+                )
+              )}
 
               {cRole === 'vendedor' && (
                 <AvatarPickerField
@@ -1122,7 +1251,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               {cRole === 'admin' && isAiManager && (
                 <div>
                   <label className="block text-xs font-semibold text-[#594133] mb-1">
-                    PIN 2FA de Administrador (4 a 8 dígitos) *
+                    PIN 2FA de Líder (4 a 8 dígitos) *
                   </label>
                   <input
                     type={cShowPasswords ? 'text' : 'password'}
@@ -1186,10 +1315,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   <ShieldAlert className="h-4 w-4 shrink-0 text-[#F4CA73] mt-0.5" />
                   <div className="text-xs leading-relaxed">
                     <p className="font-bold text-[#F4CA73]">
-                      Autorización con contraseña de Administrador
+                      Autorización con contraseña de Líder
                     </p>
                     <p className="text-[#E8D5BE] mt-0.5">
-                      Al continuar, te pediremos la contraseña de tu cuenta de administrador ({adminLabel}) para crear esta cuenta de{' '}
+                      Al continuar, te pediremos la contraseña de tu cuenta de Líder ({adminLabel}) para crear esta cuenta de{' '}
                       {cRole === 'vendedor' ? 'Vendedor / Embajador' : 'Telemarketing'}.
                     </p>
                   </div>
@@ -1323,6 +1452,41 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   />
                 )}
 
+                {isAiManager &&
+                  (editingAccount.role === 'vendedor' ||
+                    editingAccount.role === 'telemarketing') && (
+                    <div>
+                      <label
+                        htmlFor="edit-account-leader-select"
+                        className="block text-xs font-semibold text-[#594133] mb-1"
+                      >
+                        Líder asignado
+                      </label>
+                      <select
+                        id="edit-account-leader-select"
+                        value={eLeaderAccountId}
+                        disabled={eSubmitting}
+                        onChange={(e) => setELeaderAccountId(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:bg-white focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
+                      >
+                        {editingAccount.role === 'telemarketing' ? (
+                          <option value="">Global (Todos los Líderes)</option>
+                        ) : (
+                          <option value="">Sin Líder específico</option>
+                        )}
+                        {allLeaderAccounts.map((leader) => (
+                          <option key={leader.id} value={leader.id}>
+                            {leader.displayName} (@{leader.username})
+                            {leader.active ? '' : ' · Inactivo'}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-[11px] text-[#7B5D4A]">
+                        Para reasignar en cascada con todos sus Embajadores, Prospectos y QRs usa Centro AI.
+                      </p>
+                    </div>
+                  )}
+
                 <label className="flex items-center justify-between gap-3 rounded-xl border border-[#EFE3D2] bg-[#FAF3E8]/60 px-3.5 py-2.5 cursor-pointer">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#22150E]">Cuenta activa</p>
@@ -1343,7 +1507,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     <div className="flex items-center justify-between">
                       <label className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]">
                         <ShieldAlert className="h-3.5 w-3.5" />
-                        Tu contraseña de Administrador *
+                        Tu contraseña de Líder *
                       </label>
                       <button
                         type="button"
@@ -1358,7 +1522,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       required
                       value={eMasterPassword}
                       onChange={(e) => setEMasterPassword(e.target.value)}
-                      placeholder={`Ingresa tu contraseña de administrador (${adminLabel})`}
+                      placeholder={`Ingresa tu contraseña de Líder (${adminLabel})`}
                       className="w-full min-h-[44px] rounded-xl border border-[#F4CA73]/40 bg-[#110804] px-3.5 py-2 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
                     />
                   </div>
@@ -1604,7 +1768,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F4CA73]">
-                    {isAiManager ? 'Autoridad AI Manager · Sin Contraseña' : 'Autorización de Administrador'}
+                    {isAiManager ? 'Autoridad AI Manager · Sin Contraseña' : 'Autorización de Líder'}
                   </span>
                   <h3 className="font-serif text-base sm:text-lg font-bold text-white break-words leading-snug">
                     {secretActionModal.kind === 'delete'
@@ -1636,7 +1800,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]">
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    Tu contraseña de Administrador
+                    Tu contraseña de Líder
                   </label>
                   <div className="relative">
                     <input
@@ -1649,7 +1813,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         setSMasterPassword(e.target.value);
                         setSError(null);
                       }}
-                      placeholder={`Ingresa tu contraseña de administrador (${adminLabel})`}
+                      placeholder={`Ingresa tu contraseña de Líder (${adminLabel})`}
                       className="w-full min-h-[44px] rounded-xl border border-[#F4CA73]/40 bg-[#110804] pl-3.5 pr-12 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
                     />
                     <button
@@ -1701,26 +1865,26 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Modal 5: Per-Admin Password Authorization for Create Account */}
+      {/* Modal 5: Per-Leader Password Authorization for Create Account */}
       <SecretKeyModal
         open={Boolean(pendingCreateDraft)}
         bypassPassword={isAiManager}
-        badgeLabel="Autorización de Administrador"
-        title="Confirmar con tu contraseña de Administrador"
+        badgeLabel="Autorización de Líder"
+        title="Confirmar con tu contraseña de Líder"
         description={
           pendingCreateDraft
-            ? `Ingresa tu contraseña de administrador (${adminLabel}) para crear esta cuenta de ${
+            ? `Ingresa tu contraseña de Líder (${adminLabel}) para crear esta cuenta de ${
                 pendingCreateDraft.role === 'admin'
-                  ? 'Administrador'
+                  ? 'Líder'
                   : pendingCreateDraft.role === 'vendedor'
                     ? 'Vendedor / Embajador'
                     : 'Telemarketing'
               }.`
             : undefined
         }
-        inputLabel="Tu contraseña de Administrador"
-        inputPlaceholder={`Ingresa tu contraseña de administrador (${adminLabel})`}
-        emptyErrorMessage="Ingresa tu contraseña de Administrador."
+        inputLabel="Tu contraseña de Líder"
+        inputPlaceholder={`Ingresa tu contraseña de Líder (${adminLabel})`}
+        emptyErrorMessage="Ingresa tu contraseña de Líder."
         confirmLabel="Autorizar y crear cuenta"
         closeOnNonAuthError
         onNonAuthError={(err) => setCError(err.message || 'No se pudo crear la cuenta.')}

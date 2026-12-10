@@ -230,8 +230,13 @@ const DEFAULT_PROCESS_CONTROLS = {
   giftRevealEnabled: true,
   clientGuardEnabled: true,
 };
-const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden']);
+const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
 const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
+const VALID_LEAD_SOURCE_TYPES = new Set(['general', 'event']);
+const VALID_TIME_SLOTS = new Set(['manana', 'tarde', 'noche']);
+const VALID_HOUSEHOLD_ROLES = new Set(['usted', 'pareja', 'ambos']);
+const VALID_ORDER_VERIFICATION_STATUSES = new Set(['none', 'pending', 'verified']);
+const APPOINTMENT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_GIFT_THEMES = new Set([
   'autumn',
   'marble-gold',
@@ -341,6 +346,11 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'sessions_revoked',
   'alerts_purged',
   'activity_cleared',
+  'event_created',
+  'event_updated',
+  'event_deleted',
+  'leader_reassigned',
+  'order_verified',
 ]);
 const VALID_ACTIVITY_CATEGORIES = new Set([
   'leads',
@@ -361,12 +371,14 @@ const VALID_ACTIVITY_TARGET_TYPES = new Set([
   'settings',
   'security',
   'system',
+  'event',
 ]);
 const CATEGORY_LABELS_ES = {
   none: 'Sin clasificar',
   cita: 'Cita',
   demo: 'Demo',
   orden: 'Orden',
+  ambas: 'Demo + Orden',
 };
 const CALL_OUTCOME_LABELS_ES = {
   pending: 'Pendiente',
@@ -582,6 +594,10 @@ function normalizeSecurityAlertRecord(raw) {
       typeof raw.ipMasked === 'string' && raw.ipMasked.trim()
         ? raw.ipMasked.trim().slice(0, 64)
         : null,
+    leaderAccountId:
+      typeof raw.leaderAccountId === 'string' && raw.leaderAccountId.trim()
+        ? raw.leaderAccountId.trim().slice(0, 120)
+        : null,
     metadata: sanitizeSecurityMetadata(raw.metadata),
     reviewedBy:
       typeof raw.reviewedBy === 'string' && raw.reviewedBy.trim()
@@ -627,6 +643,10 @@ function normalizeActivityLogRecord(raw) {
     actorTag:
       typeof raw.actorTag === 'string' && raw.actorTag.trim()
         ? raw.actorTag.trim().slice(0, 40)
+        : null,
+    leaderAccountId:
+      typeof raw.leaderAccountId === 'string' && raw.leaderAccountId.trim()
+        ? raw.leaderAccountId.trim().slice(0, 120)
         : null,
     summary:
       typeof raw.summary === 'string' && raw.summary.trim()
@@ -933,6 +953,7 @@ function buildDefaultAuthRecord() {
     displayName: 'Telemarketing',
     role: 'telemarketing',
     tag: 'TELEMARKETING',
+    leaderAccountId: 'default',
     active: true,
     passwordSalt: '8c3924f3c05f778a4b6cfbe5f4885c3b',
     passwordHash:
@@ -999,6 +1020,14 @@ function normalizeAccountRecord(raw) {
 
   const avatarCheck = sanitizeAvatarUrl(raw.avatarUrl);
   const avatarUrl = avatarCheck.ok ? avatarCheck.value : null;
+  const rawLeaderAccountId =
+    raw.leaderAccountId !== undefined ? raw.leaderAccountId : raw.leader_account_id;
+  const leaderAccountId =
+    (role === 'vendedor' || role === 'telemarketing') &&
+    typeof rawLeaderAccountId === 'string' &&
+    rawLeaderAccountId.trim()
+      ? rawLeaderAccountId.trim().slice(0, 120)
+      : null;
 
   return {
     id,
@@ -1007,6 +1036,7 @@ function normalizeAccountRecord(raw) {
     role,
     tag,
     avatarUrl,
+    leaderAccountId,
     active: raw.active !== false,
     passwordSalt: typeof raw.passwordSalt === 'string' && raw.passwordSalt ? raw.passwordSalt : null,
     passwordHash: typeof raw.passwordHash === 'string' ? raw.passwordHash : '',
@@ -1248,7 +1278,70 @@ function clearAttempts(key) {
 }
 
 const DEFAULT_GIFT_PROBABILITY = 10;
-const CATEGORY_RANK = { none: 0, cita: 1, demo: 2, orden: 3 };
+const CATEGORY_RANK = { none: 0, cita: 1, demo: 2, orden: 3, ambas: 4 };
+
+function isValidAppointmentDate(dateStr) {
+  if (typeof dateStr !== 'string') return false;
+  const trimmed = dateStr.trim();
+  if (!APPOINTMENT_DATE_RE.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    !Number.isNaN(dt.getTime()) &&
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function normalizeEventRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (!name) return null;
+  const rawDate = raw.eventDate !== undefined ? raw.eventDate : raw.event_date;
+  const eventDate = typeof rawDate === 'string' && rawDate.trim() ? rawDate.trim().slice(0, 32) : null;
+  const rawLocation = raw.location;
+  const location =
+    typeof rawLocation === 'string' && rawLocation.trim() ? rawLocation.trim().slice(0, 160) : null;
+  const rawDesc = raw.description;
+  const description =
+    typeof rawDesc === 'string' && rawDesc.trim() ? rawDesc.trim().slice(0, 500) : null;
+  const rawLeaderId =
+    raw.leaderAccountId !== undefined ? raw.leaderAccountId : raw.leader_account_id;
+  const leaderAccountId =
+    typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim().slice(0, 120) : null;
+  const rawLeaderName = raw.leaderName !== undefined ? raw.leaderName : raw.leader_name;
+  const leaderName =
+    typeof rawLeaderName === 'string' && rawLeaderName.trim()
+      ? rawLeaderName.trim().slice(0, 120)
+      : null;
+  const rawCreatedByUserId =
+    raw.createdByUserId !== undefined ? raw.createdByUserId : raw.created_by_user_id;
+  const createdByUserId =
+    typeof rawCreatedByUserId === 'string' && rawCreatedByUserId.trim()
+      ? rawCreatedByUserId.trim().slice(0, 120)
+      : null;
+  const rawCreatedByName =
+    raw.createdByName !== undefined ? raw.createdByName : raw.created_by_name;
+  const createdByName =
+    typeof rawCreatedByName === 'string' && rawCreatedByName.trim()
+      ? rawCreatedByName.trim().slice(0, 120)
+      : null;
+  const rawCreatedAt = raw.createdAt !== undefined ? raw.createdAt : raw.created_at;
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('evt'),
+    name: name.slice(0, 140),
+    eventDate,
+    location,
+    description,
+    active: raw.active !== false,
+    leaderAccountId,
+    leaderName,
+    createdByUserId,
+    createdByName,
+    createdAt: typeof rawCreatedAt === 'string' && rawCreatedAt ? rawCreatedAt : new Date().toISOString(),
+  };
+}
 
 function applyNoStoreHeaders(res) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -1482,6 +1575,26 @@ function normalizeReferrerRecord(partner) {
   const emojiCheck = sanitizeEmojiInput(rawEmoji);
   const emoji = emojiCheck.ok ? emojiCheck.value : null;
 
+  const rawLeaderId =
+    partner.leaderAccountId !== undefined
+      ? partner.leaderAccountId
+      : partner.leader_account_id !== undefined
+        ? partner.leader_account_id
+        : memMeta?.leaderAccountId;
+  const leaderAccountId =
+    typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim().slice(0, 120) : null;
+
+  const rawLeaderName =
+    partner.leaderName !== undefined
+      ? partner.leaderName
+      : partner.leader_name !== undefined
+        ? partner.leader_name
+        : memMeta?.leaderName;
+  const leaderName =
+    typeof rawLeaderName === 'string' && rawLeaderName.trim()
+      ? rawLeaderName.trim().slice(0, 120)
+      : null;
+
   const avatarCheck = sanitizeAvatarUrl(partner.avatarUrl);
   const avatarUrl = avatarCheck.ok ? avatarCheck.value : null;
 
@@ -1492,6 +1605,8 @@ function normalizeReferrerRecord(partner) {
     ownerVendedorAccountId,
     ownerVendedorName,
     ownerVendedorTag,
+    leaderAccountId,
+    leaderName,
     name: name.slice(0, 120),
     code,
     emoji,
@@ -1533,6 +1648,30 @@ function sanitizeQualification(raw) {
   const cleaned = { ...raw };
   if ('cedeGoldenTicket' in raw && raw.cedeGoldenTicket !== undefined) {
     cleaned.cedeGoldenTicket = Boolean(raw.cedeGoldenTicket);
+  }
+  if ('whoCooks' in raw) {
+    const val = typeof raw.whoCooks === 'string' ? raw.whoCooks.trim().toLowerCase() : '';
+    cleaned.whoCooks = VALID_HOUSEHOLD_ROLES.has(val) ? val : null;
+  }
+  if ('preferredTimeSlot' in raw) {
+    const val =
+      typeof raw.preferredTimeSlot === 'string' ? raw.preferredTimeSlot.trim().toLowerCase() : '';
+    cleaned.preferredTimeSlot = VALID_TIME_SLOTS.has(val) ? val : null;
+  }
+  if ('decisionMaker' in raw) {
+    const val =
+      typeof raw.decisionMaker === 'string' ? raw.decisionMaker.trim().toLowerCase() : '';
+    cleaned.decisionMaker = VALID_HOUSEHOLD_ROLES.has(val) ? val : null;
+  }
+  if ('usesGoldenTicket' in raw) {
+    cleaned.usesGoldenTicket =
+      typeof raw.usesGoldenTicket === 'boolean' ? raw.usesGoldenTicket : null;
+  }
+  if ('goldenTicketArticle' in raw) {
+    cleaned.goldenTicketArticle =
+      typeof raw.goldenTicketArticle === 'string' && raw.goldenTicketArticle.trim()
+        ? raw.goldenTicketArticle.trim().slice(0, 160)
+        : null;
   }
   return cleaned;
 }
@@ -1607,6 +1746,52 @@ function normalizeLeadRecord(lead) {
     typeof lead.referrerId === 'string' && lead.referrerId.trim() ? lead.referrerId.trim() : null;
   const referrerName =
     typeof lead.referrerName === 'string' && lead.referrerName.trim() ? lead.referrerName.trim() : null;
+  const leaderAccountId =
+    typeof lead.leaderAccountId === 'string' && lead.leaderAccountId.trim()
+      ? lead.leaderAccountId.trim()
+      : null;
+  const ownerVendedorAccountId =
+    typeof lead.ownerVendedorAccountId === 'string' && lead.ownerVendedorAccountId.trim()
+      ? lead.ownerVendedorAccountId.trim()
+      : null;
+  const eventId =
+    typeof lead.eventId === 'string' && lead.eventId.trim() ? lead.eventId.trim() : null;
+  const eventName =
+    typeof lead.eventName === 'string' && lead.eventName.trim() ? lead.eventName.trim() : null;
+  const leadSourceType = VALID_LEAD_SOURCE_TYPES.has(lead.leadSourceType)
+    ? lead.leadSourceType
+    : eventId || eventName
+      ? 'event'
+      : 'general';
+  const appointmentDate =
+    typeof lead.appointmentDate === 'string' && lead.appointmentDate.trim()
+      ? lead.appointmentDate.trim()
+      : null;
+  const appointmentSlot = VALID_TIME_SLOTS.has(lead.appointmentSlot) ? lead.appointmentSlot : null;
+  const hasDemo =
+    typeof lead.hasDemo === 'boolean'
+      ? lead.hasDemo
+      : category === 'demo' || category === 'ambas';
+  const hasOrder =
+    typeof lead.hasOrder === 'boolean'
+      ? lead.hasOrder
+      : category === 'orden' || category === 'ambas';
+  const orderVerificationStatus = VALID_ORDER_VERIFICATION_STATUSES.has(lead.orderVerificationStatus)
+    ? lead.orderVerificationStatus
+    : hasOrder
+      ? 'pending'
+      : 'none';
+  const orderVerifiedAt =
+    orderVerificationStatus === 'verified' && typeof lead.orderVerifiedAt === 'string' && lead.orderVerifiedAt
+      ? lead.orderVerifiedAt
+      : null;
+  const orderVerifiedBy =
+    orderVerificationStatus === 'verified' &&
+    typeof lead.orderVerifiedBy === 'string' &&
+    lead.orderVerifiedBy.trim()
+      ? lead.orderVerifiedBy.trim()
+      : null;
+
   return {
     ...lead,
     called,
@@ -1624,6 +1809,18 @@ function normalizeLeadRecord(lead) {
     referralCode,
     referrerId,
     referrerName,
+    leaderAccountId,
+    ownerVendedorAccountId,
+    leadSourceType,
+    eventId,
+    eventName,
+    appointmentDate,
+    appointmentSlot,
+    hasDemo,
+    hasOrder,
+    orderVerificationStatus,
+    orderVerifiedAt,
+    orderVerifiedBy,
   };
 }
 
@@ -1718,6 +1915,7 @@ function encodeAccountLegacyMeta(account) {
         ? Math.round(Number(account.tokenVersion))
         : 1,
     c: typeof account.createdAt === 'string' && account.createdAt ? account.createdAt : undefined,
+    l: typeof account.leaderAccountId === 'string' && account.leaderAccountId ? account.leaderAccountId : undefined,
   };
   return `${LEGACY_ACCOUNT_META_PREFIX}${JSON.stringify(payload)}`;
 }
@@ -1736,6 +1934,9 @@ function decodeAccountLegacyMeta(raw) {
           ? Math.round(Number(parsed.v))
           : undefined,
       createdAt: typeof parsed.c === 'string' && parsed.c ? parsed.c : undefined,
+      ...(typeof parsed.l === 'string' && parsed.l.trim()
+        ? { leaderAccountId: parsed.l.trim() }
+        : {}),
     };
   } catch {
     return null;
@@ -1794,6 +1995,15 @@ function mapAuthAccountRow(row) {
   const resolvedCreatedAt =
     row.created_at || memMeta?.createdAt || legacyMeta?.createdAt || row.updated_at;
 
+  const resolvedLeaderAccountId =
+    row.leader_account_id !== undefined
+      ? row.leader_account_id
+      : row.leaderAccountId !== undefined
+        ? row.leaderAccountId
+        : memMeta?.leaderAccountId !== undefined
+          ? memMeta.leaderAccountId
+          : legacyMeta?.leaderAccountId ?? null;
+
   const normalized = normalizeAccountRecord({
     id: row.id,
     username: row.username,
@@ -1801,6 +2011,7 @@ function mapAuthAccountRow(row) {
     role: row.role || 'admin',
     tag: resolvedTag,
     avatarUrl: rawAvatar,
+    leaderAccountId: resolvedLeaderAccountId,
     active: resolvedActive,
     passwordSalt: null,
     passwordHash: row.password_hash || '',
@@ -1829,7 +2040,7 @@ async function fetchAllAuthAccounts() {
       } else {
         try {
           rows = await supabaseRest(
-            'dsb_auth?select=id,username,display_name,role,tag,avatar_url,active,password_hash,pin_hash,security_questions,token_version,created_at,updated_at&order=created_at.asc'
+            'dsb_auth?select=id,username,display_name,role,tag,avatar_url,leader_account_id,active,password_hash,pin_hash,security_questions,token_version,created_at,updated_at&order=created_at.asc'
           );
         } catch (err) {
           if (!isMissingColumnError(err)) throw err;
@@ -1880,7 +2091,7 @@ async function findAuthAccountById(id) {
   return accounts.find((a) => a.id === clean) || null;
 }
 
-function sanitizeAccountForClient(account, referrers = []) {
+function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
   const linkedRef = Array.isArray(referrers)
     ? referrers.find(
         (r) =>
@@ -1888,6 +2099,16 @@ function sanitizeAccountForClient(account, referrers = []) {
           (r.accountId === account.id || r.code === account.tag)
       ) || null
     : null;
+  const effectiveLeaderId =
+    account.role === 'vendedor'
+      ? getEffectiveAccountLeaderId(account, allAccounts)
+      : account.role === 'telemarketing'
+        ? account.leaderAccountId ?? null
+        : null;
+  const leaderAcc =
+    effectiveLeaderId && Array.isArray(allAccounts)
+      ? allAccounts.find((a) => a && a.id === effectiveLeaderId) || null
+      : null;
   return {
     id: account.id,
     username: account.username,
@@ -1895,6 +2116,8 @@ function sanitizeAccountForClient(account, referrers = []) {
     role: account.role,
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? linkedRef?.avatarUrl ?? null,
+    leaderAccountId: effectiveLeaderId,
+    leaderName: leaderAcc ? leaderAcc.displayName || leaderAcc.username : null,
     active: Boolean(account.active),
     hasPin: Boolean(account.pinHash),
     tokenVersion: account.tokenVersion || 1,
@@ -1904,7 +2127,7 @@ function sanitizeAccountForClient(account, referrers = []) {
   };
 }
 
-const DSB_AUTH_META_COLUMNS = ['display_name', 'tag', 'active', 'token_version', 'created_at'];
+const DSB_AUTH_META_COLUMNS = ['display_name', 'tag', 'active', 'token_version', 'created_at', 'leader_account_id'];
 
 function dsbAuthNeedsLegacyMetaFallback(strippedCols = []) {
   const known = knownMissingColumnsByTable.get('dsb_auth');
@@ -1918,6 +2141,7 @@ function cacheAccountMetadata(account) {
     displayName: account.displayName,
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? null,
+    leaderAccountId: account.leaderAccountId ?? null,
     active: Boolean(account.active),
     tokenVersion: account.tokenVersion || 1,
     createdAt: account.createdAt,
@@ -1951,6 +2175,7 @@ async function persistNewAuthAccount(account, restExecutor = supabaseRest) {
       role: account.role,
       tag: account.tag,
       avatar_url: account.avatarUrl ?? null,
+      leader_account_id: account.leaderAccountId ?? null,
       active: account.active,
       password_hash: dbPasswordHash,
       pin_hash: dbPinHash,
@@ -1964,6 +2189,7 @@ async function persistNewAuthAccount(account, restExecutor = supabaseRest) {
       'display_name',
       'tag',
       'avatar_url',
+      'leader_account_id',
       'active',
       'token_version',
       'created_at',
@@ -2032,6 +2258,7 @@ async function persistUpdatedAuthAccount(account, restExecutor = supabaseRest) {
       role: account.role,
       tag: account.tag,
       avatar_url: account.avatarUrl ?? null,
+      leader_account_id: account.leaderAccountId ?? null,
       active: account.active,
       password_hash: dbPasswordHash,
       pin_hash: dbPinHash,
@@ -2043,6 +2270,7 @@ async function persistUpdatedAuthAccount(account, restExecutor = supabaseRest) {
       'display_name',
       'tag',
       'avatar_url',
+      'leader_account_id',
       'active',
       'token_version',
       'pre_auth_token',
@@ -2238,6 +2466,9 @@ function readDefaultStore() {
           ? parsed.gifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY))
           : BUNDLED_DEFAULT_STORE.gifts,
         leads: Array.isArray(parsed.leads) ? parsed.leads.map(normalizeLeadRecord) : [],
+        events: Array.isArray(parsed.events)
+          ? parsed.events.map(normalizeEventRecord).filter(Boolean)
+          : [],
         qrHistory: Array.isArray(parsed.qrHistory) ? parsed.qrHistory : [],
         referrers: Array.isArray(parsed.referrers)
           ? parsed.referrers.map(normalizeReferrerRecord).filter(Boolean)
@@ -2299,6 +2530,9 @@ function ensureStore() {
       settings: mergedSettings,
       gifts: rawGifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY)),
       leads: Array.isArray(parsed.leads) ? parsed.leads.map(normalizeLeadRecord) : defaults.leads,
+      events: Array.isArray(parsed.events)
+        ? parsed.events.map(normalizeEventRecord).filter(Boolean)
+        : defaults.events || [],
       qrHistory: Array.isArray(parsed.qrHistory) ? parsed.qrHistory : defaults.qrHistory || [],
       referrers: Array.isArray(parsed.referrers)
         ? parsed.referrers.map(normalizeReferrerRecord).filter(Boolean)
@@ -2424,6 +2658,20 @@ function isMissingActivityLogsTableError(err) {
   );
 }
 
+function isMissingEventsTableError(err) {
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  const code = String(err.code || '').toUpperCase();
+  return (
+    err.status === 404 ||
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('42p01') ||
+    (msg.includes('events') &&
+      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
+  );
+}
+
 let memoryQrFallback = null;
 let memoryReferrersFallback = null;
 let memoryVisitLogFallback = null;
@@ -2431,6 +2679,8 @@ let memorySecurityAlertsFallback = null;
 let securityAlertsTableMissing = false;
 let memoryActivityLogsFallback = null;
 let activityLogsTableMissing = false;
+let memoryEventsFallback = null;
+let eventsTableMissing = false;
 const memoryGiftUsageTips = new Map();
 const memoryGiftProbabilities = new Map();
 const memoryLeadPromoStates = new Map();
@@ -2599,6 +2849,8 @@ function cacheReferrerMeta(partner) {
     ownerVendedorAccountId: partner.ownerVendedorAccountId ?? null,
     ownerVendedorName: partner.ownerVendedorName ?? null,
     ownerVendedorTag: partner.ownerVendedorTag ?? null,
+    leaderAccountId: partner.leaderAccountId ?? null,
+    leaderName: partner.leaderName ?? null,
     emoji: partner.emoji ?? null,
   });
   saveSupabaseOverlay();
@@ -2629,6 +2881,8 @@ function loadSupabaseOverlay() {
           meta.ownerVendedorAccountId !== undefined ||
           meta.ownerVendedorName !== undefined ||
           meta.ownerVendedorTag !== undefined ||
+          meta.leaderAccountId !== undefined ||
+          meta.leaderName !== undefined ||
           meta.emoji !== undefined
         ) {
           memoryReferrerMeta.set(id, {
@@ -2636,6 +2890,8 @@ function loadSupabaseOverlay() {
             ownerVendedorAccountId: meta.ownerVendedorAccountId ?? null,
             ownerVendedorName: meta.ownerVendedorName ?? null,
             ownerVendedorTag: meta.ownerVendedorTag ?? null,
+            leaderAccountId: meta.leaderAccountId ?? null,
+            leaderName: meta.leaderName ?? null,
             emoji: meta.emoji ?? null,
           });
         }
@@ -2698,6 +2954,9 @@ function loadSupabaseOverlay() {
         .filter(Boolean)
         .slice(0, MAX_ACTIVITY_LOGS);
     }
+    if (Array.isArray(raw.events)) {
+      memoryEventsFallback = raw.events.map(normalizeEventRecord).filter(Boolean);
+    }
   } catch {
     // Ignore malformed overlay file
   }
@@ -2724,6 +2983,8 @@ function saveSupabaseOverlay() {
         ? { ownerVendedorName: extra.ownerVendedorName }
         : {}),
       ...(extra.ownerVendedorTag !== undefined ? { ownerVendedorTag: extra.ownerVendedorTag } : {}),
+      ...(extra.leaderAccountId !== undefined ? { leaderAccountId: extra.leaderAccountId } : {}),
+      ...(extra.leaderName !== undefined ? { leaderName: extra.leaderName } : {}),
       ...(extra.emoji !== undefined ? { emoji: extra.emoji } : {}),
     };
   }
@@ -2747,6 +3008,7 @@ function saveSupabaseOverlay() {
     activityLogs: Array.isArray(memoryActivityLogsFallback)
       ? memoryActivityLogsFallback.slice(0, MAX_ACTIVITY_LOGS)
       : [],
+    events: Array.isArray(memoryEventsFallback) ? memoryEventsFallback : [],
     updatedAt: new Date().toISOString(),
   };
   writeJsonFileSafely(OVERLAY_PATH, overlay);
@@ -3106,6 +3368,7 @@ function mapSecurityAlertRow(row) {
     phoneMasked: row.phone_masked ?? row.phoneMasked ?? null,
     referralCode: row.referral_code ?? row.referralCode ?? null,
     ipMasked: row.ip_masked ?? row.ipMasked ?? null,
+    leaderAccountId: row.leader_account_id ?? row.leaderAccountId ?? null,
     metadata: row.metadata ?? {},
     reviewedBy: row.reviewed_by ?? row.reviewedBy ?? null,
     reviewedAt: row.reviewed_at ?? row.reviewedAt ?? null,
@@ -3132,6 +3395,7 @@ function toSecurityAlertDbRow(alert) {
     phone_masked: alert.phoneMasked ?? null,
     referral_code: alert.referralCode ?? null,
     ip_masked: alert.ipMasked ?? null,
+    leader_account_id: alert.leaderAccountId ?? null,
     metadata: alert.metadata || {},
     reviewed_by: alert.reviewedBy ?? null,
     reviewed_at: alert.reviewedAt ?? null,
@@ -3171,11 +3435,13 @@ async function recordSecurityAlert(input, options = {}) {
       saveFallbackSecurityAlerts([alert, ...currentFallback]);
       if (!securityAlertsTableMissing) {
         try {
-          await supabaseRest('security_alerts', {
-            method: 'POST',
-            headers: { Prefer: 'return=minimal' },
-            body: JSON.stringify(toSecurityAlertDbRow(alert)),
-          });
+          await supabaseWriteWithOptionalColumns(
+            'security_alerts',
+            'POST',
+            { Prefer: 'return=minimal' },
+            toSecurityAlertDbRow(alert),
+            ['leader_account_id']
+          );
         } catch (err) {
           if (isMissingSecurityAlertsTableError(err)) {
             securityAlertsTableMissing = true;
@@ -3241,6 +3507,56 @@ function saveFallbackActivityLogs(nextLogs) {
   return normalized;
 }
 
+function getFallbackEvents() {
+  if (Array.isArray(memoryEventsFallback)) {
+    return memoryEventsFallback;
+  }
+  if (!IS_VERCEL && !USE_SUPABASE) {
+    const local = ensureStore();
+    memoryEventsFallback = Array.isArray(local.events)
+      ? local.events.map(normalizeEventRecord).filter(Boolean)
+      : [];
+    return memoryEventsFallback;
+  }
+  memoryEventsFallback = [];
+  return memoryEventsFallback;
+}
+
+function saveFallbackEvents(nextEvents) {
+  const normalized = Array.isArray(nextEvents)
+    ? nextEvents.map(normalizeEventRecord).filter(Boolean)
+    : [];
+  memoryEventsFallback = normalized;
+  if (USE_SUPABASE) {
+    saveSupabaseOverlay();
+  } else if (!IS_VERCEL) {
+    const local = ensureStore();
+    local.events = normalized;
+    writeStore(local);
+  }
+  return normalized;
+}
+
+function mapEventRow(row) {
+  return normalizeEventRecord(row);
+}
+
+function toEventDbRow(event) {
+  return {
+    id: event.id,
+    name: event.name,
+    event_date: event.eventDate ?? null,
+    location: event.location ?? null,
+    description: event.description ?? null,
+    active: event.active !== false,
+    leader_account_id: event.leaderAccountId ?? null,
+    leader_name: event.leaderName ?? null,
+    created_by_user_id: event.createdByUserId ?? null,
+    created_by_name: event.createdByName ?? null,
+    created_at: event.createdAt,
+  };
+}
+
 function mapActivityLogRow(row) {
   if (!row || typeof row !== 'object') return null;
   return normalizeActivityLogRecord({
@@ -3252,6 +3568,7 @@ function mapActivityLogRow(row) {
     actorName: row.actor_name ?? row.actorName,
     actorUsername: row.actor_username ?? row.actorUsername ?? null,
     actorTag: row.actor_tag ?? row.actorTag ?? null,
+    leaderAccountId: row.leader_account_id ?? row.leaderAccountId ?? null,
     summary: row.summary,
     fromState: row.from_state ?? row.fromState ?? null,
     toState: row.to_state ?? row.toState ?? null,
@@ -3273,6 +3590,7 @@ function toActivityLogDbRow(entry) {
     actor_name: entry.actorName || 'Sistema',
     actor_username: entry.actorUsername ?? null,
     actor_tag: entry.actorTag ?? null,
+    leader_account_id: entry.leaderAccountId ?? null,
     summary: entry.summary || entry.action,
     from_state: entry.fromState ?? null,
     to_state: entry.toState ?? null,
@@ -3302,13 +3620,20 @@ function isAiManagerHiddenLog(entry) {
   return role === 'ai_manager' || actorId === 'ai-manager-juan' || actorTag === 'AI-MANAGER';
 }
 
-function filterActivityLogsForRole(logs, role) {
+function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = null) {
   const list = Array.isArray(logs) ? logs : [];
-  const normalizedRole = role ? normalizeUserRole(role) : null;
+  const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
+  const rawRole = isSessionObj ? sessionOrRole.role : sessionOrRole;
+  const normalizedRole = rawRole ? normalizeUserRole(rawRole) : null;
   if (normalizedRole === 'ai_manager') {
     return list;
   }
-  return list.filter((entry) => !isAiManagerHiddenLog(entry));
+  const nonAi = list.filter((entry) => !isAiManagerHiddenLog(entry));
+  if (isSessionObj && normalizedRole === 'admin' && sessionOrRole.userId) {
+    const leaderId = String(sessionOrRole.userId);
+    return nonAi.filter((entry) => getEffectiveActivityLeaderId(entry, accounts, store) === leaderId);
+  }
+  return nonAi;
 }
 
 function isAiManagerHiddenSecurityAlert(alert) {
@@ -3318,13 +3643,22 @@ function isAiManagerHiddenSecurityAlert(alert) {
   return role === 'ai_manager' || actorTag === 'AI-MANAGER';
 }
 
-function filterSecurityAlertsForRole(alerts, role) {
+function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store = null) {
   const list = Array.isArray(alerts) ? alerts : [];
-  const normalizedRole = role ? normalizeUserRole(role) : null;
+  const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
+  const rawRole = isSessionObj ? sessionOrRole.role : sessionOrRole;
+  const normalizedRole = rawRole ? normalizeUserRole(rawRole) : null;
   if (normalizedRole === 'ai_manager') {
     return list;
   }
-  return list.filter((alert) => !isAiManagerHiddenSecurityAlert(alert));
+  const nonAi = list.filter((alert) => !isAiManagerHiddenSecurityAlert(alert));
+  if (isSessionObj && normalizedRole === 'admin' && sessionOrRole.userId) {
+    const leaderId = String(sessionOrRole.userId);
+    return nonAi.filter(
+      (alert) => getEffectiveSecurityAlertLeaderId(alert, accounts, store) === leaderId
+    );
+  }
+  return nonAi;
 }
 
 async function recordActivityLog(input, options = {}) {
@@ -3341,11 +3675,13 @@ async function recordActivityLog(input, options = {}) {
       saveFallbackActivityLogs([entry, ...currentFallback]);
       if (!activityLogsTableMissing) {
         try {
-          await supabaseRest('activity_logs', {
-            method: 'POST',
-            headers: { Prefer: 'return=minimal' },
-            body: JSON.stringify(toActivityLogDbRow(entry)),
-          });
+          await supabaseWriteWithOptionalColumns(
+            'activity_logs',
+            'POST',
+            { Prefer: 'return=minimal' },
+            toActivityLogDbRow(entry),
+            ['leader_account_id']
+          );
         } catch (err) {
           if (isMissingActivityLogsTableError(err)) {
             activityLogsTableMissing = true;
@@ -3570,6 +3906,60 @@ function mapLeadRow(row) {
     referrerId: typeof row.referrer_id === 'string' && row.referrer_id.trim() ? row.referrer_id.trim() : null,
     referrerName:
       typeof row.referrer_name === 'string' && row.referrer_name.trim() ? row.referrer_name.trim() : null,
+    leaderAccountId:
+      typeof row.leader_account_id === 'string' && row.leader_account_id.trim()
+        ? row.leader_account_id.trim()
+        : memWorkflow?.leaderAccountId ?? null,
+    ownerVendedorAccountId:
+      typeof row.owner_vendedor_account_id === 'string' && row.owner_vendedor_account_id.trim()
+        ? row.owner_vendedor_account_id.trim()
+        : memWorkflow?.ownerVendedorAccountId ?? null,
+    leadSourceType: VALID_LEAD_SOURCE_TYPES.has(row.lead_source_type)
+      ? row.lead_source_type
+      : row.event_id || row.event_name || memWorkflow?.eventId
+        ? 'event'
+        : 'general',
+    eventId:
+      typeof row.event_id === 'string' && row.event_id.trim()
+        ? row.event_id.trim()
+        : memWorkflow?.eventId ?? null,
+    eventName:
+      typeof row.event_name === 'string' && row.event_name.trim()
+        ? row.event_name.trim()
+        : memWorkflow?.eventName ?? null,
+    appointmentDate:
+      typeof row.appointment_date === 'string' && row.appointment_date.trim()
+        ? row.appointment_date.trim()
+        : memWorkflow?.appointmentDate ?? null,
+    appointmentSlot: VALID_TIME_SLOTS.has(row.appointment_slot)
+      ? row.appointment_slot
+      : VALID_TIME_SLOTS.has(memWorkflow?.appointmentSlot)
+        ? memWorkflow.appointmentSlot
+        : null,
+    hasDemo:
+      typeof row.has_demo === 'boolean'
+        ? row.has_demo
+        : typeof memWorkflow?.hasDemo === 'boolean'
+          ? memWorkflow.hasDemo
+          : category === 'demo' || category === 'ambas',
+    hasOrder:
+      typeof row.has_order === 'boolean'
+        ? row.has_order
+        : typeof memWorkflow?.hasOrder === 'boolean'
+          ? memWorkflow.hasOrder
+          : category === 'orden' || category === 'ambas',
+    orderVerificationStatus: VALID_ORDER_VERIFICATION_STATUSES.has(row.order_verification_status)
+      ? row.order_verification_status
+      : VALID_ORDER_VERIFICATION_STATUSES.has(memWorkflow?.orderVerificationStatus)
+        ? memWorkflow.orderVerificationStatus
+        : category === 'orden' || category === 'ambas'
+          ? 'pending'
+          : 'none',
+    orderVerifiedAt: row.order_verified_at ?? memWorkflow?.orderVerifiedAt ?? null,
+    orderVerifiedBy:
+      typeof row.order_verified_by === 'string' && row.order_verified_by.trim()
+        ? row.order_verified_by.trim()
+        : memWorkflow?.orderVerifiedBy ?? null,
     createdAt: row.created_at,
   };
 }
@@ -3600,6 +3990,10 @@ function mapQrRow(row) {
       typeof row.account_id === 'string' && row.account_id.trim()
         ? row.account_id.trim()
         : memoryQrAccountIds.get(row.id) ?? null,
+    leaderAccountId:
+      typeof row.leader_account_id === 'string' && row.leader_account_id.trim()
+        ? row.leader_account_id.trim()
+        : null,
     createdAt: row.created_at,
   };
 }
@@ -3645,6 +4039,18 @@ function mapReferrerRow(row) {
         : memMeta?.ownerVendedorTag ?? null;
   const rawEmoji =
     row.emoji !== undefined ? row.emoji : memMeta?.emoji ?? null;
+  const rawLeaderAccountId =
+    row.leader_account_id !== undefined
+      ? row.leader_account_id
+      : row.leaderAccountId !== undefined
+        ? row.leaderAccountId
+        : memMeta?.leaderAccountId ?? null;
+  const rawLeaderName =
+    row.leader_name !== undefined
+      ? row.leader_name
+      : row.leaderName !== undefined
+        ? row.leaderName
+        : memMeta?.leaderName ?? null;
 
   return normalizeReferrerRecord({
     id: row.id,
@@ -3653,6 +4059,8 @@ function mapReferrerRow(row) {
     ownerVendedorAccountId: rawOwnerId,
     ownerVendedorName: rawOwnerName,
     ownerVendedorTag: rawOwnerTag,
+    leaderAccountId: rawLeaderAccountId,
+    leaderName: rawLeaderName,
     name: row.name,
     code: row.code,
     emoji: rawEmoji,
@@ -3686,7 +4094,18 @@ async function fetchSupabaseStore() {
   let visitsTableMissing = false;
   let localAlertsTableMissing = securityAlertsTableMissing;
   let localActivityTableMissing = activityLogsTableMissing;
-  const [settingsRows, giftRows, leadRows, qrRows, referrerRows, visitRows, alertRows, activityRows] = await Promise.all([
+  let localEventsTableMissing = eventsTableMissing;
+  const [
+    settingsRows,
+    giftRows,
+    leadRows,
+    qrRows,
+    referrerRows,
+    visitRows,
+    alertRows,
+    activityRows,
+    eventRows,
+  ] = await Promise.all([
     supabaseRest('app_settings?id=eq.default&limit=1'),
     supabaseRest('gifts?order=sort_order.asc,created_at.asc'),
     supabaseRest('leads?order=created_at.desc'),
@@ -3726,6 +4145,15 @@ async function fetchSupabaseStore() {
           }
           return [];
         }),
+    eventsTableMissing
+      ? Promise.resolve([])
+      : supabaseRest('events?order=created_at.desc').catch((err) => {
+          if (isMissingEventsTableError(err)) {
+            eventsTableMissing = true;
+            localEventsTableMissing = true;
+          }
+          return [];
+        }),
   ]);
 
   return {
@@ -3735,6 +4163,11 @@ async function fetchSupabaseStore() {
         ? giftRows.map(mapGiftRow)
         : defaults.gifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY)),
     leads: Array.isArray(leadRows) ? leadRows.map(mapLeadRow) : [],
+    events: localEventsTableMissing
+      ? getFallbackEvents()
+      : Array.isArray(eventRows)
+        ? eventRows.map(mapEventRow).filter(Boolean)
+        : [],
     qrHistory: qrTableMissing
       ? getFallbackQrHistory()
       : Array.isArray(qrRows)
@@ -3805,6 +4238,7 @@ async function getAuthenticatedSession(req) {
     role: account.role,
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? null,
+    leaderAccountId: account.leaderAccountId ?? null,
     tokenVersion: account.tokenVersion || 1,
   };
 }
@@ -4142,18 +4576,251 @@ async function verifyAnyAdminPassword(candidate) {
   return verifyAdminPassword(candidate);
 }
 
+// ----------------------------------------------------------------------------
+// Multi-Leader Isolation & Legacy Ownership Resolution Helpers
+// ----------------------------------------------------------------------------
+
+function resolveDefaultLegacyLeaderId(accounts = []) {
+  if (!Array.isArray(accounts) || accounts.length === 0) return null;
+  const activeAdmins = accounts.filter((a) => a && a.role === 'admin' && a.active !== false);
+  const kevin = activeAdmins.find(
+    (a) => String(a.username || '').trim().toLowerCase() === 'kevinykaren'
+  );
+  if (kevin) return kevin.id;
+  if (activeAdmins.length > 0) return activeAdmins[0].id;
+  const anyAdmin = accounts.find((a) => a && a.role === 'admin');
+  return anyAdmin ? anyAdmin.id : null;
+}
+
+function getLeaderNameById(leaderId, accounts = []) {
+  if (!leaderId || !Array.isArray(accounts)) return null;
+  const leader = accounts.find((a) => a && a.id === leaderId);
+  return leader ? leader.displayName || leader.username || null : null;
+}
+
+function getEffectiveAccountLeaderId(account, accounts = []) {
+  if (!account || typeof account !== 'object') return null;
+  if (account.role === 'admin') return account.id;
+  if (account.role === 'ai_manager') return null;
+  if (typeof account.leaderAccountId === 'string' && account.leaderAccountId.trim()) {
+    return account.leaderAccountId.trim();
+  }
+  if (account.role === 'telemarketing') {
+    // Explicit null means Global Telemarketing (visible/managed by AI Manager, sees all leaders)
+    return null;
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveReferrerLeaderId(referrer, accounts = []) {
+  if (!referrer || typeof referrer !== 'object') return null;
+  if (typeof referrer.leaderAccountId === 'string' && referrer.leaderAccountId.trim()) {
+    return referrer.leaderAccountId.trim();
+  }
+  const ownerId =
+    referrer.partnerType === 'embajador'
+      ? referrer.ownerVendedorAccountId
+      : referrer.accountId;
+  if (ownerId && Array.isArray(accounts)) {
+    const ownerAcc = accounts.find((a) => a && a.id === ownerId);
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  }
+  if (referrer.partnerType !== 'embajador' && referrer.code && Array.isArray(accounts)) {
+    const normCode = normalizeReferralCode(referrer.code);
+    const byTag = accounts.find(
+      (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
+    );
+    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts);
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveLeadLeaderId(lead, accounts = [], referrers = []) {
+  if (!lead || typeof lead !== 'object') return null;
+  if (typeof lead.leaderAccountId === 'string' && lead.leaderAccountId.trim()) {
+    return lead.leaderAccountId.trim();
+  }
+  if (lead.ownerVendedorAccountId && Array.isArray(accounts)) {
+    const ownerAcc = accounts.find((a) => a && a.id === lead.ownerVendedorAccountId);
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  }
+  if (Array.isArray(referrers) && (lead.referrerId || lead.referralCode)) {
+    const normCode = normalizeReferralCode(lead.referralCode);
+    const matchedRef =
+      referrers.find(
+        (r) =>
+          r &&
+          ((lead.referrerId && r.id === lead.referrerId) ||
+            (normCode && normalizeReferralCode(r.code) === normCode))
+      ) || null;
+    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts);
+  }
+  if (lead.referralCode && Array.isArray(accounts)) {
+    const normCode = normalizeReferralCode(lead.referralCode);
+    const byTag = accounts.find(
+      (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
+    );
+    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts);
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveQrLeaderId(qr, accounts = [], referrers = []) {
+  if (!qr || typeof qr !== 'object') return null;
+  if (typeof qr.leaderAccountId === 'string' && qr.leaderAccountId.trim()) {
+    return qr.leaderAccountId.trim();
+  }
+  if (qr.accountId && Array.isArray(accounts)) {
+    const ownerAcc = accounts.find((a) => a && a.id === qr.accountId);
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  }
+  if (Array.isArray(referrers) && (qr.referrerId || qr.referralCode)) {
+    const normCode = normalizeReferralCode(qr.referralCode);
+    const matchedRef =
+      referrers.find(
+        (r) =>
+          r &&
+          ((qr.referrerId && r.id === qr.referrerId) ||
+            (normCode && normalizeReferralCode(r.code) === normCode))
+      ) || null;
+    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts);
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveEventLeaderId(event, accounts = []) {
+  if (!event || typeof event !== 'object') return null;
+  if (typeof event.leaderAccountId === 'string' && event.leaderAccountId.trim()) {
+    return event.leaderAccountId.trim();
+  }
+  if (event.createdByUserId && Array.isArray(accounts)) {
+    const creator = accounts.find((a) => a && a.id === event.createdByUserId);
+    if (creator) {
+      if (creator.role === 'admin') return creator.id;
+      if (creator.role === 'vendedor' || creator.role === 'telemarketing') {
+        return getEffectiveAccountLeaderId(creator, accounts);
+      }
+    }
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveActivityLeaderId(entry, accounts = [], store = null) {
+  if (!entry || typeof entry !== 'object') return null;
+  if (typeof entry.leaderAccountId === 'string' && entry.leaderAccountId.trim()) {
+    return entry.leaderAccountId.trim();
+  }
+  if (entry.actorId && Array.isArray(accounts)) {
+    const actor = accounts.find((a) => a && a.id === entry.actorId);
+    if (actor) {
+      if (actor.role === 'admin') return actor.id;
+      if (actor.role === 'vendedor' || actor.role === 'telemarketing') {
+        const lid = getEffectiveAccountLeaderId(actor, accounts);
+        if (lid) return lid;
+      }
+    }
+  }
+  if (store && entry.targetType === 'lead' && entry.targetId && Array.isArray(store.leads)) {
+    const lead = store.leads.find((l) => l && l.id === entry.targetId);
+    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+  }
+  if (entry.targetType === 'account' && entry.targetId && Array.isArray(accounts)) {
+    const targetAcc = accounts.find((a) => a && a.id === entry.targetId);
+    if (targetAcc) return getEffectiveAccountLeaderId(targetAcc, accounts);
+  }
+  if (store && entry.targetType === 'referrer' && entry.targetId && Array.isArray(store.referrers)) {
+    const ref = store.referrers.find((r) => r && r.id === entry.targetId);
+    if (ref) return getEffectiveReferrerLeaderId(ref, accounts);
+  }
+  if (store && entry.targetType === 'event' && entry.targetId && Array.isArray(store.events)) {
+    const ev = store.events.find((e) => e && e.id === entry.targetId);
+    if (ev) return getEffectiveEventLeaderId(ev, accounts);
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null) {
+  if (!alert || typeof alert !== 'object') return null;
+  if (typeof alert.leaderAccountId === 'string' && alert.leaderAccountId.trim()) {
+    return alert.leaderAccountId.trim();
+  }
+  if (store && alert.leadId && Array.isArray(store.leads)) {
+    const lead = store.leads.find((l) => l && l.id === alert.leadId);
+    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+  }
+  if (store && alert.referralCode && Array.isArray(store.referrers)) {
+    const normCode = normalizeReferralCode(alert.referralCode);
+    const ref = store.referrers.find((r) => r && normalizeReferralCode(r.code) === normCode);
+    if (ref) return getEffectiveReferrerLeaderId(ref, accounts);
+  }
+  if (alert.actorTag && Array.isArray(accounts)) {
+    const normTag = normalizeReferralCode(alert.actorTag);
+    const acc = accounts.find((a) => a && normalizeReferralCode(a.tag) === normTag);
+    if (acc) {
+      if (acc.role === 'admin') return acc.id;
+      const lid = getEffectiveAccountLeaderId(acc, accounts);
+      if (lid) return lid;
+    }
+  }
+  if (alert.actorName && Array.isArray(accounts)) {
+    const cleanName = String(alert.actorName).trim().toLowerCase();
+    const acc = accounts.find(
+      (a) =>
+        a &&
+        (String(a.username || '').trim().toLowerCase() === cleanName ||
+          String(a.displayName || '').trim().toLowerCase() === cleanName)
+    );
+    if (acc) {
+      if (acc.role === 'admin') return acc.id;
+      const lid = getEffectiveAccountLeaderId(acc, accounts);
+      if (lid) return lid;
+    }
+  }
+  return resolveDefaultLegacyLeaderId(accounts);
+}
+
+async function verifyLeaderOrAiManagerPassword(candidate, leaderAccountId, accounts = []) {
+  if (typeof candidate !== 'string' || !candidate) return false;
+  const list = Array.isArray(accounts) && accounts.length > 0 ? accounts : await fetchAllAuthAccounts();
+  // Strictly verify ONLY the vendedor's own active Líder ('admin') login password — NEVER another Líder or Master Key
+  const allowedAccounts = list.filter(
+    (a) =>
+      a &&
+      a.active !== false &&
+      a.role === 'admin' &&
+      leaderAccountId &&
+      String(a.id) === String(leaderAccountId)
+  );
+  for (const acc of allowedAccounts) {
+    if (await verifyStoredSecret(candidate, acc.passwordHash, acc.passwordSalt)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function accountBelongsToLeader(targetAccount, leaderId, accounts = []) {
+  if (!targetAccount || !leaderId) return false;
+  const leaderStr = String(leaderId);
+  if (String(targetAccount.id) === leaderStr) return true;
+  if (targetAccount.role === 'admin' || targetAccount.role === 'ai_manager') return false;
+  if (targetAccount.role === 'telemarketing') {
+    return (
+      typeof targetAccount.leaderAccountId === 'string' &&
+      targetAccount.leaderAccountId.trim() === leaderStr
+    );
+  }
+  return getEffectiveAccountLeaderId(targetAccount, accounts) === leaderStr;
+}
+
 function filterVisibleAccountsForAdmin(accounts, session) {
   if (!Array.isArray(accounts)) return [];
   if (session?.role === 'ai_manager') {
     return accounts.filter(Boolean);
   }
   const selfUserId = session && session.userId ? String(session.userId) : '';
-  return accounts.filter(
-    (a) =>
-      a &&
-      ((selfUserId && String(a.id) === selfUserId) ||
-        (a.role !== 'admin' && a.role !== 'ai_manager'))
-  );
+  if (!selfUserId) return [];
+  return accounts.filter((a) => a && accountBelongsToLeader(a, selfUserId, accounts));
 }
 
 function getOwnedEmbajadoresForVendedor(session, allReferrers = []) {
@@ -4167,8 +4834,27 @@ function leadBelongsToVendedor(lead, session, linkedReferrer, allReferrers = [])
   if (!lead || !session) return false;
   const sessionTag = normalizeReferralCode(session.tag);
   const leadCode = normalizeReferralCode(lead.referralCode);
+
+  // If lead is attributed to a specific Embajador, that Embajador's CURRENT ownerVendedorAccountId is authoritative
+  if (Array.isArray(allReferrers) && (lead.referrerId || leadCode)) {
+    const matchedEmbajador =
+      allReferrers.find(
+        (r) =>
+          r &&
+          r.partnerType === 'embajador' &&
+          ((lead.referrerId && r.id === lead.referrerId) ||
+            (leadCode && r.code && normalizeReferralCode(r.code) === leadCode))
+      ) || null;
+    if (matchedEmbajador) {
+      return Boolean(session.userId && matchedEmbajador.ownerVendedorAccountId === session.userId);
+    }
+  }
+
   if (sessionTag && leadCode && leadCode === sessionTag) return true;
   if (linkedReferrer && lead.referrerId && lead.referrerId === linkedReferrer.id) return true;
+  if (session.userId && lead.ownerVendedorAccountId && lead.ownerVendedorAccountId === session.userId) {
+    return true;
+  }
   const ownedEmbajadores = getOwnedEmbajadoresForVendedor(session, allReferrers);
   for (const emb of ownedEmbajadores) {
     if (lead.referrerId && lead.referrerId === emb.id) return true;
@@ -4196,6 +4882,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   const normalizedLeads = Array.isArray(store.leads)
     ? store.leads.map(normalizeLeadRecord)
     : [];
+  const normalizedEvents = Array.isArray(store.events)
+    ? store.events.map(normalizeEventRecord).filter(Boolean)
+    : [];
   const normalizedVisitLog = Array.isArray(store.visitLog)
     ? store.visitLog.map(normalizeVisitEvent).filter(Boolean)
     : [];
@@ -4210,6 +4899,16 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     DEFAULT_PROCESS_CONTROLS
   );
 
+  // Enrich referrers with resolved leaderAccountId & leaderName for consistent UI display
+  const enrichedReferrers = normalizedReferrers.map((r) => {
+    const resolvedLeaderId = getEffectiveReferrerLeaderId(r, accounts);
+    return {
+      ...r,
+      leaderAccountId: resolvedLeaderId,
+      leaderName: r.leaderName || getLeaderNameById(resolvedLeaderId, accounts),
+    };
+  });
+
   if (!isAuthed) {
     return {
       settings: {
@@ -4221,6 +4920,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       },
       gifts: normalizedGifts,
       leads: [],
+      events: [],
       qrHistory: [],
       referrers: [],
       accounts: [],
@@ -4229,21 +4929,49 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   }
 
   if (role === 'telemarketing') {
-    const pendingLeads = normalizedLeads
-      .filter((l) => l.callOutcome === 'pending')
-      .map((l) => ({
-        id: l.id,
-        name: l.name,
-        phone: l.phone,
-        address: l.address || '',
-        claimCode: l.claimCode,
-        referralCode: l.referralCode ?? null,
-        referrerId: l.referrerId ?? null,
-        referrerName: l.referrerName ?? null,
-        createdAt: l.createdAt,
-        giftName: l.giftName ?? null,
-        callOutcome: l.callOutcome,
-      }));
+    const teleLeaderId =
+      typeof session.leaderAccountId === 'string' && session.leaderAccountId.trim()
+        ? session.leaderAccountId.trim()
+        : null;
+    const scopedLeads = normalizedLeads.filter((l) => {
+      if (l.callOutcome !== 'pending' && l.callOutcome !== 'not_scheduled') return false;
+      if (!teleLeaderId) return true;
+      return getEffectiveLeadLeaderId(l, accounts, enrichedReferrers) === teleLeaderId;
+    });
+    const scopedReferrers = teleLeaderId
+      ? enrichedReferrers.filter((r) => getEffectiveReferrerLeaderId(r, accounts) === teleLeaderId)
+      : enrichedReferrers;
+    const scopedEvents = teleLeaderId
+      ? normalizedEvents.filter((ev) => getEffectiveEventLeaderId(ev, accounts) === teleLeaderId)
+      : normalizedEvents;
+
+    const queueLeads = scopedLeads.map((l) => ({
+      id: l.id,
+      name: l.name,
+      phone: l.phone,
+      address: l.address || '',
+      claimCode: l.claimCode,
+      referralCode: l.referralCode ?? null,
+      referrerId: l.referrerId ?? null,
+      referrerName: l.referrerName ?? null,
+      leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
+      ownerVendedorAccountId: l.ownerVendedorAccountId ?? null,
+      leadSourceType: l.leadSourceType || 'general',
+      eventId: l.eventId ?? null,
+      eventName: l.eventName ?? null,
+      appointmentDate: l.appointmentDate ?? null,
+      appointmentSlot: l.appointmentSlot ?? null,
+      createdAt: l.createdAt,
+      giftId: l.giftId ?? null,
+      giftName: l.giftName ?? null,
+      giftVisualKey: l.giftVisualKey ?? null,
+      notes: l.notes || '',
+      qualification: l.qualification ?? null,
+      called: l.called,
+      calledAt: l.calledAt ?? null,
+      calledBy: l.calledBy ?? null,
+      callOutcome: l.callOutcome,
+    }));
     return {
       settings: {
         advisorName: store.settings.advisorName,
@@ -4255,15 +4983,18 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         processControls,
       },
       gifts: [],
-      leads: pendingLeads,
+      leads: queueLeads,
+      events: scopedEvents,
       qrHistory: [],
-      referrers: normalizedReferrers.map((r) => ({
+      referrers: scopedReferrers.map((r) => ({
         id: r.id,
         accountId: r.accountId ?? null,
         partnerType: r.partnerType || 'vendedor',
         ownerVendedorAccountId: r.ownerVendedorAccountId ?? null,
         ownerVendedorName: r.ownerVendedorName ?? null,
         ownerVendedorTag: r.ownerVendedorTag ?? null,
+        leaderAccountId: r.leaderAccountId ?? null,
+        leaderName: r.leaderName ?? null,
         name: r.name,
         code: r.code,
         emoji: r.emoji ?? null,
@@ -4282,22 +5013,29 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
 
   if (role === 'vendedor') {
     const sessionTag = normalizeReferralCode(session.tag);
+    const vendedorAccount = accounts.find((a) => a && a.id === session.userId) || null;
+    const vendedorLeaderId = vendedorAccount
+      ? getEffectiveAccountLeaderId(vendedorAccount, accounts)
+      : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
     const linkedReferrer =
-      normalizedReferrers.find(
+      enrichedReferrers.find(
         (r) =>
           r.partnerType !== 'embajador' &&
           ((session.userId && r.accountId === session.userId) || (sessionTag && r.code === sessionTag))
       ) || null;
-    const ownedEmbajadores = getOwnedEmbajadoresForVendedor(session, normalizedReferrers);
+    const ownedEmbajadores = getOwnedEmbajadoresForVendedor(session, enrichedReferrers);
     const ownedEmbajadorIds = new Set(ownedEmbajadores.map((e) => e.id));
     const ownedEmbajadorCodes = new Set(ownedEmbajadores.map((e) => e.code));
     const vendedorReferrers = linkedReferrer
       ? [linkedReferrer, ...ownedEmbajadores.filter((e) => e.id !== linkedReferrer.id)]
       : ownedEmbajadores;
 
-    const ownLeads = normalizedLeads.filter((l) =>
-      leadBelongsToVendedor(l, session, linkedReferrer, normalizedReferrers)
-    );
+    const ownLeads = normalizedLeads
+      .filter((l) => leadBelongsToVendedor(l, session, linkedReferrer, enrichedReferrers))
+      .map((l) => ({
+        ...l,
+        leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
+      }));
     const ownQrs = (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter((qr) => {
       const qrCodeNorm = normalizeReferralCode(qr.referralCode);
       return (
@@ -4315,6 +5053,11 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         (v.referrerId && ownedEmbajadorIds.has(v.referrerId)) ||
         (v.referralCode && ownedEmbajadorCodes.has(v.referralCode))
     );
+    const leaderActiveEvents = normalizedEvents.filter(
+      (ev) =>
+        ev.active !== false &&
+        (!vendedorLeaderId || getEffectiveEventLeaderId(ev, accounts) === vendedorLeaderId)
+    );
 
     return {
       settings: {
@@ -4329,6 +5072,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       },
       gifts: normalizedGifts.filter((g) => g.active),
       leads: ownLeads,
+      events: leaderActiveEvents,
       qrHistory: ownQrs,
       referrers: vendedorReferrers,
       accounts: [],
@@ -4345,6 +5089,72 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         .slice(0, MAX_SECURITY_ALERTS)
     : [];
 
+  const enrichedLeads = normalizedLeads.map((l) => ({
+    ...l,
+    leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
+  }));
+  const enrichedEvents = normalizedEvents.map((ev) => {
+    const resolvedLeaderId = getEffectiveEventLeaderId(ev, accounts);
+    return {
+      ...ev,
+      leaderAccountId: resolvedLeaderId,
+      leaderName: ev.leaderName || getLeaderNameById(resolvedLeaderId, accounts),
+    };
+  });
+
+  if (effectiveRole === 'ai_manager') {
+    return {
+      settings: {
+        ...store.settings,
+        randomizeGifts: defaultRandomize,
+        referralPrizeRule,
+        processControls,
+        pinCode: '',
+      },
+      gifts: normalizedGifts,
+      leads: enrichedLeads,
+      events: enrichedEvents,
+      qrHistory: Array.isArray(store.qrHistory) ? store.qrHistory : [],
+      referrers: enrichedReferrers,
+      accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
+        sanitizeAccountForClient(a, enrichedReferrers, accounts)
+      ),
+      visitLog: normalizedVisitLog,
+      securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
+      activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store),
+      role: 'ai_manager',
+    };
+  }
+
+  // Strict Líder ('admin') isolation: scope ALL operational records to session.userId
+  const leaderId = session?.userId ? String(session.userId) : resolveDefaultLegacyLeaderId(accounts);
+  const leaderReferrers = leaderId
+    ? enrichedReferrers.filter((r) => getEffectiveReferrerLeaderId(r, accounts) === leaderId)
+    : enrichedReferrers;
+  const leaderReferrerIds = new Set(leaderReferrers.map((r) => r.id));
+  const leaderReferrerCodes = new Set(leaderReferrers.map((r) => normalizeReferralCode(r.code)).filter(Boolean));
+
+  const leaderLeads = leaderId
+    ? enrichedLeads.filter((l) => l.leaderAccountId === leaderId)
+    : enrichedLeads;
+  const leaderEvents = leaderId
+    ? enrichedEvents.filter((ev) => ev.leaderAccountId === leaderId)
+    : enrichedEvents;
+  const leaderQrs = leaderId
+    ? (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter(
+        (qr) => getEffectiveQrLeaderId(qr, accounts, enrichedReferrers) === leaderId
+      )
+    : Array.isArray(store.qrHistory)
+      ? store.qrHistory
+      : [];
+  const leaderVisits = leaderId
+    ? normalizedVisitLog.filter(
+        (v) =>
+          (v.referrerId && leaderReferrerIds.has(v.referrerId)) ||
+          (v.referralCode && leaderReferrerCodes.has(normalizeReferralCode(v.referralCode)))
+      )
+    : normalizedVisitLog;
+
   return {
     settings: {
       ...store.settings,
@@ -4354,16 +5164,17 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       pinCode: '',
     },
     gifts: normalizedGifts,
-    leads: normalizedLeads,
-    qrHistory: Array.isArray(store.qrHistory) ? store.qrHistory : [],
-    referrers: normalizedReferrers,
+    leads: leaderLeads,
+    events: leaderEvents,
+    qrHistory: leaderQrs,
+    referrers: leaderReferrers,
     accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
-      sanitizeAccountForClient(a, normalizedReferrers)
+      sanitizeAccountForClient(a, enrichedReferrers, accounts)
     ),
-    visitLog: normalizedVisitLog,
-    securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, effectiveRole),
-    activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), effectiveRole),
-    role: effectiveRole,
+    visitLog: leaderVisits,
+    securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
+    activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store),
+    role: 'admin',
   };
 }
 
@@ -4434,10 +5245,12 @@ const REFERRER_OPTIONAL_COLUMNS = [
   'owner_vendedor_account_id',
   'owner_vendedor_name',
   'owner_vendedor_tag',
+  'leader_account_id',
+  'leader_name',
   'emoji',
 ];
 
-async function syncVendedorReferrer(store, account, { mode = 'upsert', previousTag = null } = {}) {
+async function syncVendedorReferrer(store, account, { mode = 'upsert', previousTag = null, accounts = [] } = {}) {
   const existing = Array.isArray(store.referrers) ? [...store.referrers] : [];
   const matchIdx = existing.findIndex(
     (r) =>
@@ -4486,6 +5299,10 @@ async function syncVendedorReferrer(store, account, { mode = 'upsert', previousT
 
   if (account.role !== 'vendedor') return null;
 
+  const resolvedLeaderId =
+    account.leaderAccountId || (accounts.length > 0 ? getEffectiveAccountLeaderId(account, accounts) : null);
+  const resolvedLeaderName = resolvedLeaderId ? getLeaderNameById(resolvedLeaderId, accounts) : null;
+
   const nowIso = new Date().toISOString();
   if (matchIdx !== -1) {
     const current = existing[matchIdx];
@@ -4493,6 +5310,8 @@ async function syncVendedorReferrer(store, account, { mode = 'upsert', previousT
       ...current,
       accountId: account.id,
       partnerType: 'vendedor',
+      leaderAccountId: resolvedLeaderId ?? current.leaderAccountId ?? null,
+      leaderName: resolvedLeaderName ?? current.leaderName ?? null,
       name: account.displayName.slice(0, 120),
       code: account.tag,
       avatarUrl: account.avatarUrl !== undefined ? account.avatarUrl : current.avatarUrl ?? null,
@@ -4511,6 +5330,8 @@ async function syncVendedorReferrer(store, account, { mode = 'upsert', previousT
           {
             account_id: updated.accountId,
             partner_type: 'vendedor',
+            leader_account_id: updated.leaderAccountId ?? null,
+            leader_name: updated.leaderName ?? null,
             name: updated.name,
             code: updated.code,
             avatar_url: updated.avatarUrl ?? null,
@@ -4542,6 +5363,8 @@ async function syncVendedorReferrer(store, account, { mode = 'upsert', previousT
     ownerVendedorAccountId: null,
     ownerVendedorName: null,
     ownerVendedorTag: null,
+    leaderAccountId: resolvedLeaderId,
+    leaderName: resolvedLeaderName,
     name: account.displayName.slice(0, 120),
     code: account.tag,
     emoji: null,
@@ -4568,6 +5391,8 @@ async function syncVendedorReferrer(store, account, { mode = 'upsert', previousT
           owner_vendedor_account_id: null,
           owner_vendedor_name: null,
           owner_vendedor_tag: null,
+          leader_account_id: created.leaderAccountId ?? null,
+          leader_name: created.leaderName ?? null,
           name: created.name,
           code: created.code,
           emoji: null,
@@ -5310,7 +6135,7 @@ app.get('/api/accounts', requireAdminRole, async (req, res) => {
     const visibleAccounts = filterVisibleAccountsForAdmin(accounts, req.dsbSession);
     return res.json({
       ok: true,
-      accounts: visibleAccounts.map((a) => sanitizeAccountForClient(a, store.referrers)),
+      accounts: visibleAccounts.map((a) => sanitizeAccountForClient(a, store.referrers, accounts)),
     });
   } catch (err) {
     logServerError('GET /api/accounts', err);
@@ -5321,8 +6146,17 @@ app.get('/api/accounts', requireAdminRole, async (req, res) => {
 app.post('/api/accounts', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
 
-  const { username, displayName, role, tag, avatarUrl, password, confirmPassword, pin } =
-    req.body || {};
+  const {
+    username,
+    displayName,
+    role,
+    tag,
+    avatarUrl,
+    leaderAccountId: rawLeaderAccountId,
+    password,
+    confirmPassword,
+    pin,
+  } = req.body || {};
   const cleanRole = typeof role === 'string' ? role.trim() : '';
 
   if (cleanRole === 'ai_manager' && req.dsbSession.role !== 'ai_manager') {
@@ -5409,6 +6243,34 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
       const nowIso = new Date().toISOString();
       const hashed = hashSecret(password);
       const pinHashed = cleanRole === 'admin' ? hashSecret(cleanPin) : null;
+
+      let resolvedLeaderAccountId = null;
+      if (cleanRole === 'vendedor' || cleanRole === 'telemarketing') {
+        if (req.dsbSession.role === 'ai_manager') {
+          const requestedLeader =
+            typeof rawLeaderAccountId === 'string' && rawLeaderAccountId.trim()
+              ? rawLeaderAccountId.trim()
+              : null;
+          if (requestedLeader) {
+            const leaderAcc = accounts.find((a) => a.id === requestedLeader && a.role === 'admin');
+            if (!leaderAcc) {
+              return res.status(400).json({
+                error: 'El Líder seleccionado no existe o no es válido.',
+              });
+            }
+            resolvedLeaderAccountId = leaderAcc.id;
+          } else if (cleanRole === 'vendedor') {
+            resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+          } else {
+            // Global telemarketing when AI Manager omits or passes null
+            resolvedLeaderAccountId = null;
+          }
+        } else {
+          // Regular Líder ('admin'): automatically link created team account to own Líder tree
+          resolvedLeaderAccountId = req.dsbSession.userId || null;
+        }
+      }
+
       const newAccount = {
         id: generateId(cleanRole === 'admin' ? 'adm' : 'usr'),
         username: cleanUser,
@@ -5416,6 +6278,7 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
         role: cleanRole,
         tag: normalizedTag,
         avatarUrl: avatarCheck.value,
+        leaderAccountId: resolvedLeaderAccountId,
         active: true,
         passwordSalt: hashed.salt,
         passwordHash: USE_SUPABASE ? hashed.combined : hashed.hash,
@@ -5431,7 +6294,10 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
 
       let syncedReferrer = null;
       if (newAccount.role === 'vendedor') {
-        syncedReferrer = await syncVendedorReferrer(store, newAccount, { mode: 'upsert' });
+        syncedReferrer = await syncVendedorReferrer(store, newAccount, {
+          mode: 'upsert',
+          accounts: [...accounts, newAccount],
+        });
       }
 
       if (newAccount.role === 'admin') {
@@ -5486,7 +6352,7 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
 
       return res.status(201).json({
         ok: true,
-        account: sanitizeAccountForClient(newAccount, updatedStore.referrers),
+        account: sanitizeAccountForClient(newAccount, updatedStore.referrers, updatedAccounts),
         referrer: syncedReferrer,
         accounts: sanitizedState.accounts,
         state: sanitizedState,
@@ -5510,31 +6376,31 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
 
   const { id } = req.params;
-  const { displayName, tag, avatarUrl, active } = req.body || {};
+  const { displayName, tag, avatarUrl, active, leaderAccountId: rawLeaderAccountId } = req.body || {};
   const isAiManager = req.dsbSession.role === 'ai_manager';
 
-  // Strict self-only Admin isolation: regular admin cannot modify ai_manager or another admin
+  // Strict multi-leader isolation: regular Líder cannot modify ai_manager, another Líder, or another Líder's team
   if (!isAiManager) {
     try {
       const preCheckAccounts = await fetchAllAuthAccounts();
       const preTarget = preCheckAccounts.find((a) => a.id === id);
-      if (
-        preTarget &&
-        isElevatedAdminRole(preTarget.role) &&
-        String(preTarget.id) !== String(req.dsbSession.userId)
-      ) {
+      if (preTarget && !accountBelongsToLeader(preTarget, req.dsbSession.userId, preCheckAccounts)) {
+        const isOtherElevated = isElevatedAdminRole(preTarget.role);
         await recordSecurityAlert({
           code: 'rbac_unauthorized_attempt',
           severity: 'critical',
           category: 'access',
-          title: 'Intento bloqueado de modificar otra cuenta de administrador',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} intentó modificar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
+          title: isOtherElevated
+            ? 'Intento bloqueado de modificar otra cuenta de líder'
+            : 'Intento bloqueado de modificar cuenta de otro líder',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó modificar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
           actorTag: req.dsbSession?.tag || null,
+          leaderAccountId: req.dsbSession.userId || null,
           ipMasked: maskIp(getClientIp(req)),
           metadata: {
-            reason: 'cross_admin_edit_attempt',
+            reason: isOtherElevated ? 'cross_admin_edit_attempt' : 'cross_leader_team_edit_attempt',
             targetAccountId: preTarget.id,
             targetUsername: preTarget.username,
             targetRole: preTarget.role,
@@ -5543,7 +6409,9 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
           },
         });
         return res.status(403).json({
-          error: 'Solo puedes modificar tu propia cuenta de Administrador.',
+          error: isOtherElevated
+            ? 'Solo puedes modificar tu propia cuenta de Líder.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
         });
       }
     } catch (err) {
@@ -5568,24 +6436,24 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
       if (!current) {
         return res.status(404).json({ error: 'Cuenta no encontrada.' });
       }
-      if (
-        !isAiManager &&
-        isElevatedAdminRole(current.role) &&
-        String(current.id) !== String(req.dsbSession.userId)
-      ) {
+      if (!isAiManager && !accountBelongsToLeader(current, req.dsbSession.userId, accounts)) {
+        const isOtherElevated = isElevatedAdminRole(current.role);
         await recordSecurityAlert(
           {
             code: 'rbac_unauthorized_attempt',
             severity: 'critical',
             category: 'access',
-            title: 'Intento bloqueado de modificar otra cuenta de administrador',
-            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} intentó modificar la cuenta "${current.displayName || current.username}" (@${current.username}).`,
+            title: isOtherElevated
+              ? 'Intento bloqueado de modificar otra cuenta de líder'
+              : 'Intento bloqueado de modificar cuenta de otro líder',
+            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó modificar la cuenta "${current.displayName || current.username}" (@${current.username}).`,
             actorRole: req.dsbSession.role,
-            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
             actorTag: req.dsbSession?.tag || null,
+            leaderAccountId: req.dsbSession.userId || null,
             ipMasked: maskIp(getClientIp(req)),
             metadata: {
-              reason: 'cross_admin_edit_attempt',
+              reason: isOtherElevated ? 'cross_admin_edit_attempt' : 'cross_leader_team_edit_attempt',
               targetAccountId: current.id,
               targetUsername: current.username,
               targetRole: current.role,
@@ -5596,7 +6464,9 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
           { store: USE_SUPABASE ? undefined : store }
         );
         return res.status(403).json({
-          error: 'Solo puedes modificar tu propia cuenta de Administrador.',
+          error: isOtherElevated
+            ? 'Solo puedes modificar tu propia cuenta de Líder.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
         });
       }
 
@@ -5660,11 +6530,35 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
         nextAccount.active = active;
       }
 
+      if (
+        isAiManager &&
+        rawLeaderAccountId !== undefined &&
+        (current.role === 'vendedor' || current.role === 'telemarketing')
+      ) {
+        const cleanLeader =
+          typeof rawLeaderAccountId === 'string' && rawLeaderAccountId.trim()
+            ? rawLeaderAccountId.trim()
+            : null;
+        if (cleanLeader) {
+          const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
+          if (!leaderAcc) {
+            return res.status(400).json({ error: 'El Líder seleccionado no existe o no es válido.' });
+          }
+          nextAccount.leaderAccountId = leaderAcc.id;
+        } else if (current.role === 'telemarketing') {
+          nextAccount.leaderAccountId = null;
+        } else {
+          return res.status(400).json({
+            error: 'Un vendedor debe estar asignado a un Líder válido.',
+          });
+        }
+      }
+
       nextAccount.updatedAt = new Date().toISOString();
       await persistUpdatedAuthAccount(nextAccount);
 
       if (nextAccount.role === 'vendedor') {
-        await syncVendedorReferrer(store, nextAccount, { mode: 'upsert', previousTag });
+        await syncVendedorReferrer(store, nextAccount, { mode: 'upsert', previousTag, accounts });
         // Keep owned Embajadores' ownerVendedorName / ownerVendedorTag in sync
         const ownedEmbajadores = (store.referrers || []).filter(
           (r) => r.partnerType === 'embajador' && r.ownerVendedorAccountId === nextAccount.id
@@ -5731,7 +6625,7 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(nextAccount, updatedStore.referrers),
+        account: sanitizeAccountForClient(nextAccount, updatedStore.referrers, updatedAccounts),
         accounts: sanitizedState.accounts,
         state: sanitizedState,
       });
@@ -5761,21 +6655,26 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
           error: 'No puedes eliminar tu propia cuenta de AI Manager.',
         });
       }
-    } else if (preTarget && isElevatedAdminRole(preTarget.role)) {
-      const isOtherElevated = String(preTarget.id) !== String(req.dsbSession.userId);
-      if (isOtherElevated) {
+    } else if (preTarget && (isElevatedAdminRole(preTarget.role) || !accountBelongsToLeader(preTarget, req.dsbSession.userId, preCheckAccounts))) {
+      const isOtherElevated =
+        isElevatedAdminRole(preTarget.role) && String(preTarget.id) !== String(req.dsbSession.userId);
+      const isForeignTeam = !isElevatedAdminRole(preTarget.role);
+      if (isOtherElevated || isForeignTeam) {
         await recordSecurityAlert({
           code: 'rbac_unauthorized_attempt',
           severity: 'critical',
           category: 'access',
-          title: 'Intento bloqueado de eliminar otra cuenta de administrador',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} intentó eliminar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
+          title: isOtherElevated
+            ? 'Intento bloqueado de eliminar otra cuenta de líder'
+            : 'Intento bloqueado de eliminar cuenta de otro líder',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó eliminar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
           actorTag: req.dsbSession?.tag || null,
+          leaderAccountId: req.dsbSession.userId || null,
           ipMasked: maskIp(getClientIp(req)),
           metadata: {
-            reason: 'cross_admin_delete_attempt',
+            reason: isOtherElevated ? 'cross_admin_delete_attempt' : 'cross_leader_team_delete_attempt',
             targetAccountId: preTarget.id,
             targetUsername: preTarget.username,
             targetRole: preTarget.role,
@@ -5785,9 +6684,11 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
         });
       }
       return res.status(403).json({
-        error: isOtherElevated
-          ? 'No tienes permisos para eliminar otra cuenta de Administrador.'
-          : 'No se pueden eliminar cuentas de Administrador.',
+        error: isForeignTeam
+          ? 'Acceso denegado. Esta cuenta pertenece a otro Líder.'
+          : isOtherElevated
+            ? 'No tienes permisos para eliminar otra cuenta de Líder.'
+            : 'No se pueden eliminar cuentas de Líder.',
       });
     }
   } catch (err) {
@@ -5810,22 +6711,27 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
             error: 'No puedes eliminar tu propia cuenta de AI Manager.',
           });
         }
-      } else if (isElevatedAdminRole(target.role)) {
-        const isOtherElevated = String(target.id) !== String(req.dsbSession.userId);
-        if (isOtherElevated) {
+      } else if (isElevatedAdminRole(target.role) || !accountBelongsToLeader(target, req.dsbSession.userId, accounts)) {
+        const isOtherElevated =
+          isElevatedAdminRole(target.role) && String(target.id) !== String(req.dsbSession.userId);
+        const isForeignTeam = !isElevatedAdminRole(target.role);
+        if (isOtherElevated || isForeignTeam) {
           await recordSecurityAlert(
             {
               code: 'rbac_unauthorized_attempt',
               severity: 'critical',
               category: 'access',
-              title: 'Intento bloqueado de eliminar otra cuenta de administrador',
-              description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} intentó eliminar la cuenta "${target.displayName || target.username}" (@${target.username}).`,
+              title: isOtherElevated
+                ? 'Intento bloqueado de eliminar otra cuenta de líder'
+                : 'Intento bloqueado de eliminar cuenta de otro líder',
+              description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó eliminar la cuenta "${target.displayName || target.username}" (@${target.username}).`,
               actorRole: req.dsbSession.role,
-              actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+              actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
               actorTag: req.dsbSession?.tag || null,
+              leaderAccountId: req.dsbSession.userId || null,
               ipMasked: maskIp(getClientIp(req)),
               metadata: {
-                reason: 'cross_admin_delete_attempt',
+                reason: isOtherElevated ? 'cross_admin_delete_attempt' : 'cross_leader_team_delete_attempt',
                 targetAccountId: target.id,
                 targetUsername: target.username,
                 targetRole: target.role,
@@ -5837,9 +6743,11 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
           );
         }
         return res.status(403).json({
-          error: isOtherElevated
-            ? 'No tienes permisos para eliminar otra cuenta de Administrador.'
-            : 'No se pueden eliminar cuentas de Administrador.',
+          error: isForeignTeam
+            ? 'Acceso denegado. Esta cuenta pertenece a otro Líder.'
+            : isOtherElevated
+              ? 'No tienes permisos para eliminar otra cuenta de Líder.'
+              : 'No se pueden eliminar cuentas de Líder.',
         });
       }
 
@@ -5912,20 +6820,24 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
       if (!target) {
         return res.status(404).json({ error: 'Cuenta no encontrada.' });
       }
-      if (!isAiManager && isElevatedAdminRole(target.role)) {
+      if (!isAiManager && (isElevatedAdminRole(target.role) || !accountBelongsToLeader(target, req.dsbSession.userId, accounts))) {
+        const isElevated = isElevatedAdminRole(target.role);
         await recordSecurityAlert(
           {
             code: 'rbac_unauthorized_attempt',
             severity: 'critical',
             category: 'access',
-            title: 'Intento bloqueado de cambiar contraseña de cuenta privilegiada',
-            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} intentó cambiar la contraseña de "${target.displayName || target.username}" (@${target.username}, rol ${target.role}) vía /api/accounts/:id/password.`,
+            title: isElevated
+              ? 'Intento bloqueado de cambiar contraseña de cuenta privilegiada'
+              : 'Intento bloqueado de cambiar contraseña de cuenta de otro líder',
+            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó cambiar la contraseña de "${target.displayName || target.username}" (@${target.username}, rol ${target.role}) vía /api/accounts/:id/password.`,
             actorRole: req.dsbSession.role,
-            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
             actorTag: req.dsbSession?.tag || null,
+            leaderAccountId: req.dsbSession.userId || null,
             ipMasked: maskIp(getClientIp(req)),
             metadata: {
-              reason: 'unauthorized_admin_password_attempt',
+              reason: isElevated ? 'unauthorized_admin_password_attempt' : 'cross_leader_password_attempt',
               targetAccountId: target.id,
               targetUsername: target.username,
               targetRole: target.role,
@@ -5936,7 +6848,9 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           { store: USE_SUPABASE ? undefined : store }
         );
         return res.status(403).json({
-          error: 'Solo el AI Manager puede cambiar contraseñas o PINs de cuentas Administradoras.',
+          error: isElevated
+            ? 'Solo el AI Manager puede cambiar contraseñas o PINs de cuentas de Líder.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
         });
       }
 
@@ -5986,7 +6900,7 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(updatedAccount, store.referrers),
+        account: sanitizeAccountForClient(updatedAccount, store.referrers, accounts),
         message: 'Contraseña actualizada correctamente.',
       });
     } catch (err) {
@@ -6119,51 +7033,176 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
   });
 });
 
-// Admin-password protected full reset: wipes all leads, metrics, QR history, visit log, resets referrer visit counters (and optionally gifts/settings)
+// Admin-password protected reset:
+// - Regular Líder ('admin'): ONLY wipes leads, QRs, visits, and referrer visit counters inside their own leader tree.
+// - AI Manager: wipes globally by default, or scoped to `leaderAccountId` if explicitly provided.
 async function handleMasterReset(req, res) {
   if (!(await verifyCurrentAdminPasswordForMutation(req, res))) return;
 
-  const { resetCatalogAndSettings } = req.body || {};
-  const shouldResetCatalog = resetCatalogAndSettings !== false;
+  const { resetCatalogAndSettings, leaderAccountId: requestedLeaderId } = req.body || {};
+  const isAiManager = req.dsbSession.role === 'ai_manager';
 
   return withStoreMutationLock(async () => {
     try {
       applyNoStoreHeaders(res);
       const defaults = readDefaultStore();
-      memoryQrFallback = [];
-      memoryVisitLogFallback = [];
-      memoryLeadPromoStates.clear();
-      memoryLeadWorkflowStates.clear();
-      memoryQrAccountIds.clear();
-      referralVisitorBuckets.clear();
-      if (Array.isArray(memoryReferrersFallback)) {
-        memoryReferrersFallback = memoryReferrersFallback.map((r) => ({
-          ...r,
-          visitsCount: 0,
-          uniqueVisitsCount: 0,
-          lastVisitAt: null,
-        }));
+      const [accounts, currentStore] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
+      const activeAdminsCount = accounts.filter((a) => a && a.role === 'admin' && a.active !== false).length;
+
+      const scopedLeaderId = isAiManager
+        ? typeof requestedLeaderId === 'string' && requestedLeaderId.trim()
+          ? requestedLeaderId.trim()
+          : null
+        : req.dsbSession.userId || null;
+
+      // Global catalog/settings reset is allowed for AI Manager global resets, or single-admin setups
+      const shouldResetCatalog =
+        resetCatalogAndSettings !== false &&
+        (isAiManager ? !scopedLeaderId : activeAdminsCount <= 1);
+
+      const allReferrers = Array.isArray(currentStore.referrers)
+        ? currentStore.referrers.map(normalizeReferrerRecord).filter(Boolean)
+        : [];
+      const allLeads = Array.isArray(currentStore.leads)
+        ? currentStore.leads.map(normalizeLeadRecord)
+        : [];
+      const allQrs = Array.isArray(currentStore.qrHistory) ? currentStore.qrHistory : [];
+      const allVisits = Array.isArray(currentStore.visitLog)
+        ? currentStore.visitLog.map(normalizeVisitEvent).filter(Boolean)
+        : [];
+
+      const scopedLeadIds = scopedLeaderId
+        ? new Set(
+            allLeads
+              .filter((l) => getEffectiveLeadLeaderId(l, accounts, allReferrers) === scopedLeaderId)
+              .map((l) => l.id)
+          )
+        : null;
+      const scopedQrIds = scopedLeaderId
+        ? new Set(
+            allQrs
+              .filter((qr) => getEffectiveQrLeaderId(qr, accounts, allReferrers) === scopedLeaderId)
+              .map((qr) => qr.id)
+          )
+        : null;
+      const scopedReferrerIds = scopedLeaderId
+        ? new Set(
+            allReferrers
+              .filter((r) => getEffectiveReferrerLeaderId(r, accounts) === scopedLeaderId)
+              .map((r) => r.id)
+          )
+        : null;
+      const scopedReferrerCodes = scopedLeaderId
+        ? new Set(
+            allReferrers
+              .filter((r) => scopedReferrerIds.has(r.id))
+              .map((r) => normalizeReferralCode(r.code))
+              .filter(Boolean)
+          )
+        : null;
+      const scopedVisitIds = scopedLeaderId
+        ? new Set(
+            allVisits
+              .filter(
+                (v) =>
+                  (v.referrerId && scopedReferrerIds.has(v.referrerId)) ||
+                  (v.referralCode && scopedReferrerCodes.has(normalizeReferralCode(v.referralCode)))
+              )
+              .map((v) => v.id)
+          )
+        : null;
+
+      if (!scopedLeaderId) {
+        memoryQrFallback = [];
+        memoryVisitLogFallback = [];
+        memoryLeadPromoStates.clear();
+        memoryLeadWorkflowStates.clear();
+        memoryQrAccountIds.clear();
+        referralVisitorBuckets.clear();
+        if (Array.isArray(memoryReferrersFallback)) {
+          memoryReferrersFallback = memoryReferrersFallback.map((r) => ({
+            ...r,
+            visitsCount: 0,
+            uniqueVisitsCount: 0,
+            lastVisitAt: null,
+          }));
+        }
+      } else {
+        for (const lid of scopedLeadIds) {
+          memoryLeadPromoStates.delete(lid);
+          memoryLeadWorkflowStates.delete(lid);
+        }
+        for (const qid of scopedQrIds) {
+          memoryQrAccountIds.delete(qid);
+        }
+        for (const code of scopedReferrerCodes) {
+          clearReferralVisitorBucket(code);
+        }
+        if (Array.isArray(memoryQrFallback)) {
+          memoryQrFallback = memoryQrFallback.filter((qr) => !scopedQrIds.has(qr.id));
+        }
+        if (Array.isArray(memoryVisitLogFallback)) {
+          memoryVisitLogFallback = memoryVisitLogFallback.filter((v) => !scopedVisitIds.has(v.id));
+        }
+        if (Array.isArray(memoryReferrersFallback)) {
+          memoryReferrersFallback = memoryReferrersFallback.map((r) =>
+            scopedReferrerIds.has(r.id)
+              ? { ...r, visitsCount: 0, uniqueVisitsCount: 0, lastVisitAt: null }
+              : r
+          );
+        }
       }
 
       if (USE_SUPABASE) {
-        await supabaseRest('leads?id=not.is.null', { method: 'DELETE' });
-        await supabaseRest('qr_codes?id=not.is.null', { method: 'DELETE' }).catch((err) => {
-          if (!isMissingQrTableError(err)) throw err;
-        });
-        await supabaseRest('referral_visits?id=not.is.null', { method: 'DELETE' }).catch((err) => {
-          if (!isMissingReferralVisitsTableError(err)) throw err;
-        });
-        await supabaseRest('referrers?id=not.is.null', {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({
-            visits_count: 0,
-            unique_visits_count: 0,
-            last_visit_at: null,
-          }),
-        }).catch((err) => {
-          if (!isMissingReferrersTableError(err)) throw err;
-        });
+        if (!scopedLeaderId) {
+          await supabaseRest('leads?id=not.is.null', { method: 'DELETE' });
+          await supabaseRest('qr_codes?id=not.is.null', { method: 'DELETE' }).catch((err) => {
+            if (!isMissingQrTableError(err)) throw err;
+          });
+          await supabaseRest('referral_visits?id=not.is.null', { method: 'DELETE' }).catch((err) => {
+            if (!isMissingReferralVisitsTableError(err)) throw err;
+          });
+          await supabaseRest('referrers?id=not.is.null', {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              visits_count: 0,
+              unique_visits_count: 0,
+              last_visit_at: null,
+            }),
+          }).catch((err) => {
+            if (!isMissingReferrersTableError(err)) throw err;
+          });
+        } else {
+          for (const lid of scopedLeadIds) {
+            await supabaseRest(`leads?id=eq.${encodeURIComponent(lid)}`, { method: 'DELETE' });
+          }
+          for (const qid of scopedQrIds) {
+            await supabaseRest(`qr_codes?id=eq.${encodeURIComponent(qid)}`, { method: 'DELETE' }).catch((err) => {
+              if (!isMissingQrTableError(err)) throw err;
+            });
+          }
+          for (const vid of scopedVisitIds) {
+            await supabaseRest(`referral_visits?id=eq.${encodeURIComponent(vid)}`, { method: 'DELETE' }).catch(
+              (err) => {
+                if (!isMissingReferralVisitsTableError(err)) throw err;
+              }
+            );
+          }
+          for (const rid of scopedReferrerIds) {
+            await supabaseRest(`referrers?id=eq.${encodeURIComponent(rid)}`, {
+              method: 'PATCH',
+              headers: { Prefer: 'return=minimal' },
+              body: JSON.stringify({
+                visits_count: 0,
+                unique_visits_count: 0,
+                last_visit_at: null,
+              }),
+            }).catch((err) => {
+              if (!isMissingReferrersTableError(err)) throw err;
+            });
+          }
+        }
 
         if (shouldResetCatalog) {
           memoryGiftUsageTips.clear();
@@ -6254,15 +7293,26 @@ async function handleMasterReset(req, res) {
 
         if (!IS_VERCEL) {
           const local = ensureStore();
-          local.leads = [];
-          local.qrHistory = [];
-          local.visitLog = [];
-          local.referrers = (local.referrers || []).map((r) => ({
-            ...r,
-            visitsCount: 0,
-            uniqueVisitsCount: 0,
-            lastVisitAt: null,
-          }));
+          if (!scopedLeaderId) {
+            local.leads = [];
+            local.qrHistory = [];
+            local.visitLog = [];
+            local.referrers = (local.referrers || []).map((r) => ({
+              ...r,
+              visitsCount: 0,
+              uniqueVisitsCount: 0,
+              lastVisitAt: null,
+            }));
+          } else {
+            local.leads = (local.leads || []).filter((l) => !scopedLeadIds.has(l.id));
+            local.qrHistory = (local.qrHistory || []).filter((qr) => !scopedQrIds.has(qr.id));
+            local.visitLog = (local.visitLog || []).filter((v) => !scopedVisitIds.has(v.id));
+            local.referrers = (local.referrers || []).map((r) =>
+              scopedReferrerIds.has(r.id)
+                ? { ...r, visitsCount: 0, uniqueVisitsCount: 0, lastVisitAt: null }
+                : r
+            );
+          }
           if (shouldResetCatalog) {
             local.gifts = defaults.gifts;
             local.settings = { ...defaults.settings };
@@ -6274,22 +7324,25 @@ async function handleMasterReset(req, res) {
           code: 'admin_audit_event',
           severity: 'medium',
           category: 'audit',
-          title: 'Reinicio Maestro ejecutado por administrador',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} ejecutó un reinicio maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
-          actorRole: 'admin',
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Admin',
+          title: 'Reinicio Maestro ejecutado por líder',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          actorRole: req.dsbSession.role,
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
           actorTag: req.dsbSession?.tag || null,
+          leaderAccountId: scopedLeaderId,
           ipMasked: maskIp(getClientIp(req)),
           metadata: {
             action: 'master_reset',
             resetCatalogAndSettings: shouldResetCatalog,
+            scopedLeaderId: scopedLeaderId ?? null,
           },
         });
         await recordActivityLog({
           action: 'master_reset',
           category: 'system',
-          ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
-          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Líder'),
+          leaderAccountId: scopedLeaderId,
+          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           fromState: null,
           toState: 'Reiniciado',
           targetType: 'system',
@@ -6297,27 +7350,41 @@ async function handleMasterReset(req, res) {
           targetLabel: 'Reinicio Maestro',
           metadata: {
             resetCatalogAndSettings: shouldResetCatalog,
+            scopedLeaderId: scopedLeaderId ?? null,
           },
         });
 
-        const [updatedStore, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const updatedStore = await getActiveStore();
         return res.json({
           ok: true,
-          state: sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', accounts),
-          message: 'Todas las métricas y datos fueron reiniciados a 0.',
+          state: sanitizeStateForClient(updatedStore, req.dsbSession, req.dsbSession.role, accounts),
+          message: scopedLeaderId
+            ? 'Todas las métricas y datos de tu equipo fueron reiniciados a 0.'
+            : 'Todas las métricas y datos fueron reiniciados a 0.',
         });
       }
 
       const store = ensureStore();
-      store.leads = [];
-      store.qrHistory = [];
-      store.visitLog = [];
-      store.referrers = (store.referrers || []).map((r) => ({
-        ...r,
-        visitsCount: 0,
-        uniqueVisitsCount: 0,
-        lastVisitAt: null,
-      }));
+      if (!scopedLeaderId) {
+        store.leads = [];
+        store.qrHistory = [];
+        store.visitLog = [];
+        store.referrers = (store.referrers || []).map((r) => ({
+          ...r,
+          visitsCount: 0,
+          uniqueVisitsCount: 0,
+          lastVisitAt: null,
+        }));
+      } else {
+        store.leads = (store.leads || []).filter((l) => !scopedLeadIds.has(l.id));
+        store.qrHistory = (store.qrHistory || []).filter((qr) => !scopedQrIds.has(qr.id));
+        store.visitLog = (store.visitLog || []).filter((v) => !scopedVisitIds.has(v.id));
+        store.referrers = (store.referrers || []).map((r) =>
+          scopedReferrerIds.has(r.id)
+            ? { ...r, visitsCount: 0, uniqueVisitsCount: 0, lastVisitAt: null }
+            : r
+        );
+      }
       if (shouldResetCatalog) {
         store.gifts = defaults.gifts;
         store.settings = { ...defaults.settings };
@@ -6327,15 +7394,17 @@ async function handleMasterReset(req, res) {
           code: 'admin_audit_event',
           severity: 'medium',
           category: 'audit',
-          title: 'Reinicio Maestro ejecutado por administrador',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} ejecutó un reinicio maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
-          actorRole: 'admin',
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Admin',
+          title: 'Reinicio Maestro ejecutado por líder',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          actorRole: req.dsbSession.role,
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
           actorTag: req.dsbSession?.tag || null,
+          leaderAccountId: scopedLeaderId,
           ipMasked: maskIp(getClientIp(req)),
           metadata: {
             action: 'master_reset',
             resetCatalogAndSettings: shouldResetCatalog,
+            scopedLeaderId: scopedLeaderId ?? null,
           },
         },
         { store }
@@ -6344,8 +7413,9 @@ async function handleMasterReset(req, res) {
         {
           action: 'master_reset',
           category: 'system',
-          ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
-          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Líder'),
+          leaderAccountId: scopedLeaderId,
+          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           fromState: null,
           toState: 'Reiniciado',
           targetType: 'system',
@@ -6353,17 +7423,19 @@ async function handleMasterReset(req, res) {
           targetLabel: 'Reinicio Maestro',
           metadata: {
             resetCatalogAndSettings: shouldResetCatalog,
+            scopedLeaderId: scopedLeaderId ?? null,
           },
         },
         { store }
       );
       writeStore(store);
 
-      const accounts = await fetchAllAuthAccounts();
       return res.json({
         ok: true,
-        state: sanitizeStateForClient(store, req.dsbSession, 'admin', accounts),
-        message: 'Todas las métricas y datos fueron reiniciados a 0.',
+        state: sanitizeStateForClient(store, req.dsbSession, req.dsbSession.role, accounts),
+        message: scopedLeaderId
+          ? 'Todas las métricas y datos de tu equipo fueron reiniciados a 0.'
+          : 'Todas las métricas y datos fueron reiniciados a 0.',
       });
     } catch (err) {
       logServerError('POST /api/admin/reset-all', err);
@@ -6389,9 +7461,10 @@ app.get('/api/state', async (req, res) => {
         code: 'SESSION_REVOKED',
       });
     }
-    const store = await getActiveStore();
-    const accounts =
-      session && isElevatedAdminRole(session.role) ? await fetchAllAuthAccounts() : [];
+    const [store, accounts] = await Promise.all([
+      getActiveStore(),
+      session ? fetchAllAuthAccounts() : Promise.resolve([]),
+    ]);
     return res.json(sanitizeStateForClient(store, session, session?.role ?? null, accounts));
   } catch (err) {
     logServerError('GET /api/state', err);
@@ -6447,6 +7520,18 @@ app.post('/api/leads', async (req, res) => {
       'sellerConfirmedBy',
       'referrerId',
       'referrerName',
+      'leaderAccountId',
+      'ownerVendedorAccountId',
+      'leadSourceType',
+      'eventId',
+      'eventName',
+      'appointmentDate',
+      'appointmentSlot',
+      'hasDemo',
+      'hasOrder',
+      'orderVerificationStatus',
+      'orderVerifiedAt',
+      'orderVerifiedBy',
       'adminPassword',
       'masterPassword',
       'role',
@@ -6495,6 +7580,9 @@ app.post('/api/leads', async (req, res) => {
     referralCode,
     referrerId: requestedReferrerId,
     visitorId,
+    leadSourceType: rawLeadSourceType,
+    eventId: rawEventId,
+    leaderAccountId: requestedLeaderId,
   } = req.body || {};
 
   const cleanName = typeof name === 'string' ? name.trim() : '';
@@ -6668,13 +7756,120 @@ app.post('/api/leads', async (req, res) => {
         }
       }
 
-      // 1. Strict Canonical Phone Deduplication (Public QR/Organic + Admin/Vendedor manual creation)
+      // Resolve leaderAccountId & ownerVendedorAccountId with strict multi-leader scoping
+      let resolvedLeaderAccountId = null;
+      let resolvedOwnerVendedorAccountId = null;
+
+      if (session && session.role === 'vendedor') {
+        const vendedorAcc = accounts.find((a) => a.id === session.userId) || null;
+        resolvedOwnerVendedorAccountId = session.userId;
+        resolvedLeaderAccountId = vendedorAcc
+          ? getEffectiveAccountLeaderId(vendedorAcc, accounts)
+          : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
+      } else if (session && session.role === 'admin') {
+        resolvedLeaderAccountId = session.userId;
+        if (matchedPartner) {
+          const partnerLeaderId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
+          if (partnerLeaderId && partnerLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'No puedes asignar prospectos a un canal o embajador de otro Líder.',
+            });
+          }
+          resolvedOwnerVendedorAccountId =
+            matchedPartner.partnerType === 'embajador'
+              ? matchedPartner.ownerVendedorAccountId ?? null
+              : matchedPartner.accountId ?? null;
+        } else if (matchedVendedor) {
+          const vendLeaderId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
+          if (vendLeaderId && vendLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'No puedes asignar prospectos a un vendedor de otro Líder.',
+            });
+          }
+          resolvedOwnerVendedorAccountId = matchedVendedor.id;
+        }
+      } else if (session && session.role === 'ai_manager') {
+        if (matchedPartner) {
+          resolvedLeaderAccountId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
+          resolvedOwnerVendedorAccountId =
+            matchedPartner.partnerType === 'embajador'
+              ? matchedPartner.ownerVendedorAccountId ?? null
+              : matchedPartner.accountId ?? null;
+        } else if (matchedVendedor) {
+          resolvedLeaderAccountId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
+          resolvedOwnerVendedorAccountId = matchedVendedor.id;
+        } else if (typeof requestedLeaderId === 'string' && requestedLeaderId.trim()) {
+          const leaderAcc = accounts.find(
+            (a) => a.id === requestedLeaderId.trim() && a.role === 'admin'
+          );
+          resolvedLeaderAccountId = leaderAcc ? leaderAcc.id : resolveDefaultLegacyLeaderId(accounts);
+        } else {
+          resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+        }
+      } else {
+        // Public form submission
+        if (matchedPartner) {
+          resolvedLeaderAccountId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
+          resolvedOwnerVendedorAccountId =
+            matchedPartner.partnerType === 'embajador'
+              ? matchedPartner.ownerVendedorAccountId ?? null
+              : matchedPartner.accountId ?? null;
+        } else if (matchedVendedor) {
+          resolvedLeaderAccountId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
+          resolvedOwnerVendedorAccountId = matchedVendedor.id;
+        } else {
+          resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+        }
+      }
+
+      // Resolve optional Event source for manual prospects
+      let resolvedSourceType = 'general';
+      let resolvedEventId = null;
+      let resolvedEventName = null;
+      if (isAuthed) {
+        const cleanEventId = typeof rawEventId === 'string' && rawEventId.trim() ? rawEventId.trim() : '';
+        const wantsEvent = rawLeadSourceType === 'event' || Boolean(cleanEventId);
+        if (wantsEvent) {
+          if (!cleanEventId) {
+            return res.status(400).json({
+              error: 'Debes seleccionar un evento activo para registrar un prospecto de evento.',
+            });
+          }
+          const allEvents = Array.isArray(store.events)
+            ? store.events.map(normalizeEventRecord).filter(Boolean)
+            : [];
+          const matchedEvent = allEvents.find((ev) => ev.id === cleanEventId) || null;
+          if (!matchedEvent) {
+            return res.status(400).json({ error: 'El evento seleccionado no existe.' });
+          }
+          if (matchedEvent.active === false) {
+            return res.status(400).json({ error: 'El evento seleccionado está inactivo.' });
+          }
+          if (session.role !== 'ai_manager') {
+            const eventLeaderId = getEffectiveEventLeaderId(matchedEvent, accounts);
+            if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El evento seleccionado pertenece a otro Líder.',
+              });
+            }
+          } else if (!matchedPartner && !matchedVendedor && matchedEvent.leaderAccountId) {
+            resolvedLeaderAccountId = matchedEvent.leaderAccountId;
+          }
+          resolvedSourceType = 'event';
+          resolvedEventId = matchedEvent.id;
+          resolvedEventName = matchedEvent.name;
+        }
+      }
+
+      // 1. Strict Canonical Phone Deduplication (scoped to same Líder tree for strict multi-leader isolation)
       const normalizedPhone = normalizePhoneKey(cleanPhone);
       const phoneMasked = maskPhone(cleanPhone);
       if (normalizedPhone.length >= 7) {
-        const existingLead = (store.leads || []).find(
-          (l) => normalizePhoneKey(l.phone) === normalizedPhone
-        );
+        const existingLead = (store.leads || []).find((l) => {
+          if (normalizePhoneKey(l.phone) !== normalizedPhone) return false;
+          if (!resolvedLeaderAccountId) return true;
+          return getEffectiveLeadLeaderId(l, accounts, referrers) === resolvedLeaderAccountId;
+        });
         if (existingLead) {
           const phoneKeyHash = hashPhoneKey(normalizedPhone);
           const existingAlerts = Array.isArray(store.securityAlerts) ? store.securityAlerts : [];
@@ -6697,6 +7892,7 @@ app.post('/api/leads', async (req, res) => {
               actorRole,
               actorName: isAuthed ? session.displayName || session.user : cleanName,
               actorTag: isAuthed ? session.tag || null : normalizedRefCode || null,
+              leaderAccountId: resolvedLeaderAccountId,
               leadId: existingLead.id,
               leadName: existingLead.name,
               claimCode: existingLead.claimCode,
@@ -6725,7 +7921,16 @@ app.post('/api/leads', async (req, res) => {
         }
       }
 
-      const suspiciousCheck = detectSuspiciousPhonePattern(cleanPhone, cleanName, store.leads || []);
+      const leaderScopedLeadsForSuspicious = resolvedLeaderAccountId
+        ? (store.leads || []).filter(
+            (l) => getEffectiveLeadLeaderId(l, accounts, referrers) === resolvedLeaderAccountId
+          )
+        : store.leads || [];
+      const suspiciousCheck = detectSuspiciousPhonePattern(
+        cleanPhone,
+        cleanName,
+        leaderScopedLeadsForSuspicious
+      );
 
       const activeGifts = store.gifts.filter((g) => g.active);
       const chosenGift =
@@ -6739,8 +7944,8 @@ app.post('/api/leads', async (req, res) => {
       const isManualAuthed = Boolean(
         session && (isElevatedAdminRole(session.role) || session.role === 'vendedor')
       );
-      const manualCalledBy = isManualAuthed ? session.displayName || session.user : null;
 
+      // Manual prospects ALSO enter the Telemarketing queue as pending (called: false, callOutcome: 'pending')
       const newLead = {
         id: generateId('lead'),
         name: cleanName,
@@ -6751,11 +7956,11 @@ app.post('/api/leads', async (req, res) => {
         giftName: chosenGift ? chosenGift.name : giftName || null,
         giftVisualKey: chosenGift ? chosenGift.visualKey : giftVisualKey || null,
         claimCode: typeof claimCode === 'string' && claimCode.trim() ? claimCode.trim() : generateClaimCode(),
-        called: isManualAuthed,
-        calledAt: isManualAuthed ? nowIso : null,
-        callOutcome: isManualAuthed ? 'scheduled' : 'pending',
-        calledBy: manualCalledBy,
-        scheduledAt: isManualAuthed ? nowIso : null,
+        called: false,
+        calledAt: null,
+        callOutcome: 'pending',
+        calledBy: null,
+        scheduledAt: null,
         category: 'none',
         orderAmount: null,
         notes: isAuthed && typeof notes === 'string' ? notes.trim() : '',
@@ -6772,6 +7977,18 @@ app.post('/api/leads', async (req, res) => {
           : matchedVendedor
             ? matchedVendedor.displayName
             : null,
+        leaderAccountId: resolvedLeaderAccountId,
+        ownerVendedorAccountId: resolvedOwnerVendedorAccountId,
+        leadSourceType: resolvedSourceType,
+        eventId: resolvedEventId,
+        eventName: resolvedEventName,
+        appointmentDate: null,
+        appointmentSlot: null,
+        hasDemo: false,
+        hasOrder: false,
+        orderVerificationStatus: 'none',
+        orderVerifiedAt: null,
+        orderVerifiedBy: null,
         createdAt: nowIso,
       };
 
@@ -6889,7 +8106,7 @@ app.post('/api/leads', async (req, res) => {
         action: isManualAuthed ? 'lead_created_manual' : 'lead_created',
         category: 'leads',
         ...(isAuthed
-          ? buildActorFromSession(session, session.role, session.role === 'vendedor' ? 'Vendedor' : 'Administrador')
+          ? buildActorFromSession(session, session.role, session.role === 'vendedor' ? 'Vendedor' : 'Líder')
           : {
               actorRole: 'public',
               actorId: null,
@@ -6897,11 +8114,12 @@ app.post('/api/leads', async (req, res) => {
               actorUsername: null,
               actorTag: newLead.referralCode || null,
             }),
+        leaderAccountId: newLead.leaderAccountId ?? null,
         summary: isAuthed
-          ? `${session.displayName || session.user || 'Usuario'} registró manualmente al prospecto "${newLead.name}" (${newLead.claimCode})${newLead.referralCode ? ` · QR ${newLead.referralCode}` : ''}.`
+          ? `${session.displayName || session.user || 'Usuario'} registró manualmente al prospecto "${newLead.name}" (${newLead.claimCode})${newLead.eventName ? ` · Evento ${newLead.eventName}` : ''}${newLead.referralCode ? ` · QR ${newLead.referralCode}` : ''}.`
           : `Nuevo prospecto registrado: "${newLead.name}" (${newLead.claimCode})${newLead.referralCode ? ` vía QR ${newLead.referralCode}` : ' (registro orgánico)'}.`,
         fromState: null,
-        toState: isManualAuthed ? 'Agendado' : 'Pendiente',
+        toState: 'Pendiente',
         targetType: 'lead',
         targetId: newLead.id,
         targetLabel: `${newLead.name} (${newLead.claimCode})`,
@@ -6910,6 +8128,9 @@ app.post('/api/leads', async (req, res) => {
           referralCode: newLead.referralCode ?? null,
           referrerName: newLead.referrerName ?? null,
           giftName: newLead.giftName ?? null,
+          leadSourceType: newLead.leadSourceType,
+          eventId: newLead.eventId ?? null,
+          eventName: newLead.eventName ?? null,
           source: isAuthed ? session.role : 'public',
         },
       };
@@ -6927,6 +8148,18 @@ app.post('/api/leads', async (req, res) => {
           sellerLocked: false,
           sellerConfirmedAt: null,
           sellerConfirmedBy: null,
+          leaderAccountId: newLead.leaderAccountId,
+          ownerVendedorAccountId: newLead.ownerVendedorAccountId,
+          leadSourceType: newLead.leadSourceType,
+          eventId: newLead.eventId,
+          eventName: newLead.eventName,
+          appointmentDate: newLead.appointmentDate,
+          appointmentSlot: newLead.appointmentSlot,
+          hasDemo: newLead.hasDemo,
+          hasOrder: newLead.hasOrder,
+          orderVerificationStatus: newLead.orderVerificationStatus,
+          orderVerifiedAt: newLead.orderVerifiedAt,
+          orderVerifiedBy: newLead.orderVerifiedBy,
         });
         saveSupabaseOverlay();
         await supabaseWriteWithOptionalColumns(
@@ -6960,6 +8193,18 @@ app.post('/api/leads', async (req, res) => {
             referral_code: newLead.referralCode,
             referrer_id: newLead.referrerId,
             referrer_name: newLead.referrerName,
+            leader_account_id: newLead.leaderAccountId,
+            owner_vendedor_account_id: newLead.ownerVendedorAccountId,
+            lead_source_type: newLead.leadSourceType,
+            event_id: newLead.eventId,
+            event_name: newLead.eventName,
+            appointment_date: newLead.appointmentDate,
+            appointment_slot: newLead.appointmentSlot,
+            has_demo: newLead.hasDemo,
+            has_order: newLead.hasOrder,
+            order_verification_status: newLead.orderVerificationStatus,
+            order_verified_at: newLead.orderVerifiedAt,
+            order_verified_by: newLead.orderVerifiedBy,
             created_at: newLead.createdAt,
           },
           [
@@ -6974,29 +8219,42 @@ app.post('/api/leads', async (req, res) => {
             'seller_locked',
             'seller_confirmed_at',
             'seller_confirmed_by',
+            'leader_account_id',
+            'owner_vendedor_account_id',
+            'lead_source_type',
+            'event_id',
+            'event_name',
+            'appointment_date',
+            'appointment_slot',
+            'has_demo',
+            'has_order',
+            'order_verification_status',
+            'order_verified_at',
+            'order_verified_by',
           ]
         );
         for (const item of fraudAlertsToRecord) {
-          await recordSecurityAlert(item.alert, item.options || {});
+          await recordSecurityAlert(
+            { ...item.alert, leaderAccountId: newLead.leaderAccountId ?? null },
+            item.options || {}
+          );
         }
         await recordActivityLog(leadCreatedActivity);
         const updatedStore = await getActiveStore();
         return res.status(201).json({
           lead: newLead,
           state: isAuthed
-            ? sanitizeStateForClient(
-                updatedStore,
-                session,
-                session.role,
-                isElevatedAdminRole(session.role) ? accounts : []
-              )
+            ? sanitizeStateForClient(updatedStore, session, session.role, accounts)
             : { ...sanitizeStateForClient(updatedStore, null, null), leads: [newLead] },
         });
       }
 
       store.leads.unshift(newLead);
       for (const item of fraudAlertsToRecord) {
-        await recordSecurityAlert(item.alert, { ...(item.options || {}), store });
+        await recordSecurityAlert(
+          { ...item.alert, leaderAccountId: newLead.leaderAccountId ?? null },
+          { ...(item.options || {}), store }
+        );
       }
       await recordActivityLog(leadCreatedActivity, { store });
       writeStore(store);
@@ -7004,12 +8262,7 @@ app.post('/api/leads', async (req, res) => {
       return res.status(201).json({
         lead: newLead,
         state: isAuthed
-          ? sanitizeStateForClient(
-              store,
-              session,
-              session.role,
-              isElevatedAdminRole(session.role) ? accounts : []
-            )
+          ? sanitizeStateForClient(store, session, session.role, accounts)
           : { ...sanitizeStateForClient(store, null, null), leads: [newLead] },
       });
     } catch (err) {
@@ -7043,7 +8296,7 @@ app.patch('/api/leads/:id', async (req, res) => {
     try {
       const [store, accounts] = await Promise.all([
         getActiveStore(),
-        isElevatedAdminRole(role) ? fetchAllAuthAccounts() : Promise.resolve([]),
+        isAuthed ? fetchAllAuthAccounts() : Promise.resolve([]),
       ]);
       const index = store.leads.findIndex((item) => item.id === id);
 
@@ -7059,9 +8312,19 @@ app.patch('/api/leads/:id', async (req, res) => {
       const ipMasked = maskIp(clientIp);
       const postMutationAlerts = [];
       let postMutationActivity = null;
+      const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
 
       if (role === 'telemarketing') {
-        const allowedKeys = new Set(['callOutcome']);
+        const teleLeaderId =
+          typeof session.leaderAccountId === 'string' && session.leaderAccountId.trim()
+            ? session.leaderAccountId.trim()
+            : null;
+        if (teleLeaderId && currentLeadLeaderId && currentLeadLeaderId !== teleLeaderId) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+          });
+        }
+        const allowedKeys = new Set(['callOutcome', 'appointmentDate', 'appointmentSlot']);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
         if (hasForbidden) {
@@ -7075,6 +8338,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               actorRole: 'telemarketing',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
+              leaderAccountId: currentLeadLeaderId,
               leadId: current.id,
               leadName: current.name,
               claimCode: current.claimCode,
@@ -7089,40 +8353,78 @@ app.patch('/api/leads/:id', async (req, res) => {
             { store: USE_SUPABASE ? undefined : store }
           );
           return res.status(403).json({
-            error: 'Acceso denegado. Telemarketing solo puede registrar si el prospecto fue agendado o no agendado.',
+            error: 'Acceso denegado. Telemarketing solo puede registrar si el prospecto fue agendado o puesto en reposo.',
           });
         }
         if (updates.callOutcome !== 'scheduled' && updates.callOutcome !== 'not_scheduled') {
           return res.status(400).json({
-            error: 'Debes seleccionar un estado válido: "scheduled" (agendado) o "not_scheduled" (no agendado).',
+            error: 'Debes seleccionar un estado válido: "scheduled" (agendado) o "not_scheduled" (en reposo).',
           });
         }
-        if (current.callOutcome !== 'pending') {
+        if (current.callOutcome !== 'pending' && current.callOutcome !== 'not_scheduled') {
           return res.status(409).json({
-            error: 'Este prospecto ya fue gestionado por telemarketing.',
+            error: 'Este prospecto ya fue agendado y transferido al vendedor.',
           });
         }
 
-        next.callOutcome = updates.callOutcome;
-        next.called = true;
-        next.calledAt = nowIso;
-        next.calledBy = session.user;
-        next.scheduledAt = updates.callOutcome === 'scheduled' ? nowIso : null;
+        if (updates.callOutcome === 'scheduled') {
+          const cleanDate =
+            typeof updates.appointmentDate === 'string' ? updates.appointmentDate.trim() : '';
+          const cleanSlot =
+            typeof updates.appointmentSlot === 'string'
+              ? updates.appointmentSlot.trim().toLowerCase()
+              : '';
+          if (!isValidAppointmentDate(cleanDate)) {
+            return res.status(400).json({
+              error: 'Debes seleccionar una fecha válida (YYYY-MM-DD) para agendar la cita.',
+            });
+          }
+          if (!VALID_TIME_SLOTS.has(cleanSlot)) {
+            return res.status(400).json({
+              error: 'Debes seleccionar una franja horaria válida (Mañana, Tarde o Noche) para agendar la cita.',
+            });
+          }
+          next.callOutcome = 'scheduled';
+          next.called = true;
+          next.calledAt = nowIso;
+          next.calledBy = session.user;
+          next.scheduledAt = nowIso;
+          next.appointmentDate = cleanDate;
+          next.appointmentSlot = cleanSlot;
+          next.category = 'cita';
+          next.promoCodeInvalidated = true;
+          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+        } else {
+          next.callOutcome = 'not_scheduled';
+          next.called = true;
+          next.calledAt = nowIso;
+          next.calledBy = session.user;
+          next.scheduledAt = null;
+          next.appointmentDate = null;
+          next.appointmentSlot = null;
+        }
 
         const teleActor = buildActorFromSession(session, 'telemarketing', 'Telemarketing');
+        const teleFromState = formatCallOutcomeLabel(current.callOutcome);
         const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
         postMutationActivity = {
           action: 'telemarketing_called',
           category: 'telemarketing',
           ...teleActor,
-          summary: `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}.`,
-          fromState: 'Pendiente',
+          leaderAccountId: currentLeadLeaderId,
+          summary:
+            updates.callOutcome === 'scheduled'
+              ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot}).`
+              : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}.`,
+          fromState: teleFromState,
           toState: teleToState,
           targetType: 'lead',
           targetId: next.id,
           targetLabel: `${next.name} (${next.claimCode})`,
           metadata: {
             callOutcome: next.callOutcome,
+            appointmentDate: next.appointmentDate ?? null,
+            appointmentSlot: next.appointmentSlot ?? null,
             referralCode: next.referralCode ?? null,
             claimCode: next.claimCode,
           },
@@ -7242,7 +8544,15 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const allowedKeys = new Set(['category', 'orderAmount', 'notes', 'confirmLock', 'adminPassword']);
+        const allowedKeys = new Set([
+          'category',
+          'orderAmount',
+          'notes',
+          'confirmLock',
+          'adminPassword',
+          'hasDemo',
+          'hasOrder',
+        ]);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
         if (hasForbidden) {
@@ -7256,6 +8566,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               actorRole: 'vendedor',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
+              leaderAccountId: currentLeadLeaderId,
               leadId: current.id,
               leadName: current.name,
               claimCode: current.claimCode,
@@ -7271,7 +8582,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             { store: USE_SUPABASE ? undefined : store }
           );
           return res.status(403).json({
-            error: 'Acceso denegado. El vendedor solo puede actualizar categoría (cita, demo u orden), monto y notas.',
+            error: 'Acceso denegado. El vendedor solo puede actualizar categoría (cita, demo, orden o ambas), monto y notas.',
           });
         }
 
@@ -7291,6 +8602,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               actorRole: 'vendedor',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
+              leaderAccountId: currentLeadLeaderId,
               leadId: current.id,
               leadName: current.name,
               claimCode: current.claimCode,
@@ -7306,40 +8618,73 @@ app.patch('/api/leads/:id', async (req, res) => {
           );
           return res.status(409).json({
             error: isReposo
-              ? 'Este prospecto se encuentra en Reposo. Solo un administrador puede reactivarlo.'
-              : 'Este prospecto aún está pendiente de Telemarketing. Se habilitará cuando Telemarketing marque la llamada como agendada.',
+              ? 'Este prospecto se encuentra en Reposo en Telemarketing.'
+              : 'Este prospecto aún está pendiente de Telemarketing. Se habilitará cuando Telemarketing agende la cita.',
           });
         }
 
-        const hasCategoryUpdate = updates.category !== undefined;
-        if (hasCategoryUpdate && !VALID_CATEGORIES.has(updates.category)) {
+        const hasCategoryUpdate =
+          updates.category !== undefined ||
+          updates.hasDemo !== undefined ||
+          updates.hasOrder !== undefined;
+        if (updates.category !== undefined && !VALID_CATEGORIES.has(updates.category)) {
           return res.status(400).json({
-            error: 'Debes elegir un estatus válido: none, cita, demo u orden.',
+            error: 'Debes elegir un estatus válido: none, cita, demo, orden o ambas.',
           });
         }
 
-        const targetCategory = hasCategoryUpdate ? updates.category : current.category;
+        let targetCategory = current.category;
+        if (updates.category !== undefined) {
+          targetCategory = updates.category;
+        } else if (updates.hasDemo === true && updates.hasOrder === true) {
+          targetCategory = 'ambas';
+        } else if (updates.hasOrder === true) {
+          targetCategory = current.hasDemo ? 'ambas' : 'orden';
+        } else if (updates.hasDemo === true && !current.hasOrder) {
+          targetCategory = 'demo';
+        }
+
         const currentRank = CATEGORY_RANK[current.category] ?? 0;
         const targetRank = CATEGORY_RANK[targetCategory] ?? 0;
         const vendActor = buildActorFromSession(session, 'vendedor', 'Vendedor');
+        const vendedorAcc = accounts.find((a) => a && a.id === session.userId) || null;
+        const vendedorOwnLeaderId = vendedorAcc
+          ? getEffectiveAccountLeaderId(vendedorAcc, accounts)
+          : currentLeadLeaderId;
 
-        if (targetRank < currentRank) {
-          // Downgrade / revert requires valid Admin password
+        const isOrderAlreadyLocked =
+          Boolean(current.sellerLocked) &&
+          (current.hasOrder || current.category === 'orden' || current.category === 'ambas');
+        const requiresLeaderPassword =
+          targetRank < currentRank ||
+          (isOrderAlreadyLocked &&
+            (hasCategoryUpdate || updates.orderAmount !== undefined || typeof updates.notes === 'string'));
+
+        if (requiresLeaderPassword) {
+          // Downgrade / revert or editing a locked Order requires ONLY this vendedor's own Líder password (or AI Manager)
           const candidateAdminPassword =
             typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
-          const adminPasswordValid =
-            candidateAdminPassword.length > 0 && (await verifyAnyAdminPassword(candidateAdminPassword));
-          if (!adminPasswordValid) {
+          const leaderPasswordValid =
+            candidateAdminPassword.length > 0 &&
+            (await verifyLeaderOrAiManagerPassword(
+              candidateAdminPassword,
+              vendedorOwnLeaderId,
+              accounts
+            ));
+          if (!leaderPasswordValid) {
             await recordSecurityAlert(
               {
                 code: 'rbac_unauthorized_attempt',
                 severity: 'high',
                 category: 'access',
-                title: 'Vendedor intentó revertir estatus sin contraseña de administrador',
-                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de administrador.`,
+                title: isOrderAlreadyLocked
+                  ? 'Vendedor intentó editar orden bloqueada sin contraseña de su Líder'
+                  : 'Vendedor intentó revertir estatus sin contraseña de su Líder',
+                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de su Líder.`,
                 actorRole: 'vendedor',
                 actorName: session.displayName || session.user,
                 actorTag: session.tag || null,
+                leaderAccountId: currentLeadLeaderId,
                 leadId: current.id,
                 leadName: current.name,
                 claimCode: current.claimCode,
@@ -7355,8 +8700,9 @@ app.patch('/api/leads/:id', async (req, res) => {
               { store: USE_SUPABASE ? undefined : store }
             );
             return res.status(403).json({
-              error:
-                'Se requiere una contraseña de administrador válida para retroceder o revertir el estatus del prospecto.',
+              error: isOrderAlreadyLocked
+                ? 'Esta orden está bloqueada pendiente de verificación. Se requiere la contraseña de tu Líder para modificarla.'
+                : 'Se requiere la contraseña de tu Líder para retroceder o revertir el estatus del prospecto.',
               code: 'ADMIN_PASSWORD_REQUIRED',
             });
           }
@@ -7367,13 +8713,37 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
           if (targetCategory === 'none') {
             next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
             next.promoCodeInvalidated = false;
             next.promoCodeInvalidatedAt = null;
             next.sellerLocked = false;
             next.sellerConfirmedAt = null;
             next.sellerConfirmedBy = null;
-          } else {
+          } else if (targetCategory === 'cita' || targetCategory === 'demo') {
             next.orderAmount = null;
+            next.hasDemo = targetCategory === 'demo';
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.promoCodeInvalidated = true;
+            next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+          } else {
+            next.hasDemo = targetCategory === 'ambas';
+            next.hasOrder = true;
+            if (updates.orderAmount !== undefined) {
+              const parsedAmount = Number(updates.orderAmount);
+              if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
+                next.orderAmount = parsedAmount;
+              }
+            }
             next.promoCodeInvalidated = true;
             next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
             next.sellerLocked = true;
@@ -7387,7 +8757,8 @@ app.patch('/api/leads/:id', async (req, res) => {
             action: 'lead_status_reverted',
             category: 'status',
             ...vendActor,
-            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} revirtió a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState} con autorización de administrador.`,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} revirtió a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState} con autorización de Líder.`,
             fromState: vendFromState,
             toState: vendToState,
             targetType: 'lead',
@@ -7407,10 +8778,11 @@ app.patch('/api/leads/:id', async (req, res) => {
               severity: 'medium',
               category: 'audit',
               title: 'Retroceso de estatus autorizado en vista de vendedor',
-              description: `${session.displayName || session.user} revirtió "${next.name}" (${next.claimCode}) de ${current.category} a ${next.category} mediante clave de administrador.`,
+              description: `${session.displayName || session.user} revirtió "${next.name}" (${next.claimCode}) de ${current.category} a ${next.category} mediante clave de su Líder.`,
               actorRole: 'vendedor',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
+              leaderAccountId: currentLeadLeaderId,
               leadId: next.id,
               leadName: next.name,
               claimCode: next.claimCode,
@@ -7431,38 +8803,67 @@ app.patch('/api/leads/:id', async (req, res) => {
             });
           }
 
-          if (current.callOutcome === 'pending') {
-            next.called = true;
-            next.callOutcome = 'scheduled';
-            next.calledAt = nowIso;
-            next.calledBy = session.displayName || session.user;
-            next.scheduledAt = nowIso;
+          const rawSubmittedOrderAmount =
+            updates.orderAmount !== undefined && updates.orderAmount !== null && updates.orderAmount !== ''
+              ? Number(updates.orderAmount)
+              : null;
+
+          const isOrderCategory = targetCategory === 'orden' || targetCategory === 'ambas';
+          if (isOrderCategory) {
+            if (
+              updates.orderAmount !== undefined &&
+              updates.orderAmount !== null &&
+              updates.orderAmount !== '' &&
+              (!Number.isFinite(rawSubmittedOrderAmount) || rawSubmittedOrderAmount <= 0)
+            ) {
+              return res.status(400).json({
+                error: 'Debes ingresar un monto de orden válido mayor a 0.',
+              });
+            }
+            const parsedAmount =
+              rawSubmittedOrderAmount !== null &&
+              Number.isFinite(rawSubmittedOrderAmount) &&
+              rawSubmittedOrderAmount > 0
+                ? rawSubmittedOrderAmount
+                : store.settings.defaultTicketAmount;
+            next.orderAmount = parsedAmount;
+            next.hasOrder = true;
+            next.hasDemo = targetCategory === 'ambas';
+            next.orderVerificationStatus = 'pending';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.sellerLocked = true;
+            next.sellerConfirmedAt = nowIso;
+            next.sellerConfirmedBy = session.user;
+          } else if (targetCategory === 'demo') {
+            next.orderAmount = null;
+            next.hasDemo = true;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            // Demo does NOT lock the prospect — Vendedor can still upgrade to Orden or Ambas
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+          } else {
+            next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
           }
 
           next.category = targetCategory;
           if (typeof updates.notes === 'string') {
             next.notes = updates.notes;
           }
-          const rawSubmittedOrderAmount =
-            updates.orderAmount !== undefined && updates.orderAmount !== null && updates.orderAmount !== ''
-              ? Number(updates.orderAmount)
-              : null;
-          if (targetCategory === 'orden') {
-            const parsedAmount =
-              typeof updates.orderAmount === 'number' &&
-              Number.isFinite(updates.orderAmount) &&
-              updates.orderAmount > 0
-                ? updates.orderAmount
-                : store.settings.defaultTicketAmount;
-            next.orderAmount = parsedAmount;
-          } else {
-            next.orderAmount = null;
-          }
           next.promoCodeInvalidated = true;
           next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
-          next.sellerLocked = true;
-          next.sellerConfirmedAt = nowIso;
-          next.sellerConfirmedBy = session.user;
 
           const vendFromState = formatLeadCategoryLabel(current.category);
           const vendToState = formatLeadCategoryLabel(next.category);
@@ -7470,7 +8871,8 @@ app.patch('/api/leads/:id', async (req, res) => {
             action: 'lead_status_advanced',
             category: 'status',
             ...vendActor,
-            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} avanzó a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState}${next.category === 'orden' && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} avanzó a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState}${isOrderCategory && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
             fromState: vendFromState,
             toState: vendToState,
             targetType: 'lead',
@@ -7479,14 +8881,17 @@ app.patch('/api/leads/:id', async (req, res) => {
             metadata: {
               fromCategory: current.category,
               toCategory: next.category,
+              hasDemo: next.hasDemo,
+              hasOrder: next.hasOrder,
               orderAmount: next.orderAmount ?? null,
+              orderVerificationStatus: next.orderVerificationStatus,
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
           };
 
-          // Fraud Rule: vendedor_fast_close (< 10 min after scheduledAt or createdAt for demo/orden)
-          if (targetCategory === 'demo' || targetCategory === 'orden') {
+          // Fraud Rule: vendedor_fast_close (< 10 min after scheduledAt or createdAt for demo/orden/ambas)
+          if (targetCategory === 'demo' || targetCategory === 'orden' || targetCategory === 'ambas') {
             const refTimestampStr = current.scheduledAt || current.createdAt;
             const refMs = refTimestampStr ? Date.parse(refTimestampStr) : NaN;
             if (Number.isFinite(refMs)) {
@@ -7503,6 +8908,7 @@ app.patch('/api/leads/:id', async (req, res) => {
                     actorRole: 'vendedor',
                     actorName: session.displayName || session.user,
                     actorTag: session.tag || null,
+                    leaderAccountId: currentLeadLeaderId,
                     leadId: next.id,
                     leadName: next.name,
                     claimCode: next.claimCode,
@@ -7520,9 +8926,9 @@ app.patch('/api/leads/:id', async (req, res) => {
             }
           }
 
-          // Fraud Rule: vendedor_order_burst (>= 2 orden or >= 3 classifications in 15m, OR orden with orderAmount < 100)
+          // Fraud Rule: vendedor_order_burst (>= 2 orden/ambas or >= 3 classifications in 15m, OR orden with orderAmount < 100)
           const isLowOrderAmount =
-            targetCategory === 'orden' &&
+            isOrderCategory &&
             rawSubmittedOrderAmount !== null &&
             Number.isFinite(rawSubmittedOrderAmount) &&
             rawSubmittedOrderAmount < 100;
@@ -7533,7 +8939,9 @@ app.patch('/api/leads/:id', async (req, res) => {
             15 * 60 * 1000,
             nowMs
           );
-          const ordersIn15m = sellerEntries.filter((e) => e.category === 'orden').length;
+          const ordersIn15m = sellerEntries.filter(
+            (e) => e.category === 'orden' || e.category === 'ambas'
+          ).length;
           const classificationsIn15m = sellerEntries.length;
           if (isLowOrderAmount || ordersIn15m >= 2 || classificationsIn15m >= 3) {
             const reasonParts = [];
@@ -7558,6 +8966,7 @@ app.patch('/api/leads/:id', async (req, res) => {
                 actorRole: 'vendedor',
                 actorName: session.displayName || session.user,
                 actorTag: session.tag || null,
+                leaderAccountId: currentLeadLeaderId,
                 leadId: next.id,
                 leadName: next.name,
                 claimCode: next.claimCode,
@@ -7575,28 +8984,16 @@ app.patch('/api/leads/:id', async (req, res) => {
             });
           }
         } else {
-          // targetRank === currentRank: allow cleanly editing notes / orderAmount
-          if (current.callOutcome === 'pending') {
-            next.called = true;
-            next.callOutcome = 'scheduled';
-            next.calledAt = nowIso;
-            next.calledBy = session.displayName || session.user;
-            next.scheduledAt = nowIso;
-          }
+          // targetRank === currentRank (and not order-locked): allow editing notes cleanly
           if (typeof updates.notes === 'string') {
             next.notes = updates.notes;
-          }
-          if (next.category === 'orden' && updates.orderAmount !== undefined) {
-            const parsedAmount = Number(updates.orderAmount);
-            if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
-              next.orderAmount = parsedAmount;
-            }
           }
           postMutationActivity = {
             action: 'lead_updated',
             category: 'leads',
             ...vendActor,
-            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} actualizó notas o monto de "${next.name}" (${next.claimCode}).`,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} actualizó notas de "${next.name}" (${next.claimCode}).`,
             fromState: formatLeadCategoryLabel(current.category),
             toState: formatLeadCategoryLabel(next.category),
             targetType: 'lead',
@@ -7612,6 +9009,33 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
       } else if (isElevatedAdminRole(role)) {
         const isAiManager = role === 'ai_manager';
+        if (!isAiManager && currentLeadLeaderId && currentLeadLeaderId !== session.userId) {
+          await recordSecurityAlert(
+            {
+              code: 'rbac_unauthorized_attempt',
+              severity: 'critical',
+              category: 'access',
+              title: 'Líder intentó modificar prospecto de otro Líder',
+              description: `${session.displayName || session.user} intentó modificar "${current.name}" (${current.claimCode}) perteneciente a otro Líder.`,
+              actorRole: 'admin',
+              actorName: session.displayName || session.user,
+              actorTag: session.tag || null,
+              leaderAccountId: session.userId || null,
+              leadId: current.id,
+              leadName: current.name,
+              claimCode: current.claimCode,
+              ipMasked,
+              metadata: {
+                reason: 'cross_leader_lead_edit',
+                targetLeadLeaderId: currentLeadLeaderId,
+              },
+            },
+            { store: USE_SUPABASE ? undefined : store }
+          );
+          return res.status(403).json({
+            error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+          });
+        }
         const currentCategory = current.category;
         const currentInvalidated = Boolean(current.promoCodeInvalidated);
         const currentLocked = Boolean(current.sellerLocked);
@@ -7696,9 +9120,12 @@ app.patch('/api/leads/:id', async (req, res) => {
           if (nextPhoneKey.length < 7) {
             return res.status(400).json({ error: 'Ingresa un número de teléfono válido.' });
           }
-          const phoneOwner = (store.leads || []).find(
-            (item) => item.id !== id && normalizePhoneKey(item.phone) === nextPhoneKey
-          );
+          const phoneOwner = (store.leads || []).find((item) => {
+            if (item.id === id) return false;
+            if (normalizePhoneKey(item.phone) !== nextPhoneKey) return false;
+            if (!currentLeadLeaderId) return true;
+            return getEffectiveLeadLeaderId(item, accounts, store.referrers || []) === currentLeadLeaderId;
+          });
           if (phoneOwner) {
             await recordSecurityAlert(
               {
@@ -7784,6 +9211,51 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
         }
 
+        if (updates.appointmentDate !== undefined) {
+          if (updates.appointmentDate === null || updates.appointmentDate === '') {
+            next.appointmentDate = null;
+          } else if (isValidAppointmentDate(updates.appointmentDate)) {
+            next.appointmentDate = String(updates.appointmentDate).trim();
+          } else {
+            return res.status(400).json({ error: 'Formato de fecha de cita inválido (usa YYYY-MM-DD).' });
+          }
+        }
+        if (updates.appointmentSlot !== undefined) {
+          if (updates.appointmentSlot === null || updates.appointmentSlot === '') {
+            next.appointmentSlot = null;
+          } else if (VALID_TIME_SLOTS.has(String(updates.appointmentSlot).trim().toLowerCase())) {
+            next.appointmentSlot = String(updates.appointmentSlot).trim().toLowerCase();
+          } else {
+            return res.status(400).json({ error: 'Franja horaria inválida (usa manana, tarde o noche).' });
+          }
+        }
+        if (updates.leadSourceType !== undefined || updates.eventId !== undefined) {
+          const cleanEvtId =
+            typeof updates.eventId === 'string' && updates.eventId.trim() ? updates.eventId.trim() : null;
+          if (updates.leadSourceType === 'general' || (!cleanEvtId && updates.eventId !== undefined)) {
+            next.leadSourceType = 'general';
+            next.eventId = null;
+            next.eventName = null;
+          } else if (cleanEvtId) {
+            const allEvents = Array.isArray(store.events)
+              ? store.events.map(normalizeEventRecord).filter(Boolean)
+              : [];
+            const matchedEvent = allEvents.find((ev) => ev.id === cleanEvtId) || null;
+            if (!matchedEvent) {
+              return res.status(400).json({ error: 'El evento seleccionado no existe.' });
+            }
+            if (!isAiManager) {
+              const evLeader = getEffectiveEventLeaderId(matchedEvent, accounts);
+              if (evLeader && evLeader !== session.userId) {
+                return res.status(403).json({ error: 'El evento seleccionado pertenece a otro Líder.' });
+              }
+            }
+            next.leadSourceType = 'event';
+            next.eventId = matchedEvent.id;
+            next.eventName = matchedEvent.name;
+          }
+        }
+
         if (typeof updates.callOutcome === 'string' && VALID_CALL_OUTCOMES.has(updates.callOutcome)) {
           next.callOutcome = updates.callOutcome;
           if (updates.callOutcome === 'pending') {
@@ -7791,8 +9263,15 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.calledAt = null;
             next.calledBy = null;
             next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
             next.category = 'none';
             next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
             next.promoCodeInvalidated = false;
             next.promoCodeInvalidatedAt = null;
             next.sellerLocked = false;
@@ -7808,9 +9287,16 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.calledAt = updates.calledAt || current.calledAt || nowIso;
             next.calledBy = current.calledBy || session.user;
             next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
             if (current.sellerLocked || current.category !== 'none') {
               next.category = 'none';
               next.orderAmount = null;
+              next.hasDemo = false;
+              next.hasOrder = false;
+              next.orderVerificationStatus = 'none';
+              next.orderVerifiedAt = null;
+              next.orderVerifiedBy = null;
               next.promoCodeInvalidated = false;
               next.promoCodeInvalidatedAt = null;
               next.sellerLocked = false;
@@ -7831,8 +9317,15 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.callOutcome = 'pending';
             next.calledBy = null;
             next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
             next.category = 'none';
             next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
             next.promoCodeInvalidated = false;
             next.promoCodeInvalidatedAt = null;
             next.sellerLocked = false;
@@ -7852,6 +9345,11 @@ app.patch('/api/leads/:id', async (req, res) => {
         ) {
           next.category = 'none';
           next.orderAmount = null;
+          next.hasDemo = false;
+          next.hasOrder = false;
+          next.orderVerificationStatus = 'none';
+          next.orderVerifiedAt = null;
+          next.orderVerifiedBy = null;
           next.promoCodeInvalidated = false;
           next.promoCodeInvalidatedAt = null;
           next.sellerLocked = false;
@@ -7874,16 +9372,19 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.category = updates.category;
           next.promoCodeInvalidated = true;
           next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+          const isOrderCat = updates.category === 'orden' || updates.category === 'ambas';
+          next.hasDemo = updates.category === 'demo' || updates.category === 'ambas';
+          next.hasOrder = isOrderCat;
           if (isAiManager && typeof updates.sellerLocked === 'boolean') {
             next.sellerLocked = updates.sellerLocked;
             next.sellerConfirmedAt = updates.sellerLocked ? nowIso : null;
             next.sellerConfirmedBy = updates.sellerLocked ? session.user : null;
           } else {
-            next.sellerLocked = true;
+            next.sellerLocked = isOrderCat ? true : updates.category !== 'none';
             next.sellerConfirmedAt = nowIso;
             next.sellerConfirmedBy = session.user;
           }
-          if (updates.category === 'orden') {
+          if (isOrderCat) {
             const parsedAmount =
               typeof updates.orderAmount === 'number' &&
               Number.isFinite(updates.orderAmount) &&
@@ -7891,10 +9392,16 @@ app.patch('/api/leads/:id', async (req, res) => {
                 ? updates.orderAmount
                 : next.orderAmount ?? store.settings.defaultTicketAmount;
             next.orderAmount = parsedAmount;
+            if (next.orderVerificationStatus === 'none') {
+              next.orderVerificationStatus = 'pending';
+            }
           } else {
             next.orderAmount = null;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
           }
-        } else if (updates.orderAmount !== undefined && (next.category === 'orden' || isAiManager)) {
+        } else if (updates.orderAmount !== undefined && (next.category === 'orden' || next.category === 'ambas' || isAiManager)) {
           if (updates.orderAmount === null && isAiManager) {
             next.orderAmount = null;
           } else {
@@ -7911,6 +9418,30 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.sellerLocked = true;
           next.sellerConfirmedAt = nowIso;
           next.sellerConfirmedBy = session.user;
+        }
+
+        // Líder / AI Manager Order Verification
+        let didVerifyOrder = false;
+        if (updates.verifyOrder === true || updates.orderVerificationStatus === 'verified') {
+          if (!next.hasOrder && next.category !== 'orden' && next.category !== 'ambas') {
+            return res.status(400).json({
+              error: 'Solo se pueden verificar prospectos con una orden registrada.',
+            });
+          }
+          next.orderVerificationStatus = 'verified';
+          next.orderVerifiedAt = nowIso;
+          next.orderVerifiedBy = session.displayName || session.user;
+          next.sellerLocked = true;
+          didVerifyOrder = true;
+        } else if (
+          updates.orderVerificationStatus &&
+          VALID_ORDER_VERIFICATION_STATUSES.has(updates.orderVerificationStatus)
+        ) {
+          next.orderVerificationStatus = updates.orderVerificationStatus;
+          if (updates.orderVerificationStatus !== 'verified') {
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+          }
         }
 
         if (requiresAdminPassword) {
@@ -7943,17 +9474,37 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const adminActor = buildActorFromSession(session, 'admin', 'Administrador');
+        const adminActor = buildActorFromSession(session, isAiManager ? 'ai_manager' : 'admin', 'Líder');
         const prevRank = CATEGORY_RANK[currentCategory] ?? 0;
         const nextRank = CATEGORY_RANK[next.category] ?? 0;
-        if (nextRank > prevRank) {
+        if (didVerifyOrder) {
+          postMutationActivity = {
+            action: 'order_verified',
+            category: 'status',
+            ...adminActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${adminActor.actorName} verificó la orden de "${next.name}" (${next.claimCode})${next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
+            fromState: 'Pendiente de verificación',
+            toState: 'Orden Verificada',
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              category: next.category,
+              orderAmount: next.orderAmount ?? null,
+              orderVerificationStatus: 'verified',
+              claimCode: next.claimCode,
+            },
+          };
+        } else if (nextRank > prevRank) {
           const fromLabel = formatLeadCategoryLabel(currentCategory);
           const toLabel = formatLeadCategoryLabel(next.category);
           postMutationActivity = {
             action: 'lead_status_advanced',
             category: 'status',
             ...adminActor,
-            summary: `${adminActor.actorName} avanzó a "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${next.category === 'orden' && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${adminActor.actorName} avanzó a "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${(next.category === 'orden' || next.category === 'ambas') && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
             fromState: fromLabel,
             toState: toLabel,
             targetType: 'lead',
@@ -7978,6 +9529,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             action: 'lead_status_reverted',
             category: 'status',
             ...adminActor,
+            leaderAccountId: currentLeadLeaderId,
             summary: `${adminActor.actorName} revirtió el estatus de "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${currentLocked && !next.sellerLocked ? ' (desbloqueado)' : ''}.`,
             fromState: fromLabel,
             toState: toLabel,
@@ -8001,6 +9553,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             action: 'lead_updated',
             category: 'leads',
             ...adminActor,
+            leaderAccountId: currentLeadLeaderId,
             summary: callChanged
               ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}.`
               : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode}).`,
@@ -8048,9 +9601,21 @@ app.patch('/api/leads/:id', async (req, res) => {
                 referralCode: next.referralCode ?? null,
                 referrerId: next.referrerId ?? null,
                 referrerName: next.referrerName ?? null,
+                leaderAccountId: currentLeadLeaderId,
+                leadSourceType: next.leadSourceType || 'general',
+                eventId: next.eventId ?? null,
+                eventName: next.eventName ?? null,
+                appointmentDate: next.appointmentDate ?? null,
+                appointmentSlot: next.appointmentSlot ?? null,
                 createdAt: next.createdAt,
                 giftName: next.giftName ?? null,
+                notes: next.notes || '',
+                qualification: next.qualification ?? null,
+                called: next.called,
+                calledAt: next.calledAt ?? null,
+                calledBy: next.calledBy ?? null,
                 callOutcome: next.callOutcome,
+                category: next.category,
               }
             : {
                 id: next.id,
@@ -8077,6 +9642,18 @@ app.patch('/api/leads/:id', async (req, res) => {
           sellerLocked: Boolean(next.sellerLocked),
           sellerConfirmedAt: next.sellerConfirmedAt ?? null,
           sellerConfirmedBy: next.sellerConfirmedBy ?? null,
+          leaderAccountId: next.leaderAccountId ?? currentLeadLeaderId ?? null,
+          ownerVendedorAccountId: next.ownerVendedorAccountId ?? null,
+          leadSourceType: next.leadSourceType || 'general',
+          eventId: next.eventId ?? null,
+          eventName: next.eventName ?? null,
+          appointmentDate: next.appointmentDate ?? null,
+          appointmentSlot: next.appointmentSlot ?? null,
+          hasDemo: Boolean(next.hasDemo),
+          hasOrder: Boolean(next.hasOrder),
+          orderVerificationStatus: next.orderVerificationStatus || 'none',
+          orderVerifiedAt: next.orderVerifiedAt ?? null,
+          orderVerifiedBy: next.orderVerifiedBy ?? null,
         });
         saveSupabaseOverlay();
         const patchBody = {
@@ -8104,6 +9681,18 @@ app.patch('/api/leads/:id', async (req, res) => {
           referral_code: next.referralCode ?? null,
           referrer_id: next.referrerId ?? null,
           referrer_name: next.referrerName ?? null,
+          leader_account_id: next.leaderAccountId ?? currentLeadLeaderId ?? null,
+          owner_vendedor_account_id: next.ownerVendedorAccountId ?? null,
+          lead_source_type: next.leadSourceType || 'general',
+          event_id: next.eventId ?? null,
+          event_name: next.eventName ?? null,
+          appointment_date: next.appointmentDate ?? null,
+          appointment_slot: next.appointmentSlot ?? null,
+          has_demo: Boolean(next.hasDemo),
+          has_order: Boolean(next.hasOrder),
+          order_verification_status: next.orderVerificationStatus || 'none',
+          order_verified_at: next.orderVerifiedAt ?? null,
+          order_verified_by: next.orderVerifiedBy ?? null,
         };
         await supabaseWriteWithOptionalColumns(
           `leads?id=eq.${encodeURIComponent(id)}`,
@@ -8122,6 +9711,18 @@ app.patch('/api/leads/:id', async (req, res) => {
             'referral_code',
             'referrer_id',
             'referrer_name',
+            'leader_account_id',
+            'owner_vendedor_account_id',
+            'lead_source_type',
+            'event_id',
+            'event_name',
+            'appointment_date',
+            'appointment_slot',
+            'has_demo',
+            'has_order',
+            'order_verification_status',
+            'order_verified_at',
+            'order_verified_by',
           ]
         );
         for (const item of postMutationAlerts) {
@@ -8171,6 +9772,16 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
       if (!targetLead) {
         return res.status(404).json({ error: 'Prospecto no encontrado.' });
       }
+      const targetLeadLeaderId = getEffectiveLeadLeaderId(targetLead, accounts, store.referrers || []);
+      if (
+        req.dsbSession.role !== 'ai_manager' &&
+        targetLeadLeaderId &&
+        targetLeadLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+        });
+      }
 
       const deleteAuditAlert = {
         code: 'admin_audit_event',
@@ -8178,9 +9789,10 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         category: 'audit',
         title: 'Prospecto eliminado por administrador',
         description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
-        actorRole: 'admin',
-        actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Admin',
+        actorRole: req.dsbSession.role === 'ai_manager' ? 'ai_manager' : 'admin',
+        actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
         actorTag: req.dsbSession?.tag || null,
+        leaderAccountId: targetLeadLeaderId,
         leadId: targetLead.id,
         leadName: targetLead.name,
         claimCode: targetLead.claimCode || null,
@@ -8196,8 +9808,9 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
       const deleteActivity = {
         action: 'lead_deleted',
         category: 'leads',
-        ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
-        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
+        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Líder'),
+        leaderAccountId: targetLeadLeaderId,
+        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
         fromState: formatLeadCategoryLabel(targetLead.category),
         toState: 'Eliminado',
         targetType: 'lead',
@@ -8957,6 +10570,7 @@ async function handleCreateQrCode(req, res) {
       let linkedPartner = null;
       let resolvedReferralCode = null;
       let resolvedAccountId = null;
+      let resolvedLeaderAccountId = null;
 
       if (matchedEmbajador) {
         if (
@@ -8986,6 +10600,12 @@ async function handleCreateQrCode(req, res) {
             error: 'Acceso denegado. Solo puedes generar códigos QR para tu cuenta o tus propios embajadores.',
           });
         }
+        const embLeaderId = getEffectiveReferrerLeaderId(matchedEmbajador, accounts);
+        if (session.role === 'admin' && embLeaderId && embLeaderId !== session.userId) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este embajador pertenece a otro Líder.',
+          });
+        }
         if (!matchedEmbajador.active) {
           return res.status(400).json({
             error: 'El embajador seleccionado está pausado o inactivo.',
@@ -8994,6 +10614,7 @@ async function handleCreateQrCode(req, res) {
         linkedPartner = matchedEmbajador;
         resolvedReferralCode = matchedEmbajador.code;
         resolvedAccountId = matchedEmbajador.ownerVendedorAccountId ?? null;
+        resolvedLeaderAccountId = embLeaderId;
       } else {
         if (session.role === 'vendedor' && targetAccount && targetAccount.id !== session.userId) {
           await recordSecurityAlert(
@@ -9025,11 +10646,18 @@ async function handleCreateQrCode(req, res) {
               'El código QR solo puede vincularse a una cuenta activa de vendedor o a un embajador activo.',
           });
         }
+        const targetLeaderId = getEffectiveAccountLeaderId(targetAccount, accounts);
+        if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este vendedor pertenece a otro Líder.',
+          });
+        }
 
         // Ensure synced ReferralPartner exists for this active vendedor account
-        linkedPartner = await syncVendedorReferrer(store, targetAccount, { mode: 'upsert' });
+        linkedPartner = await syncVendedorReferrer(store, targetAccount, { mode: 'upsert', accounts });
         resolvedReferralCode = targetAccount.tag;
         resolvedAccountId = targetAccount.id;
+        resolvedLeaderAccountId = targetLeaderId;
       }
 
       const finalTargetUrl = enforceRefParamOnUrl(cleanTargetUrl, resolvedReferralCode);
@@ -9053,6 +10681,7 @@ async function handleCreateQrCode(req, res) {
         referralCode: resolvedReferralCode,
         referrerId: linkedPartner ? linkedPartner.id : null,
         accountId: resolvedAccountId,
+        leaderAccountId: resolvedLeaderAccountId,
         createdAt: nowIso,
       };
 
@@ -9105,9 +10734,10 @@ async function handleCreateQrCode(req, res) {
               referral_code: newQr.referralCode,
               referrer_id: newQr.referrerId,
               account_id: newQr.accountId,
+              leader_account_id: newQr.leaderAccountId ?? null,
               created_at: newQr.createdAt,
             },
-            ['referral_code', 'referrer_id', 'account_id']
+            ['referral_code', 'referrer_id', 'account_id', 'leader_account_id']
           );
           await recordActivityLog(qrCreateActivity);
           const updatedStore = await getActiveStore();
@@ -9168,6 +10798,14 @@ async function handleDeleteQrCode(req, res) {
       const targetQr = history.find((item) => item.id === id);
       if (!targetQr) {
         return res.status(404).json({ error: 'Código QR no encontrado.' });
+      }
+      const qrLeaderId = getEffectiveQrLeaderId(targetQr, accounts, store.referrers || []);
+      if (
+        req.dsbSession.role !== 'ai_manager' &&
+        qrLeaderId &&
+        qrLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({ error: 'Acceso denegado. Este código QR pertenece a otro Líder.' });
       }
 
       const qrDeleteActivity = {
@@ -9467,9 +11105,12 @@ app.post('/api/referrals/visit', async (req, res) => {
 app.get('/api/referrals', requireDsbAuth, async (req, res) => {
   applyNoStoreHeaders(res);
   try {
-    const store = await getActiveStore();
+    const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
     let referrers = Array.isArray(store.referrers)
-      ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+      ? store.referrers.map(normalizeReferrerRecord).filter(Boolean).map((r) => {
+          const lid = getEffectiveReferrerLeaderId(r, accounts);
+          return { ...r, leaderAccountId: lid, leaderName: r.leaderName || getLeaderNameById(lid, accounts) };
+        })
       : [];
     if (req.dsbSession?.role === 'vendedor') {
       const tag = normalizeReferralCode(req.dsbSession.tag);
@@ -9479,7 +11120,16 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
             (r.accountId === req.dsbSession.userId || (tag && r.code === tag))) ||
           (r.partnerType === 'embajador' && r.ownerVendedorAccountId === req.dsbSession.userId)
       );
+    } else if (req.dsbSession?.role === 'admin') {
+      referrers = referrers.filter((r) => r.leaderAccountId === req.dsbSession.userId);
     } else if (req.dsbSession?.role === 'telemarketing') {
+      const teleLeaderId =
+        typeof req.dsbSession.leaderAccountId === 'string' && req.dsbSession.leaderAccountId.trim()
+          ? req.dsbSession.leaderAccountId.trim()
+          : null;
+      if (teleLeaderId) {
+        referrers = referrers.filter((r) => r.leaderAccountId === teleLeaderId);
+      }
       referrers = referrers.map((r) => ({
         id: r.id,
         accountId: r.accountId ?? null,
@@ -9487,6 +11137,8 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
         ownerVendedorAccountId: r.ownerVendedorAccountId ?? null,
         ownerVendedorName: r.ownerVendedorName ?? null,
         ownerVendedorTag: r.ownerVendedorTag ?? null,
+        leaderAccountId: r.leaderAccountId ?? null,
+        leaderName: r.leaderName ?? null,
         name: r.name,
         code: r.code,
         emoji: r.emoji ?? null,
@@ -9538,8 +11190,16 @@ app.post('/api/referrals', requireAdminRole, async (req, res) => {
           error: 'Cuenta de vendedor/embajador no encontrada. Crea primero la cuenta en /api/accounts.',
         });
       }
+      if (
+        req.dsbSession.role !== 'ai_manager' &&
+        !accountBelongsToLeader(account, req.dsbSession.userId, accounts)
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Esta cuenta de vendedor pertenece a otro Líder.',
+        });
+      }
 
-      let partner = await syncVendedorReferrer(store, account, { mode: 'upsert' });
+      let partner = await syncVendedorReferrer(store, account, { mode: 'upsert', accounts });
       const cleanPhone =
         typeof phone === 'string' && phone.trim() ? phone.trim().slice(0, 40) : partner.phone;
       const cleanNotes =
@@ -9607,6 +11267,16 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
       }
 
       const current = existing[index];
+      const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
+      if (
+        req.dsbSession.role === 'admin' &&
+        currentRefLeaderId &&
+        currentRefLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+        });
+      }
       const linkedAccount =
         accounts.find(
           (a) =>
@@ -9690,6 +11360,10 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
         renameReferralVisitorBucket(current.code, nextCode);
       }
 
+      const preservedLeaderAccountId = current.leaderAccountId ?? currentRefLeaderId ?? null;
+      const preservedLeaderName =
+        current.leaderName ?? getLeaderNameById(preservedLeaderAccountId, accounts) ?? null;
+
       const nextReferrer = normalizeReferrerRecord({
         id: current.id,
         accountId:
@@ -9698,6 +11372,8 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
         ownerVendedorAccountId: current.ownerVendedorAccountId ?? null,
         ownerVendedorName: current.ownerVendedorName ?? null,
         ownerVendedorTag: current.ownerVendedorTag ?? null,
+        leaderAccountId: preservedLeaderAccountId,
+        leaderName: preservedLeaderName,
         name: nextName,
         code: nextCode,
         emoji: current.emoji ?? null,
@@ -9733,10 +11409,11 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
       const refUpdateActivity = {
         action: 'referrer_updated',
         category: 'qr',
-        ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
+        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Líder'),
+        leaderAccountId: preservedLeaderAccountId,
         summary: resetVisits
-          ? `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} reinició visitas y actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`
-          : `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`,
+          ? `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} reinició visitas y actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`
+          : `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`,
         fromState: current.code,
         toState: nextReferrer.code,
         targetType: 'referrer',
@@ -9765,6 +11442,8 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
               owner_vendedor_account_id: nextReferrer.ownerVendedorAccountId ?? null,
               owner_vendedor_name: nextReferrer.ownerVendedorName ?? null,
               owner_vendedor_tag: nextReferrer.ownerVendedorTag ?? null,
+              leader_account_id: nextReferrer.leaderAccountId ?? null,
+              leader_name: nextReferrer.leaderName ?? null,
               phone: nextReferrer.phone || null,
               notes: nextReferrer.notes || null,
               active: nextReferrer.active,
@@ -9845,6 +11524,16 @@ app.delete('/api/referrals/:id', requireAdminRole, async (req, res) => {
       const target = existing.find((p) => p.id === id);
       if (!target) {
         return res.status(404).json({ error: 'Embajador no encontrado.' });
+      }
+      const targetRefLeaderId = getEffectiveReferrerLeaderId(target, accounts);
+      if (
+        req.dsbSession.role === 'admin' &&
+        targetRefLeaderId &&
+        targetRefLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+        });
       }
 
       clearReferralVisitorBucket(target.code);
@@ -9977,10 +11666,12 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
         ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
         : [];
 
-      // Resolve owner vendedor
+      // Resolve owner vendedor + Líder inheritance
       let resolvedOwnerId = null;
       let resolvedOwnerName = null;
       let resolvedOwnerTag = null;
+      let resolvedLeaderAccountId = null;
+      let resolvedLeaderName = null;
 
       if (session.role === 'vendedor') {
         const requestedOwner =
@@ -10012,8 +11703,12 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
         resolvedOwnerId = session.userId;
         resolvedOwnerName = (selfAcc?.displayName || session.displayName || session.user).slice(0, 120);
         resolvedOwnerTag = normalizeReferralCode(selfAcc?.tag || session.tag) || null;
+        resolvedLeaderAccountId = selfAcc
+          ? getEffectiveAccountLeaderId(selfAcc, accounts)
+          : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
+        resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
       } else {
-        // Admin: optional ownerVendedorAccountId (null/empty = Ciprian Directo)
+        // Líder ('admin') or AI Manager: optional ownerVendedorAccountId (null/empty = Líder Directo)
         const requestedOwner =
           typeof ownerVendedorAccountId === 'string' ? ownerVendedorAccountId.trim() : '';
         if (requestedOwner) {
@@ -10025,9 +11720,27 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
               error: 'El vendedor seleccionado no existe o está inactivo.',
             });
           }
+          const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
+          if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'Acceso denegado. No puedes asignar embajadores a un vendedor de otro Líder.',
+            });
+          }
           resolvedOwnerId = ownerAcc.id;
           resolvedOwnerName = ownerAcc.displayName.slice(0, 120);
           resolvedOwnerTag = ownerAcc.tag;
+          resolvedLeaderAccountId = ownerLeaderId;
+          resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
+        } else if (session.role === 'admin') {
+          resolvedLeaderAccountId = session.userId;
+          resolvedLeaderName = session.displayName || session.user;
+        } else {
+          const reqLeader =
+            typeof req.body?.leaderAccountId === 'string' && req.body.leaderAccountId.trim()
+              ? req.body.leaderAccountId.trim()
+              : null;
+          resolvedLeaderAccountId = reqLeader || resolveDefaultLegacyLeaderId(accounts);
+          resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
         }
       }
 
@@ -10066,6 +11779,8 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
         ownerVendedorAccountId: resolvedOwnerId,
         ownerVendedorName: resolvedOwnerName,
         ownerVendedorTag: resolvedOwnerTag,
+        leaderAccountId: resolvedLeaderAccountId,
+        leaderName: resolvedLeaderName,
         name: cleanName.slice(0, 120),
         code: resolvedCode,
         emoji: emojiCheck.value,
@@ -10103,6 +11818,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
           referralCode: newEmbajador.code,
           referrerId: newEmbajador.id,
           accountId: newEmbajador.ownerVendedorAccountId ?? null,
+          leaderAccountId: resolvedLeaderAccountId,
           createdAt: nowIso,
         };
       }
@@ -10110,13 +11826,14 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
       const actor = buildActorFromSession(
         session,
         session.role,
-        session.role === 'vendedor' ? 'Vendedor' : 'Administrador'
+        session.role === 'vendedor' ? 'Vendedor' : 'Líder'
       );
       const createActivity = {
         action: 'embajador_created',
         category: 'qr',
         ...actor,
-        summary: `${actor.actorName} creó al embajador "${newEmbajador.name}" (${newEmbajador.code})${newEmbajador.ownerVendedorName ? ` vinculado a ${newEmbajador.ownerVendedorName}` : ' (Ciprian Directo)'}.`,
+        leaderAccountId: resolvedLeaderAccountId,
+        summary: `${actor.actorName} creó al embajador "${newEmbajador.name}" (${newEmbajador.code})${newEmbajador.ownerVendedorName ? ` vinculado a ${newEmbajador.ownerVendedorName}` : ` (${resolvedLeaderName || 'Líder Directo'})`}.`,
         fromState: null,
         toState: newEmbajador.code,
         targetType: 'referrer',
@@ -10147,6 +11864,8 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
               owner_vendedor_account_id: newEmbajador.ownerVendedorAccountId ?? null,
               owner_vendedor_name: newEmbajador.ownerVendedorName ?? null,
               owner_vendedor_tag: newEmbajador.ownerVendedorTag ?? null,
+              leader_account_id: newEmbajador.leaderAccountId ?? null,
+              leader_name: newEmbajador.leaderName ?? null,
               name: newEmbajador.name,
               code: newEmbajador.code,
               emoji: newEmbajador.emoji ?? null,
@@ -10195,9 +11914,10 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
                 referral_code: createdQr.referralCode,
                 referrer_id: createdQr.referrerId,
                 account_id: createdQr.accountId,
+                leader_account_id: createdQr.leaderAccountId ?? null,
                 created_at: createdQr.createdAt,
               },
-              ['referral_code', 'referrer_id', 'account_id']
+              ['referral_code', 'referrer_id', 'account_id', 'leader_account_id']
             );
           } catch (err) {
             if (!isMissingQrTableError(err)) throw err;
@@ -10281,6 +12001,16 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
       }
 
       const current = existing[index];
+      const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
+      if (
+        req.dsbSession.role === 'admin' &&
+        currentRefLeaderId &&
+        currentRefLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+        });
+      }
       if (current.partnerType !== 'embajador') {
         return res.status(400).json({
           error: 'Este registro pertenece a una cuenta de vendedor y no a un embajador.',
@@ -10427,6 +12157,12 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
           if (!ownerAcc) {
             return res.status(400).json({
               error: 'El vendedor seleccionado no existe o está inactivo.',
+            });
+          }
+          const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
+          if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otro Líder.',
             });
           }
           nextOwnerId = ownerAcc.id;
@@ -10579,6 +12315,16 @@ app.delete('/api/embajadores/:id', requireAdminRole, async (req, res) => {
       if (!target) {
         return res.status(404).json({ error: 'Embajador no encontrado.' });
       }
+      const targetRefLeaderId = getEffectiveReferrerLeaderId(target, accounts);
+      if (
+        req.dsbSession.role === 'admin' &&
+        targetRefLeaderId &&
+        targetRefLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+        });
+      }
       if (target.partnerType !== 'embajador') {
         return res.status(400).json({
           error: 'Solo puedes eliminar embajadores desde esta ruta. Para vendedores usa Cuentas.',
@@ -10711,9 +12457,9 @@ app.post('/api/security/client-tamper', requireDsbAuth, async (req, res) => {
 app.get('/api/activity', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
   try {
-    const store = await getActiveStore();
-    // Strict stealth isolation: filter by session role BEFORE applying any query params
-    let logs = filterActivityLogsForRole(getActiveActivityLogs(store), req.dsbSession?.role);
+    const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+    // Strict stealth + multi-leader isolation BEFORE applying any query params
+    let logs = filterActivityLogsForRole(getActiveActivityLogs(store), req.dsbSession, accounts, store);
 
     const actorRoleFilter =
       typeof req.query?.actorRole === 'string' ? req.query.actorRole.trim().toLowerCase() : '';
@@ -10770,14 +12516,14 @@ app.get('/api/activity', requireAdminRole, async (req, res) => {
 app.get('/api/security/alerts', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
   try {
-    const store = await getActiveStore();
+    const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
     const rawAlerts = Array.isArray(store.securityAlerts)
       ? store.securityAlerts
           .map(normalizeSecurityAlertRecord)
           .filter(Boolean)
           .slice(0, MAX_SECURITY_ALERTS)
       : [];
-    const alerts = filterSecurityAlertsForRole(rawAlerts, req.dsbSession?.role);
+    const alerts = filterSecurityAlertsForRole(rawAlerts, req.dsbSession, accounts, store);
     return res.json({ ok: true, alerts });
   } catch (err) {
     logServerError('GET /api/security/alerts', err);
@@ -10808,8 +12554,14 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
       }
 
       const existing = currentAlerts[index];
-      if (req.dsbSession?.role !== 'ai_manager' && isAiManagerHiddenSecurityAlert(existing)) {
-        return res.status(404).json({ error: 'Alerta de seguridad no encontrada.' });
+      if (req.dsbSession?.role !== 'ai_manager') {
+        if (isAiManagerHiddenSecurityAlert(existing)) {
+          return res.status(404).json({ error: 'Alerta de seguridad no encontrada.' });
+        }
+        const alertLeaderId = getEffectiveSecurityAlertLeaderId(existing, accounts, store);
+        if (alertLeaderId && req.dsbSession?.userId && alertLeaderId !== req.dsbSession.userId) {
+          return res.status(404).json({ error: 'Alerta de seguridad no encontrada.' });
+        }
       }
       const nowIso = new Date().toISOString();
       const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
@@ -10913,26 +12665,44 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
       const nowIso = new Date().toISOString();
       const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
 
+      const isAiManager = req.dsbSession?.role === 'ai_manager';
+      const leaderScopeId = !isAiManager && req.dsbSession?.userId ? String(req.dsbSession.userId) : null;
+      const alertInScope = (item) => {
+        if (!leaderScopeId) return true;
+        if (isAiManagerHiddenSecurityAlert(item)) return false;
+        return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
+      };
+      const affectedIds = [];
+
       let nextAlerts;
       if (action === 'mark_all_reviewed') {
-        nextAlerts = currentAlerts.map((item) =>
-          item.status === 'open'
-            ? {
-                ...item,
-                status: 'reviewed',
-                reviewedBy: reviewerName,
-                reviewedAt: nowIso,
-              }
-            : item
-        );
+        nextAlerts = currentAlerts.map((item) => {
+          if (item.status === 'open' && alertInScope(item)) {
+            affectedIds.push(item.id);
+            return {
+              ...item,
+              status: 'reviewed',
+              reviewedBy: reviewerName,
+              reviewedAt: nowIso,
+            };
+          }
+          return item;
+        });
       } else {
-        nextAlerts = currentAlerts.filter((item) => item.status === 'open');
+        nextAlerts = currentAlerts.filter((item) => {
+          if (item.status !== 'open' && alertInScope(item)) {
+            affectedIds.push(item.id);
+            return false;
+          }
+          return true;
+        });
       }
 
       const secBulkActivity = {
         action: 'security_alert_updated',
         category: 'security',
-        ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
+        ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+        leaderAccountId: leaderScopeId,
         summary:
           action === 'mark_all_reviewed'
             ? `${reviewerName} marcó todas las alertas abiertas como revisadas.`
@@ -10951,20 +12721,40 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
         saveFallbackSecurityAlerts(nextAlerts);
         if (!securityAlertsTableMissing) {
           try {
-            if (action === 'mark_all_reviewed') {
-              await supabaseRest('security_alerts?status=eq.open', {
-                method: 'PATCH',
-                headers: { Prefer: 'return=minimal' },
-                body: JSON.stringify({
-                  status: 'reviewed',
-                  reviewed_by: reviewerName,
-                  reviewed_at: nowIso,
-                }),
-              });
+            if (!leaderScopeId) {
+              if (action === 'mark_all_reviewed') {
+                await supabaseRest('security_alerts?status=eq.open', {
+                  method: 'PATCH',
+                  headers: { Prefer: 'return=minimal' },
+                  body: JSON.stringify({
+                    status: 'reviewed',
+                    reviewed_by: reviewerName,
+                    reviewed_at: nowIso,
+                  }),
+                });
+              } else {
+                await supabaseRest('security_alerts?status=in.(reviewed,dismissed)', {
+                  method: 'DELETE',
+                });
+              }
             } else {
-              await supabaseRest('security_alerts?status=in.(reviewed,dismissed)', {
-                method: 'DELETE',
-              });
+              for (const alertId of affectedIds) {
+                if (action === 'mark_all_reviewed') {
+                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
+                    method: 'PATCH',
+                    headers: { Prefer: 'return=minimal' },
+                    body: JSON.stringify({
+                      status: 'reviewed',
+                      reviewed_by: reviewerName,
+                      reviewed_at: nowIso,
+                    }),
+                  });
+                } else {
+                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
+                    method: 'DELETE',
+                  });
+                }
+              }
             }
           } catch (err) {
             if (isMissingSecurityAlertsTableError(err)) {
@@ -11630,6 +13420,16 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
       }
 
       const current = existing[index];
+      const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
+      if (
+        req.dsbSession.role === 'admin' &&
+        currentRefLeaderId &&
+        currentRefLeaderId !== req.dsbSession.userId
+      ) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+        });
+      }
       if (current.partnerType !== 'embajador') {
         return res.status(400).json({
           error: 'Este registro pertenece a una cuenta de vendedor y no a un embajador.',
@@ -11674,15 +13474,34 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
         ownerVendedorAccountId: newOwnerAccountId,
         ownerVendedorName: newOwnerAccountId ? newOwnerName : null,
         ownerVendedorTag: newOwnerAccountId ? newOwnerTag : null,
+        ...(newOwnerAccountId
+          ? {
+              leaderAccountId: getEffectiveAccountLeaderId(
+                accounts.find((a) => a && a.id === newOwnerAccountId),
+                accounts
+              ),
+              leaderName: getLeaderNameById(
+                getEffectiveAccountLeaderId(
+                  accounts.find((a) => a && a.id === newOwnerAccountId),
+                  accounts
+                ),
+                accounts
+              ),
+            }
+          : {}),
       });
 
       const embCodeNorm = normalizeReferralCode(current.code);
-      const movedLeadsCount = (Array.isArray(store.leads) ? store.leads : []).filter((lead) => {
-        if (!lead) return false;
-        if (lead.referrerId && lead.referrerId === current.id) return true;
-        const leadCode = normalizeReferralCode(lead.referralCode);
-        return Boolean(embCodeNorm && leadCode && leadCode === embCodeNorm);
-      }).length;
+      const matchingLeadIds = [];
+      for (const lead of Array.isArray(store.leads) ? store.leads : []) {
+        if (!lead) continue;
+        const matches =
+          (lead.referrerId && lead.referrerId === current.id) ||
+          Boolean(embCodeNorm && normalizeReferralCode(lead.referralCode) === embCodeNorm);
+        if (matches) matchingLeadIds.push(lead.id);
+      }
+      const movedLeadsCount = matchingLeadIds.length;
+      const matchingLeadIdSet = new Set(matchingLeadIds);
 
       const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
 
@@ -11720,6 +13539,8 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
               owner_vendedor_account_id: updatedEmbajador.ownerVendedorAccountId ?? null,
               owner_vendedor_name: updatedEmbajador.ownerVendedorName ?? null,
               owner_vendedor_tag: updatedEmbajador.ownerVendedorTag ?? null,
+              leader_account_id: updatedEmbajador.leaderAccountId ?? null,
+              leader_name: updatedEmbajador.leaderName ?? null,
             },
             REFERRER_OPTIONAL_COLUMNS
           );
@@ -11740,6 +13561,30 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
           [current.code]
         );
 
+        for (const lid of matchingLeadIds) {
+          const prevWf = memoryLeadWorkflowStates.get(lid) || {};
+          memoryLeadWorkflowStates.set(lid, {
+            ...prevWf,
+            ownerVendedorAccountId: newOwnerAccountId,
+            ...(updatedEmbajador.leaderAccountId
+              ? { leaderAccountId: updatedEmbajador.leaderAccountId }
+              : {}),
+          });
+          await supabaseWriteWithOptionalColumns(
+            `leads?id=eq.${encodeURIComponent(lid)}`,
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              owner_vendedor_account_id: newOwnerAccountId,
+              ...(updatedEmbajador.leaderAccountId
+                ? { leader_account_id: updatedEmbajador.leaderAccountId }
+                : {}),
+            },
+            ['owner_vendedor_account_id', 'leader_account_id']
+          ).catch(() => {});
+        }
+        saveSupabaseOverlay();
+
         await recordActivityLog(buildReassignActivity(movedQrsCount));
         const updatedStore = await getActiveStore();
         return res.json({
@@ -11756,6 +13601,19 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
 
       existing[index] = updatedEmbajador;
       store.referrers = existing;
+      if (matchingLeadIdSet.size > 0) {
+        store.leads = (Array.isArray(store.leads) ? store.leads : []).map((lead) =>
+          lead && matchingLeadIdSet.has(lead.id)
+            ? {
+                ...lead,
+                ownerVendedorAccountId: newOwnerAccountId,
+                ...(updatedEmbajador.leaderAccountId
+                  ? { leaderAccountId: updatedEmbajador.leaderAccountId }
+                  : {}),
+              }
+            : lead
+        );
+      }
       const { movedQrsCount } = await syncEmbajadorQrsOwner(
         store,
         updatedEmbajador,
@@ -11916,6 +13774,677 @@ app.put('/api/ai-manager/security-questions', requireAiManagerRole, async (req, 
   });
 });
 
+// ----------------------------------------------------------------------------
+// Events API (/api/events — Created/Managed ONLY by Líder & AI Manager)
+// ----------------------------------------------------------------------------
+
+app.get('/api/events', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+  try {
+    const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+    const sanitized = sanitizeStateForClient(store, req.dsbSession, req.dsbSession.role, accounts);
+    return res.json({ ok: true, events: sanitized.events || [] });
+  } catch (err) {
+    logServerError('GET /api/events', err);
+    return res.status(503).json({ error: 'No se pudo consultar la lista de eventos.' });
+  }
+});
+
+app.post('/api/events', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const session = req.dsbSession;
+  if (!session || !isElevatedAdminRole(session.role)) {
+    if (session) {
+      await recordSecurityAlert({
+        code: 'rbac_unauthorized_attempt',
+        severity: 'high',
+        category: 'access',
+        title: 'Intento no autorizado de crear evento',
+        description: `${session.displayName || session.user} (${session.role}) intentó crear un evento vía POST /api/events sin permisos de Líder.`,
+        actorRole: session.role,
+        actorName: session.displayName || session.user,
+        actorTag: session.tag || null,
+        ipMasked: maskIp(getClientIp(req)),
+        metadata: { method: 'POST', path: '/api/events', reason: 'event_create_role_denied' },
+      });
+    }
+    return res.status(403).json({
+      error: 'Acceso denegado. Solo Líderes y AI Manager pueden crear eventos.',
+    });
+  }
+
+  const { name, eventDate, location, description, active, leaderAccountId: requestedLeaderId } =
+    req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  if (cleanName.length < 2) {
+    return res.status(400).json({ error: 'El nombre del evento debe tener al menos 2 caracteres.' });
+  }
+  const cleanDate =
+    typeof eventDate === 'string' && eventDate.trim() ? eventDate.trim().slice(0, 32) : null;
+  if (cleanDate && !isValidAppointmentDate(cleanDate)) {
+    return res.status(400).json({ error: 'La fecha del evento debe tener formato YYYY-MM-DD.' });
+  }
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      let resolvedLeaderAccountId = null;
+      let resolvedLeaderName = null;
+
+      if (session.role === 'ai_manager') {
+        const cleanLeader =
+          typeof requestedLeaderId === 'string' && requestedLeaderId.trim()
+            ? requestedLeaderId.trim()
+            : null;
+        if (cleanLeader) {
+          const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
+          if (!leaderAcc) {
+            return res.status(400).json({ error: 'El Líder seleccionado no existe.' });
+          }
+          resolvedLeaderAccountId = leaderAcc.id;
+          resolvedLeaderName = leaderAcc.displayName || leaderAcc.username;
+        } else {
+          resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+          resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
+        }
+      } else {
+        resolvedLeaderAccountId = session.userId;
+        resolvedLeaderName = session.displayName || session.user;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newEvent = normalizeEventRecord({
+        id: generateId('evt'),
+        name: cleanName.slice(0, 140),
+        eventDate: cleanDate,
+        location: typeof location === 'string' && location.trim() ? location.trim().slice(0, 160) : null,
+        description:
+          typeof description === 'string' && description.trim() ? description.trim().slice(0, 500) : null,
+        active: active !== false,
+        leaderAccountId: resolvedLeaderAccountId,
+        leaderName: resolvedLeaderName,
+        createdByUserId: session.userId || null,
+        createdByName: session.displayName || session.user || 'Líder',
+        createdAt: nowIso,
+      });
+
+      const eventActivity = {
+        action: 'event_created',
+        category: 'leads',
+        ...buildActorFromSession(session, session.role, 'Líder'),
+        leaderAccountId: resolvedLeaderAccountId,
+        summary: `${session.displayName || session.user} creó el evento "${newEvent.name}".`,
+        fromState: null,
+        toState: 'Activo',
+        targetType: 'event',
+        targetId: newEvent.id,
+        targetLabel: newEvent.name,
+        metadata: {
+          eventDate: newEvent.eventDate,
+          location: newEvent.location,
+        },
+      };
+
+      if (USE_SUPABASE) {
+        const prevFb = getFallbackEvents();
+        saveFallbackEvents([newEvent, ...prevFb.filter((e) => e.id !== newEvent.id)]);
+        if (!eventsTableMissing) {
+          try {
+            await supabaseWriteWithOptionalColumns(
+              'events',
+              'POST',
+              { Prefer: 'return=minimal' },
+              toEventDbRow(newEvent),
+              ['event_date', 'location', 'description', 'leader_account_id', 'leader_name', 'created_by_user_id', 'created_by_name']
+            );
+          } catch (err) {
+            if (isMissingEventsTableError(err)) {
+              eventsTableMissing = true;
+            } else {
+              throw err;
+            }
+          }
+        }
+        await recordActivityLog(eventActivity);
+        const updatedStore = await getActiveStore();
+        const sanitized = sanitizeStateForClient(updatedStore, session, session.role, accounts);
+        return res.status(201).json({
+          ok: true,
+          event: newEvent,
+          events: sanitized.events || [],
+          state: sanitized,
+        });
+      }
+
+      store.events = Array.isArray(store.events) ? store.events : [];
+      store.events.unshift(newEvent);
+      await recordActivityLog(eventActivity, { store });
+      writeStore(store);
+      const sanitized = sanitizeStateForClient(store, session, session.role, accounts);
+      return res.status(201).json({
+        ok: true,
+        event: newEvent,
+        events: sanitized.events || [],
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('POST /api/events', err);
+      return res.status(503).json({ error: 'No se pudo crear el evento.' });
+    }
+  });
+});
+
+app.patch('/api/events/:id', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const session = req.dsbSession;
+  if (!session || !isElevatedAdminRole(session.role)) {
+    return res.status(403).json({
+      error: 'Acceso denegado. Solo Líderes y AI Manager pueden editar eventos.',
+    });
+  }
+  const { id } = req.params;
+  const updates = req.body || {};
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const existing = Array.isArray(store.events)
+        ? store.events.map(normalizeEventRecord).filter(Boolean)
+        : [];
+      const index = existing.findIndex((ev) => ev.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: 'Evento no encontrado.' });
+      }
+      const current = existing[index];
+      const currentLeaderId = getEffectiveEventLeaderId(current, accounts);
+      if (session.role === 'admin' && currentLeaderId && currentLeaderId !== session.userId) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este evento pertenece a otro Líder.',
+        });
+      }
+
+      let nextName = current.name;
+      if (updates.name !== undefined) {
+        const cleanName = typeof updates.name === 'string' ? updates.name.trim() : '';
+        if (cleanName.length < 2) {
+          return res.status(400).json({ error: 'El nombre del evento debe tener al menos 2 caracteres.' });
+        }
+        nextName = cleanName.slice(0, 140);
+      }
+
+      let nextDate = current.eventDate ?? null;
+      if (updates.eventDate !== undefined) {
+        const cleanDate =
+          typeof updates.eventDate === 'string' && updates.eventDate.trim()
+            ? updates.eventDate.trim().slice(0, 32)
+            : null;
+        if (cleanDate && !isValidAppointmentDate(cleanDate)) {
+          return res.status(400).json({ error: 'La fecha del evento debe tener formato YYYY-MM-DD.' });
+        }
+        nextDate = cleanDate;
+      }
+
+      const nextLocation =
+        updates.location !== undefined
+          ? typeof updates.location === 'string' && updates.location.trim()
+            ? updates.location.trim().slice(0, 160)
+            : null
+          : current.location ?? null;
+      const nextDescription =
+        updates.description !== undefined
+          ? typeof updates.description === 'string' && updates.description.trim()
+            ? updates.description.trim().slice(0, 500)
+            : null
+          : current.description ?? null;
+      const nextActive = typeof updates.active === 'boolean' ? updates.active : current.active;
+
+      const updatedEvent = normalizeEventRecord({
+        ...current,
+        name: nextName,
+        eventDate: nextDate,
+        location: nextLocation,
+        description: nextDescription,
+        active: nextActive,
+      });
+
+      const eventActivity = {
+        action: 'event_updated',
+        category: 'leads',
+        ...buildActorFromSession(session, session.role, 'Líder'),
+        leaderAccountId: currentLeaderId,
+        summary: `${session.displayName || session.user} actualizó el evento "${updatedEvent.name}".`,
+        fromState: current.active ? 'Activo' : 'Inactivo',
+        toState: updatedEvent.active ? 'Activo' : 'Inactivo',
+        targetType: 'event',
+        targetId: updatedEvent.id,
+        targetLabel: updatedEvent.name,
+        metadata: { active: updatedEvent.active },
+      };
+
+      if (USE_SUPABASE) {
+        const fb = getFallbackEvents();
+        saveFallbackEvents(fb.map((e) => (e.id === id ? updatedEvent : e)));
+        if (!eventsTableMissing) {
+          try {
+            await supabaseWriteWithOptionalColumns(
+              `events?id=eq.${encodeURIComponent(id)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              {
+                name: updatedEvent.name,
+                event_date: updatedEvent.eventDate,
+                location: updatedEvent.location,
+                description: updatedEvent.description,
+                active: updatedEvent.active,
+              },
+              ['event_date', 'location', 'description']
+            );
+          } catch (err) {
+            if (isMissingEventsTableError(err)) {
+              eventsTableMissing = true;
+            } else {
+              throw err;
+            }
+          }
+        }
+        await recordActivityLog(eventActivity);
+        const updatedStore = await getActiveStore();
+        const sanitized = sanitizeStateForClient(updatedStore, session, session.role, accounts);
+        return res.json({
+          ok: true,
+          event: updatedEvent,
+          events: sanitized.events || [],
+          state: sanitized,
+        });
+      }
+
+      existing[index] = updatedEvent;
+      store.events = existing;
+      await recordActivityLog(eventActivity, { store });
+      writeStore(store);
+      const sanitized = sanitizeStateForClient(store, session, session.role, accounts);
+      return res.json({
+        ok: true,
+        event: updatedEvent,
+        events: sanitized.events || [],
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('PATCH /api/events/:id', err);
+      return res.status(503).json({ error: 'No se pudo actualizar el evento.' });
+    }
+  });
+});
+
+app.delete('/api/events/:id', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const session = req.dsbSession;
+  if (!session || !isElevatedAdminRole(session.role)) {
+    return res.status(403).json({
+      error: 'Acceso denegado. Solo Líderes y AI Manager pueden eliminar eventos.',
+    });
+  }
+  const { id } = req.params;
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const existing = Array.isArray(store.events)
+        ? store.events.map(normalizeEventRecord).filter(Boolean)
+        : [];
+      const target = existing.find((ev) => ev.id === id);
+      if (!target) {
+        return res.status(404).json({ error: 'Evento no encontrado.' });
+      }
+      const targetLeaderId = getEffectiveEventLeaderId(target, accounts);
+      if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este evento pertenece a otro Líder.',
+        });
+      }
+
+      const eventActivity = {
+        action: 'event_deleted',
+        category: 'leads',
+        ...buildActorFromSession(session, session.role, 'Líder'),
+        leaderAccountId: targetLeaderId,
+        summary: `${session.displayName || session.user} eliminó el evento "${target.name}".`,
+        fromState: target.active ? 'Activo' : 'Inactivo',
+        toState: 'Eliminado',
+        targetType: 'event',
+        targetId: target.id,
+        targetLabel: target.name,
+        metadata: {},
+      };
+
+      if (USE_SUPABASE) {
+        saveFallbackEvents(getFallbackEvents().filter((e) => e.id !== id));
+        if (!eventsTableMissing) {
+          try {
+            await supabaseRest(`events?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+          } catch (err) {
+            if (isMissingEventsTableError(err)) {
+              eventsTableMissing = true;
+            } else {
+              throw err;
+            }
+          }
+        }
+        await recordActivityLog(eventActivity);
+        const updatedStore = await getActiveStore();
+        const sanitized = sanitizeStateForClient(updatedStore, session, session.role, accounts);
+        return res.json({
+          ok: true,
+          events: sanitized.events || [],
+          state: sanitized,
+        });
+      }
+
+      store.events = existing.filter((ev) => ev.id !== id);
+      await recordActivityLog(eventActivity, { store });
+      writeStore(store);
+      const sanitized = sanitizeStateForClient(store, session, session.role, accounts);
+      return res.json({
+        ok: true,
+        events: sanitized.events || [],
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('DELETE /api/events/:id', err);
+      return res.status(503).json({ error: 'No se pudo eliminar el evento.' });
+    }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// AI Manager Leader Reassignment Endpoints (Exclusive to role === 'ai_manager')
+// ----------------------------------------------------------------------------
+
+app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const { id } = req.params;
+  const { leaderAccountId: rawLeaderId, cascade } = req.body || {};
+  const shouldCascade = cascade !== false;
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const target = accounts.find((a) => a.id === id);
+      if (!target) {
+        return res.status(404).json({ error: 'Cuenta no encontrada.' });
+      }
+      if (target.role !== 'vendedor' && target.role !== 'telemarketing') {
+        return res.status(400).json({
+          error: 'Solo se puede reasignar el Líder de cuentas de Vendedor o Telemarketing.',
+        });
+      }
+
+      const cleanLeaderId =
+        typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim() : null;
+      let targetLeader = null;
+      if (cleanLeaderId) {
+        targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
+        if (!targetLeader) {
+          return res.status(400).json({ error: 'El Líder destino seleccionado no existe.' });
+        }
+      } else if (target.role === 'vendedor') {
+        return res.status(400).json({
+          error: 'Un Vendedor debe estar asignado a un Líder válido.',
+        });
+      }
+
+      const nextLeaderId = targetLeader ? targetLeader.id : null;
+      const nextLeaderName = targetLeader ? targetLeader.displayName || targetLeader.username : 'Global';
+      const prevLeaderId = getEffectiveAccountLeaderId(target, accounts);
+      const prevLeaderName = prevLeaderId ? getLeaderNameById(prevLeaderId, accounts) || prevLeaderId : 'Global';
+
+      const updatedAccount = {
+        ...target,
+        leaderAccountId: nextLeaderId,
+        updatedAt: new Date().toISOString(),
+      };
+      await persistUpdatedAuthAccount(updatedAccount);
+
+      let movedReferrersCount = 0;
+      let movedLeadsCount = 0;
+      let movedQrsCount = 0;
+
+      if (target.role === 'vendedor' && shouldCascade && nextLeaderId) {
+        const allReferrers = Array.isArray(store.referrers)
+          ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+          : [];
+        const targetTag = normalizeReferralCode(target.tag);
+        const vendedorSessionLike = { userId: target.id, tag: target.tag };
+        const linkedRef =
+          allReferrers.find(
+            (r) =>
+              r.partnerType !== 'embajador' &&
+              (r.accountId === target.id || (targetTag && r.code === targetTag))
+          ) || null;
+        const ownedEmbajadores = getOwnedEmbajadoresForVendedor(vendedorSessionLike, allReferrers);
+        const affectedRefIds = new Set([
+          ...(linkedRef ? [linkedRef.id] : []),
+          ...ownedEmbajadores.map((e) => e.id),
+        ]);
+        const affectedRefCodes = new Set([
+          ...(targetTag ? [targetTag] : []),
+          ...(linkedRef ? [normalizeReferralCode(linkedRef.code)] : []),
+          ...ownedEmbajadores.map((e) => normalizeReferralCode(e.code)),
+        ].filter(Boolean));
+
+        // 1. Cascade Referrers (vendedor + owned embajadores)
+        const nextReferrers = allReferrers.map((r) => {
+          if (!affectedRefIds.has(r.id)) return r;
+          movedReferrersCount += 1;
+          return normalizeReferrerRecord({
+            ...r,
+            leaderAccountId: nextLeaderId,
+            leaderName: nextLeaderName,
+          });
+        });
+
+        // 2. Cascade Leads belonging to this vendedor or their embajadores
+        const allLeads = Array.isArray(store.leads) ? store.leads.map(normalizeLeadRecord) : [];
+        const affectedLeadIds = [];
+        const nextLeads = allLeads.map((l) => {
+          if (!leadBelongsToVendedor(l, vendedorSessionLike, linkedRef, allReferrers)) return l;
+          movedLeadsCount += 1;
+          affectedLeadIds.push(l.id);
+          return {
+            ...l,
+            leaderAccountId: nextLeaderId,
+            ownerVendedorAccountId: l.ownerVendedorAccountId || target.id,
+          };
+        });
+
+        // 3. Cascade QR Codes
+        const allQrs = Array.isArray(store.qrHistory) ? store.qrHistory : [];
+        const affectedQrIds = [];
+        const nextQrs = allQrs.map((qr) => {
+          const qrCodeNorm = normalizeReferralCode(qr.referralCode);
+          const matches =
+            qr.accountId === target.id ||
+            (qr.referrerId && affectedRefIds.has(qr.referrerId)) ||
+            (qrCodeNorm && affectedRefCodes.has(qrCodeNorm));
+          if (!matches) return qr;
+          movedQrsCount += 1;
+          affectedQrIds.push(qr.id);
+          return { ...qr, leaderAccountId: nextLeaderId };
+        });
+
+        if (USE_SUPABASE) {
+          for (const ref of nextReferrers.filter((r) => affectedRefIds.has(r.id))) {
+            cacheReferrerMeta(ref);
+            await supabaseWriteWithOptionalColumns(
+              `referrers?id=eq.${encodeURIComponent(ref.id)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              { leader_account_id: nextLeaderId, leader_name: nextLeaderName },
+              REFERRER_OPTIONAL_COLUMNS
+            ).catch(() => {});
+          }
+          for (const lid of affectedLeadIds) {
+            const prevWf = memoryLeadWorkflowStates.get(lid) || {};
+            memoryLeadWorkflowStates.set(lid, {
+              ...prevWf,
+              leaderAccountId: nextLeaderId,
+              ownerVendedorAccountId: prevWf.ownerVendedorAccountId || target.id,
+            });
+            await supabaseWriteWithOptionalColumns(
+              `leads?id=eq.${encodeURIComponent(lid)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              { leader_account_id: nextLeaderId, owner_vendedor_account_id: target.id },
+              ['leader_account_id', 'owner_vendedor_account_id']
+            ).catch(() => {});
+          }
+          for (const qid of affectedQrIds) {
+            await supabaseWriteWithOptionalColumns(
+              `qr_codes?id=eq.${encodeURIComponent(qid)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              { leader_account_id: nextLeaderId },
+              ['leader_account_id']
+            ).catch(() => {});
+          }
+          saveSupabaseOverlay();
+        } else {
+          store.referrers = nextReferrers;
+          store.leads = nextLeads;
+          store.qrHistory = nextQrs;
+          writeStore(store);
+        }
+      }
+
+      const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+      await recordActivityLog(
+        {
+          action: 'leader_reassigned',
+          category: 'accounts',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: nextLeaderId,
+          summary: `${actor.actorName} reasignó a "${updatedAccount.displayName}" (@${updatedAccount.username}) del Líder ${prevLeaderName} a ${nextLeaderName}${target.role === 'vendedor' && shouldCascade ? ` (${movedReferrersCount} referido(s), ${movedLeadsCount} prospecto(s), ${movedQrsCount} QR(s))` : ''}.`,
+          fromState: prevLeaderName,
+          toState: nextLeaderName,
+          targetType: 'account',
+          targetId: updatedAccount.id,
+          targetLabel: `${updatedAccount.displayName} (@${updatedAccount.username})`,
+          metadata: {
+            previousLeaderId: prevLeaderId,
+            nextLeaderId,
+            cascade: shouldCascade,
+            movedReferrersCount,
+            movedLeadsCount,
+            movedQrsCount,
+          },
+        },
+        { store: USE_SUPABASE ? undefined : store }
+      );
+
+      const [updatedAccounts, updatedStore] = await Promise.all([
+        fetchAllAuthAccounts(),
+        USE_SUPABASE ? getActiveStore() : Promise.resolve(store),
+      ]);
+      const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, 'ai_manager', updatedAccounts);
+      return res.json({
+        ok: true,
+        account: sanitizeAccountForClient(updatedAccount, updatedStore.referrers, updatedAccounts),
+        movedReferrersCount,
+        movedLeadsCount,
+        movedQrsCount,
+        message: `Cuenta "${updatedAccount.displayName}" reasignada a ${nextLeaderName}.`,
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('PATCH /api/ai-manager/accounts/:id/leader', err);
+      return res.status(503).json({ error: 'No se pudo reasignar el Líder de la cuenta.' });
+    }
+  });
+});
+
+app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const { id } = req.params;
+  const { leaderAccountId: rawLeaderId } = req.body || {};
+  const cleanLeaderId = typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim() : '';
+  if (!cleanLeaderId) {
+    return res.status(400).json({ error: 'Debes indicar un Líder destino válido.' });
+  }
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
+      if (!targetLeader) {
+        return res.status(400).json({ error: 'El Líder destino seleccionado no existe.' });
+      }
+      const index = (store.leads || []).findIndex((l) => l.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: 'Prospecto no encontrado.' });
+      }
+      const current = normalizeLeadRecord(store.leads[index]);
+      const prevLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
+      const prevLeaderName = prevLeaderId ? getLeaderNameById(prevLeaderId, accounts) || prevLeaderId : 'Sin líder';
+      const nextLeaderName = targetLeader.displayName || targetLeader.username;
+      const updatedLead = {
+        ...current,
+        leaderAccountId: targetLeader.id,
+      };
+
+      const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+      const activity = {
+        action: 'leader_reassigned',
+        category: 'leads',
+        ...actor,
+        actorRole: 'ai_manager',
+        leaderAccountId: targetLeader.id,
+        summary: `${actor.actorName} reasignó el prospecto "${updatedLead.name}" (${updatedLead.claimCode}) de ${prevLeaderName} a ${nextLeaderName}.`,
+        fromState: prevLeaderName,
+        toState: nextLeaderName,
+        targetType: 'lead',
+        targetId: updatedLead.id,
+        targetLabel: `${updatedLead.name} (${updatedLead.claimCode})`,
+        metadata: { previousLeaderId: prevLeaderId, nextLeaderId: targetLeader.id },
+      };
+
+      if (USE_SUPABASE) {
+        const prevWf = memoryLeadWorkflowStates.get(id) || {};
+        memoryLeadWorkflowStates.set(id, { ...prevWf, leaderAccountId: targetLeader.id });
+        saveSupabaseOverlay();
+        await supabaseWriteWithOptionalColumns(
+          `leads?id=eq.${encodeURIComponent(id)}`,
+          'PATCH',
+          { Prefer: 'return=minimal' },
+          { leader_account_id: targetLeader.id },
+          ['leader_account_id']
+        );
+        await recordActivityLog(activity);
+        const updatedStore = await getActiveStore();
+        return res.json({
+          ok: true,
+          lead: updatedLead,
+          message: `Prospecto "${updatedLead.name}" reasignado a ${nextLeaderName}.`,
+          state: sanitizeStateForClient(updatedStore, req.dsbSession, 'ai_manager', accounts),
+        });
+      }
+
+      store.leads[index] = updatedLead;
+      await recordActivityLog(activity, { store });
+      writeStore(store);
+      return res.json({
+        ok: true,
+        lead: updatedLead,
+        message: `Prospecto "${updatedLead.name}" reasignado a ${nextLeaderName}.`,
+        state: sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts),
+      });
+    } catch (err) {
+      logServerError('PATCH /api/ai-manager/leads/:id/leader', err);
+      return res.status(503).json({ error: 'No se pudo reasignar el Líder del prospecto.' });
+    }
+  });
+});
+
 if (!IS_VERCEL && fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   app.use(express.static(DIST_DIR));
   app.get('*', (_req, res) => {
@@ -11962,6 +14491,11 @@ export {
   normalizeVisitEvent,
   leadBelongsToVendedor,
   verifyAnyAdminPassword,
+  resolveDefaultLegacyLeaderId,
+  getEffectiveAccountLeaderId,
+  getEffectiveLeadLeaderId,
+  getEffectiveReferrerLeaderId,
+  normalizeEventRecord,
   enforceRefParamOnUrl,
   pickWeightedGift,
   isMissingColumnError,

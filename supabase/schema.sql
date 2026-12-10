@@ -88,6 +88,18 @@ create table if not exists public.leads (
   referral_code text,
   referrer_id text,
   referrer_name text,
+  leader_account_id text,
+  owner_vendedor_account_id text,
+  lead_source_type text not null default 'general',
+  event_id text,
+  event_name text,
+  appointment_date text,
+  appointment_slot text,
+  has_demo boolean not null default false,
+  has_order boolean not null default false,
+  order_verification_status text not null default 'none',
+  order_verified_at timestamptz,
+  order_verified_by text,
   created_at timestamptz not null default now()
 );
 
@@ -102,11 +114,23 @@ alter table public.leads add column if not exists scheduled_at timestamptz;
 alter table public.leads add column if not exists seller_locked boolean not null default false;
 alter table public.leads add column if not exists seller_confirmed_at timestamptz;
 alter table public.leads add column if not exists seller_confirmed_by text;
+alter table public.leads add column if not exists leader_account_id text;
+alter table public.leads add column if not exists owner_vendedor_account_id text;
+alter table public.leads add column if not exists lead_source_type text not null default 'general';
+alter table public.leads add column if not exists event_id text;
+alter table public.leads add column if not exists event_name text;
+alter table public.leads add column if not exists appointment_date text;
+alter table public.leads add column if not exists appointment_slot text;
+alter table public.leads add column if not exists has_demo boolean not null default false;
+alter table public.leads add column if not exists has_order boolean not null default false;
+alter table public.leads add column if not exists order_verification_status text not null default 'none';
+alter table public.leads add column if not exists order_verified_at timestamptz;
+alter table public.leads add column if not exists order_verified_by text;
 
 update public.leads
 set promo_code_invalidated = true,
     promo_code_invalidated_at = coalesce(promo_code_invalidated_at, called_at, created_at, now())
-where category in ('cita', 'demo', 'orden')
+where category in ('cita', 'demo', 'orden', 'ambas')
   and promo_code_invalidated = false;
 
 update public.leads
@@ -119,6 +143,11 @@ create index if not exists leads_created_at_idx on public.leads (created_at desc
 create index if not exists leads_referral_code_idx on public.leads (referral_code);
 create index if not exists leads_referrer_id_idx on public.leads (referrer_id);
 create index if not exists leads_call_outcome_idx on public.leads (call_outcome);
+create index if not exists leads_leader_account_id_idx on public.leads (leader_account_id);
+create index if not exists leads_owner_vendedor_account_id_idx on public.leads (owner_vendedor_account_id);
+create index if not exists leads_event_id_idx on public.leads (event_id);
+create index if not exists leads_appointment_date_idx on public.leads (appointment_date);
+create index if not exists leads_order_verification_status_idx on public.leads (order_verification_status);
 
 -- ----------------------------------------------------------------------------
 -- 4. Bóveda de autenticación 2FA del DSB (acceso exclusivo vía RPC SECURITY DEFINER)
@@ -146,6 +175,7 @@ create table if not exists public.dsb_auth (
   session_token text,
   session_expires_at timestamptz,
   security_questions jsonb,
+  leader_account_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -159,8 +189,10 @@ alter table public.dsb_auth add column if not exists token_version int not null 
 alter table public.dsb_auth add column if not exists pre_auth_token text;
 alter table public.dsb_auth add column if not exists pre_auth_expires_at timestamptz;
 alter table public.dsb_auth add column if not exists security_questions jsonb;
+alter table public.dsb_auth add column if not exists leader_account_id text;
 alter table public.dsb_auth add column if not exists created_at timestamptz not null default now();
 alter table public.dsb_auth add column if not exists updated_at timestamptz not null default now();
+create index if not exists dsb_auth_leader_account_id_idx on public.dsb_auth (leader_account_id);
 alter table public.dsb_auth alter column pin_hash drop not null;
 alter table public.dsb_auth alter column master_hash drop not null;
 alter table public.dsb_auth alter column master_hash set default '';
@@ -246,15 +278,18 @@ create table if not exists public.qr_codes (
   referral_code text,
   referrer_id text,
   account_id text,
+  leader_account_id text,
   created_at timestamptz not null default now()
 );
 
 alter table public.qr_codes add column if not exists referral_code text;
 alter table public.qr_codes add column if not exists referrer_id text;
 alter table public.qr_codes add column if not exists account_id text;
+alter table public.qr_codes add column if not exists leader_account_id text;
 
 create index if not exists qr_codes_created_at_idx on public.qr_codes (created_at desc);
 create index if not exists qr_codes_account_id_idx on public.qr_codes (account_id);
+create index if not exists qr_codes_leader_account_id_idx on public.qr_codes (leader_account_id);
 
 -- ----------------------------------------------------------------------------
 -- 4c. Embajadores / Referidos QR (acceso exclusivo admin / service_role)
@@ -266,6 +301,8 @@ create table if not exists public.referrers (
   owner_vendedor_account_id text,
   owner_vendedor_name text,
   owner_vendedor_tag text,
+  leader_account_id text,
+  leader_name text,
   name text not null,
   code text not null unique,
   emoji text,
@@ -286,6 +323,8 @@ alter table public.referrers add column if not exists partner_type text not null
 alter table public.referrers add column if not exists owner_vendedor_account_id text;
 alter table public.referrers add column if not exists owner_vendedor_name text;
 alter table public.referrers add column if not exists owner_vendedor_tag text;
+alter table public.referrers add column if not exists leader_account_id text;
+alter table public.referrers add column if not exists leader_name text;
 alter table public.referrers add column if not exists emoji text;
 alter table public.referrers add column if not exists visits_count int not null default 0;
 alter table public.referrers add column if not exists unique_visits_count int not null default 0;
@@ -297,6 +336,7 @@ create index if not exists referrers_created_at_idx on public.referrers (created
 create index if not exists referrers_account_id_idx on public.referrers (account_id);
 create index if not exists referrers_partner_type_idx on public.referrers (partner_type);
 create index if not exists referrers_owner_vendedor_account_id_idx on public.referrers (owner_vendedor_account_id);
+create index if not exists referrers_leader_account_id_idx on public.referrers (leader_account_id);
 
 -- ----------------------------------------------------------------------------
 -- 4d. Registro histórico de visitas a QRs por fecha (acceso exclusivo service_role)
@@ -334,11 +374,14 @@ create table if not exists public.security_alerts (
   referral_code text,
   ip_masked text,
   metadata jsonb not null default '{}'::jsonb,
+  leader_account_id text,
   reviewed_by text,
   reviewed_at timestamptz,
   review_note text,
   created_at timestamptz not null default now()
 );
+
+alter table public.security_alerts add column if not exists leader_account_id text;
 
 create index if not exists security_alerts_created_at_idx on public.security_alerts (created_at desc);
 create index if not exists security_alerts_status_idx on public.security_alerts (status);
@@ -346,6 +389,7 @@ create index if not exists security_alerts_severity_idx on public.security_alert
 create index if not exists security_alerts_category_idx on public.security_alerts (category);
 create index if not exists security_alerts_code_idx on public.security_alerts (code);
 create index if not exists security_alerts_lead_id_idx on public.security_alerts (lead_id);
+create index if not exists security_alerts_leader_account_id_idx on public.security_alerts (leader_account_id);
 
 -- ----------------------------------------------------------------------------
 -- 4f. Registro de Actividad Operativa (acceso exclusivo service_role)
@@ -359,6 +403,7 @@ create table if not exists public.activity_logs (
   actor_name text not null default 'Sistema',
   actor_username text,
   actor_tag text,
+  leader_account_id text,
   summary text not null default '',
   from_state text,
   to_state text,
@@ -369,11 +414,35 @@ create table if not exists public.activity_logs (
   created_at timestamptz not null default now()
 );
 
+alter table public.activity_logs add column if not exists leader_account_id text;
+
 create index if not exists activity_logs_created_at_idx on public.activity_logs (created_at desc);
 create index if not exists activity_logs_category_idx on public.activity_logs (category);
 create index if not exists activity_logs_action_idx on public.activity_logs (action);
 create index if not exists activity_logs_actor_role_idx on public.activity_logs (actor_role);
 create index if not exists activity_logs_target_id_idx on public.activity_logs (target_id);
+create index if not exists activity_logs_leader_account_id_idx on public.activity_logs (leader_account_id);
+
+-- ----------------------------------------------------------------------------
+-- 4g. Eventos Operativos (creados por Líder / AI Manager, acceso service_role)
+-- ----------------------------------------------------------------------------
+create table if not exists public.events (
+  id text primary key,
+  name text not null,
+  event_date text,
+  location text,
+  description text,
+  active boolean not null default true,
+  leader_account_id text,
+  leader_name text,
+  created_by_user_id text,
+  created_by_name text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists events_created_at_idx on public.events (created_at desc);
+create index if not exists events_leader_account_id_idx on public.events (leader_account_id);
+create index if not exists events_active_idx on public.events (active);
 
 -- ----------------------------------------------------------------------------
 -- 5. Row Level Security (RLS)
@@ -387,6 +456,7 @@ alter table public.referrers enable row level security;
 alter table public.referral_visits enable row level security;
 alter table public.security_alerts enable row level security;
 alter table public.activity_logs enable row level security;
+alter table public.events enable row level security;
 
 -- Revocar acceso directo desde cliente a tablas sensibles
 revoke all on table public.dsb_auth from anon, authenticated, public;
@@ -396,6 +466,7 @@ revoke all on table public.referrers from anon, authenticated, public;
 revoke all on table public.referral_visits from anon, authenticated, public;
 revoke all on table public.security_alerts from anon, authenticated, public;
 revoke all on table public.activity_logs from anon, authenticated, public;
+revoke all on table public.events from anon, authenticated, public;
 
 drop policy if exists "app_settings_public_access" on public.app_settings;
 create policy "app_settings_public_access"
@@ -470,9 +541,17 @@ create policy "activity_logs_service_only"
   using (true)
   with check (true);
 
+drop policy if exists "events_service_only" on public.events;
+create policy "events_service_only"
+  on public.events
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.app_settings, public.gifts to anon, authenticated;
-grant all on public.app_settings, public.gifts, public.leads, public.dsb_auth, public.qr_codes, public.referrers, public.referral_visits, public.security_alerts, public.activity_logs to service_role;
+grant all on public.app_settings, public.gifts, public.leads, public.dsb_auth, public.qr_codes, public.referrers, public.referral_visits, public.security_alerts, public.activity_logs, public.events to service_role;
 
 -- ----------------------------------------------------------------------------
 -- 6. Funciones RPC de seguridad (2FA: Usuario/Clave + PIN Caja Fuerte + Llave Maestra)
@@ -1083,18 +1162,7 @@ values
     10,
     9
   )
-on conflict (id) do update set
-  name = excluded.name,
-  subtitle = excluded.subtitle,
-  usage_tip = excluded.usage_tip,
-  tag = excluded.tag,
-  visual_key = excluded.visual_key,
-  custom_image_url = excluded.custom_image_url,
-  accent_color = excluded.accent_color,
-  active = excluded.active,
-  stock_label = excluded.stock_label,
-  probability = excluded.probability,
-  sort_order = excluded.sort_order;
+on conflict (id) do nothing;
 
 -- Idempotente y sin pérdida de datos: respeta cualquier contraseña/PIN/usuario personalizado existente
 -- (incluyendo AdminCiprian, KevinyKaren, Vendedores y Telemarketing) y evita colisiones por índices únicos.

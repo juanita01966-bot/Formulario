@@ -363,17 +363,21 @@ const SIZE_CLASSES: Record<
     avatar: string;
     miniSymbol: string;
     label: string;
+    roleLabel: string;
     sub: string;
+    subRole: string;
     tag: string;
   }
 > = {
   sm: {
-    wrapper: 'px-2 py-0.5 sm:px-2.5 sm:py-1 gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl',
+    wrapper: 'px-2.5 py-0.5 sm:px-3 sm:py-1 gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl',
     symbol: 'w-4 h-4 sm:w-5 sm:h-5',
     avatar: 'w-5 h-5 sm:w-6 sm:h-6',
     miniSymbol: 'w-3 h-3 sm:w-3.5 sm:h-3.5',
-    label: 'text-[10px] sm:text-[11px]',
+    label: 'text-[11px] sm:text-xs',
+    roleLabel: 'text-[15px] sm:text-base',
     sub: 'text-[9.5px] sm:text-[10px]',
+    subRole: 'text-[13px] sm:text-[14px]',
     tag: 'text-[8.5px] sm:text-[9px] px-1 sm:px-1.5 py-0.5',
   },
   md: {
@@ -382,7 +386,9 @@ const SIZE_CLASSES: Record<
     avatar: 'w-8 h-8',
     miniSymbol: 'w-4 h-4',
     label: 'text-xs',
+    roleLabel: 'text-[17px] sm:text-lg',
     sub: 'text-[10.5px]',
+    subRole: 'text-[14px]',
     tag: 'text-[10px] px-2 py-0.5',
   },
   lg: {
@@ -391,7 +397,9 @@ const SIZE_CLASSES: Record<
     avatar: 'w-11 h-11',
     miniSymbol: 'w-5 h-5',
     label: 'text-sm',
+    roleLabel: 'text-xl sm:text-2xl',
     sub: 'text-xs',
+    subRole: 'text-[15px]',
     tag: 'text-[11px] px-2.5 py-0.5',
   },
 };
@@ -450,9 +458,11 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap">
           <span
             data-dsb-role-label={role}
-            className={`font-bold tracking-tight truncate ${s.label} ${
-              role === 'ai_manager' ? 'text-[#8A5610]' : ''
-            }`}
+            className={`truncate ${
+              cleanName
+                ? `font-bold tracking-tight ${s.label}`
+                : `font-role-fraktur ${s.roleLabel}`
+            } ${role === 'ai_manager' ? 'text-[#8A5610]' : ''}`}
             style={role === 'ai_manager' ? undefined : { color: theme.primary }}
           >
             {cleanName || theme.label}
@@ -481,11 +491,17 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
         </div>
         {(cleanName || showCodename) && (
           <span className={`font-medium text-slate-600 truncate ${s.sub}`}>
-            {cleanName && showCodename
-              ? `${theme.label} · ${theme.codename}`
-              : cleanName
-                ? theme.label
-                : theme.codename}
+            {cleanName && showCodename ? (
+              <>
+                <span className={`font-role-fraktur ${s.subRole}`}>{theme.label}</span>
+                {' · '}
+                {theme.codename}
+              </>
+            ) : cleanName ? (
+              <span className={`font-role-fraktur ${s.subRole}`}>{theme.label}</span>
+            ) : (
+              theme.codename
+            )}
           </span>
         )}
       </div>

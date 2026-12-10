@@ -477,7 +477,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       leadCId = await makeLead('Lead De Maria', '555-103-1003', 'MARIA-02');
     });
 
-    test('Telemarketing sees pending leads WITH seller attribution, marks scheduled/not_scheduled, and processed leads disappear from queue', async () => {
+    test('Telemarketing sees pending & reposo leads WITH seller attribution and notes; scheduled disappears while reposo stays visible', async () => {
       const beforeState = await (
         await fetch(`${baseUrl}/api/state`, {
           headers: { Authorization: `Bearer ${teleSessionToken}` },
@@ -492,7 +492,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(leadA.referralCode, 'CARLOS-01');
       assert.strictEqual(leadA.referrerName, 'Carlos Ventas');
       assert.strictEqual(leadA.callOutcome, 'pending');
-      assert.strictEqual(leadA.notes, undefined);
+      assert.strictEqual(leadA.notes, '');
 
       // Telemarketing cannot set category or notes -> 403
       const forbidden = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
@@ -505,18 +505,23 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       });
       assert.strictEqual(forbidden.status, 403);
 
-      // Mark Lead A as scheduled -> disappears from telemarketing state
+      // Mark Lead A as scheduled WITH appointmentDate + appointmentSlot -> sets category='cita' & disappears from telemarketing state
       const schedRes = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${teleSessionToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ callOutcome: 'scheduled' }),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-20',
+          appointmentSlot: 'manana',
+        }),
       });
       assert.strictEqual(schedRes.status, 200);
       const schedData = await schedRes.json();
       assert.strictEqual(schedData.lead.callOutcome, 'scheduled');
+      assert.strictEqual(schedData.lead.category, 'cita');
       assert.strictEqual(schedData.state.leads.some((l) => l.id === leadAId), false);
 
       // Re-marking Lead A -> 409
@@ -530,7 +535,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       });
       assert.strictEqual(dupMark.status, 409);
 
-      // Mark Lead B as not_scheduled (Reposo) -> disappears from telemarketing state
+      // Mark Lead B as not_scheduled (Reposo) -> STAYS visible in telemarketing state
       const reposoRes = await fetch(`${baseUrl}/api/leads/${leadBId}`, {
         method: 'PATCH',
         headers: {
@@ -541,7 +546,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       });
       assert.strictEqual(reposoRes.status, 200);
       const reposoData = await reposoRes.json();
-      assert.strictEqual(reposoData.state.leads.some((l) => l.id === leadBId), false);
+      assert.strictEqual(reposoData.state.leads.some((l) => l.id === leadBId), true);
     });
 
     test('Vendedor sees ONLY own leads across all statuses, can ONLY confirm & lock scheduled leads, and Admin can unlock/reactivate', async () => {
@@ -577,18 +582,18 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       });
       assert.strictEqual(reposoTry.status, 409);
 
-      // Explicit confirmLock: false -> 400
+      // Explicit confirmLock: false on forward advance (cita -> demo) -> 400
       const rejectFalseConfirm = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${vendedor1Token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'cita', confirmLock: false }),
+        body: JSON.stringify({ category: 'demo', confirmLock: false }),
       });
       assert.strictEqual(rejectFalseConfirm.status, 400);
 
-      // Scheduled lead advances forward cleanly (none -> cita without confirmLock -> orden with confirmLock: true)
+      // Scheduled lead starts at cita and advances forward cleanly (cita -> demo -> orden with confirmLock: true)
       const advanceCita = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
@@ -619,10 +624,11 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(confirmData.lead.category, 'orden');
       assert.strictEqual(confirmData.lead.orderAmount, 3500);
       assert.strictEqual(confirmData.lead.sellerLocked, true);
+      assert.strictEqual(confirmData.lead.orderVerificationStatus, 'pending');
       assert.strictEqual(confirmData.lead.sellerConfirmedBy, 'vendedor1');
       assert.strictEqual(confirmData.lead.promoCodeInvalidated, true);
 
-      // Once at orden, vendedor CANNOT downgrade without Admin password -> 403 ADMIN_PASSWORD_REQUIRED
+      // Once at orden (locked pending verification), vendedor CANNOT downgrade OR edit without own Líder password -> 403 ADMIN_PASSWORD_REQUIRED
       const lockedRetry = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
@@ -634,8 +640,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(lockedRetry.status, 403);
       assert.strictEqual((await lockedRetry.json()).code, 'ADMIN_PASSWORD_REQUIRED');
 
-      // Same-rank orden edit (updating orderAmount/notes) is permitted per Opción A -> 200
-      const repeatSameRetry = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
+      const repeatSameLocked = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${vendedor1Token}`,
@@ -643,8 +648,24 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
         },
         body: JSON.stringify({ category: 'orden', orderAmount: 4200 }),
       });
-      assert.strictEqual(repeatSameRetry.status, 200);
-      assert.strictEqual((await repeatSameRetry.json()).lead.orderAmount, 4200);
+      assert.strictEqual(repeatSameLocked.status, 403);
+      assert.strictEqual((await repeatSameLocked.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // Same-rank orden edit WITH own Líder password -> 200
+      const repeatSameWithLeaderPwd = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedor1Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          category: 'orden',
+          orderAmount: 4200,
+          adminPassword: 'AdminMaster2026@',
+        }),
+      });
+      assert.strictEqual(repeatSameWithLeaderPwd.status, 200);
+      assert.strictEqual((await repeatSameWithLeaderPwd.json()).lead.orderAmount, 4200);
 
       // Admin cannot unlock without adminPassword -> 403
       const unlockNoPwd = await fetch(`${baseUrl}/api/leads/${leadAId}`, {

@@ -338,7 +338,7 @@ describe('Gift Probability Sanitization, Weighted Draw & Supabase Compatibility'
       schemaSql,
       /alter\s+table\s+public\.gifts\s+add\s+column\s+if\s+not\s+exists\s+probability\s+numeric\s+not\s+null\s+default\s+11\.1/i
     );
-    assert.match(schemaSql, /probability\s*=\s*excluded\.probability/i);
+    assert.match(schemaSql, /on\s+conflict\s*\(\s*id\s*\)\s*do\s+nothing/i);
     assert.match(schemaSql, /promo_code_invalidated\s+boolean\s+not\s+null\s+default\s+false/i);
     assert.match(schemaSql, /promo_code_invalidated_at\s+timestamptz/i);
     assert.match(

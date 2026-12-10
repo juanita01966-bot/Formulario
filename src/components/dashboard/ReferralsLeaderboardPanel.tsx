@@ -114,6 +114,7 @@ interface PartnerMetricsRow {
   rank: number;
   isEmbajador: boolean;
   owner: ResolvedOwnerInfo | null;
+  leaderName: string | null;
   qrCount: number;
   directQrCount: number;
   embajadoresQrCount: number;
@@ -157,9 +158,37 @@ function findLeadEmbajadorSource(
   return null;
 }
 
-function formatOwnerLabel(owner: ResolvedOwnerInfo | null): string {
-  if (!owner || owner.isDirect) return 'Ciprian Directo';
+function formatOwnerLabel(owner: ResolvedOwnerInfo | null, leaderName?: string | null): string {
+  if (!owner || owner.isDirect) {
+    return leaderName ? `Líder Directo (${leaderName})` : 'Líder Directo';
+  }
   return owner.tag ? `${owner.name} (${owner.tag})` : owner.name;
+}
+
+function resolveLeaderNameForPartner(
+  partner: ReferralPartner,
+  owner: ResolvedOwnerInfo | null,
+  accounts: UserAccount[],
+  matchedAccount?: UserAccount | null
+): string | null {
+  if (partner.leaderName?.trim()) return partner.leaderName.trim();
+  if (partner.leaderAccountId) {
+    const found = accounts.find((a) => a.id === partner.leaderAccountId);
+    if (found) return found.displayName || found.username;
+  }
+  const sourceAcc =
+    matchedAccount ||
+    (owner?.accountId ? accounts.find((a) => a.id === owner.accountId) : null) ||
+    (partner.ownerVendedorAccountId
+      ? accounts.find((a) => a.id === partner.ownerVendedorAccountId)
+      : null) ||
+    (partner.accountId ? accounts.find((a) => a.id === partner.accountId) : null);
+  if (sourceAcc?.leaderName?.trim()) return sourceAcc.leaderName.trim();
+  if (sourceAcc?.leaderAccountId) {
+    const found = accounts.find((a) => a.id === sourceAcc.leaderAccountId);
+    if (found) return found.displayName || found.username;
+  }
+  return null;
 }
 
 const METRIC_LABELS: Record<ReferralMetricKey, { short: string; label: string; unit: string }> = {
@@ -183,6 +212,7 @@ const CATEGORY_BADGE_MAP: Record<string, { label: string; className: string }> =
   cita: { label: 'Cita', className: 'bg-rose-50 text-rose-800 border-rose-200' },
   demo: { label: 'Demo', className: 'bg-sky-50 text-sky-800 border-sky-200' },
   orden: { label: 'Orden', className: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  ambas: { label: 'Demo + Orden', className: 'bg-teal-50 text-teal-800 border-teal-200' },
 };
 
 function sanitizePrizeRule(raw?: Partial<ReferralPrizeRule> | null): ReferralPrizeRule {
@@ -472,6 +502,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
       let directLeadsCount = 0;
       let embajadoresLeadsCount = 0;
       let owner: ResolvedOwnerInfo | null = null;
+      let matchedVendedorAccount: UserAccount | null = null;
       let vendedorRollup: VendedorRollupMetrics | null = null;
       let embajadorRollup: EmbajadorRollupMetrics | null = null;
 
@@ -505,6 +536,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
           (partner.accountId ? accountById.get(partner.accountId) : undefined) ||
           (normCode ? accountByTag.get(normCode) : undefined) ||
           null;
+        matchedVendedorAccount = matchedAccount;
 
         const rollup = computeVendedorRollupMetrics(
           {
@@ -560,11 +592,19 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
       const progressPct = Math.min(100, Math.round((metricValue / target) * 100));
       const reachedTarget = metricValue >= target;
 
+      const leaderName = resolveLeaderNameForPartner(
+        partner,
+        owner,
+        accounts,
+        matchedVendedorAccount
+      );
+
       return {
         partner,
         rank: 0,
         isEmbajador,
         owner,
+        leaderName,
         qrCount,
         directQrCount,
         embajadoresQrCount,
@@ -679,10 +719,14 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     const conversionPct =
       totalVisits > 0 ? Math.round((totalLeads / totalVisits) * 1000) / 10 : 0;
     const citas = attributedLeads.filter((l) => l.category === 'cita').length;
-    const demos = attributedLeads.filter((l) => l.category === 'demo').length;
-    const ordenes = attributedLeads.filter((l) => l.category === 'orden').length;
+    const demos = attributedLeads.filter(
+      (l) => l.category === 'demo' || l.category === 'ambas' || Boolean(l.hasDemo)
+    ).length;
+    const ordenes = attributedLeads.filter(
+      (l) => l.category === 'orden' || l.category === 'ambas' || Boolean(l.hasOrder)
+    ).length;
     const salesTotal = attributedLeads
-      .filter((l) => l.category === 'orden')
+      .filter((l) => l.category === 'orden' || l.category === 'ambas' || Boolean(l.hasOrder))
       .reduce(
         (acc, l) =>
           acc +
@@ -787,7 +831,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     }
     setPendingSecretAction({
       title: 'Guardar reglas del premio',
-      description: `Ingresa tu contraseña de Administrador para actualizar las reglas de "${cleaned.prizeName}".`,
+      description: `Ingresa tu contraseña de Líder para actualizar las reglas de "${cleaned.prizeName}".`,
       confirmLabel: 'Autorizar y guardar',
       run: runSave,
     });
@@ -836,7 +880,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Actualizar a ${targetPartner.name}`,
-      description: 'Ingresa tu contraseña de Administrador para guardar los cambios del perfil de embajador.',
+      description: 'Ingresa tu contraseña de Líder para guardar los cambios del perfil de embajador.',
       confirmLabel: 'Autorizar y guardar',
       run: async (masterPassword) => {
         setSavingEdit(true);
@@ -856,7 +900,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: partner.active ? `Desactivar QR de ${partner.name}` : `Activar QR de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Administrador para cambiar el estado activo de este embajador.',
+      description: 'Ingresa tu contraseña de Líder para cambiar el estado activo de este embajador.',
       confirmLabel: 'Autorizar cambio',
       run: async (masterPassword) => {
         setBusyPartnerId(partner.id);
@@ -874,7 +918,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Reiniciar visitas de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Administrador para poner en 0 el contador e historial de visitas de este QR.',
+      description: 'Ingresa tu contraseña de Líder para poner en 0 el contador e historial de visitas de este QR.',
       confirmLabel: 'Autorizar reinicio',
       run: async (masterPassword) => {
         setResettingVisitsId(partner.id);
@@ -896,7 +940,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Eliminar registro de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Administrador para eliminar este perfil del ranking de embajadores.',
+      description: 'Ingresa tu contraseña de Líder para eliminar este perfil del ranking de embajadores.',
       confirmLabel: 'Autorizar y eliminar',
       run: async (masterPassword) => {
         setBusyPartnerId(partner.id);
@@ -974,7 +1018,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
       escapeCsvCell(row.isEmbajador ? 'Embajador' : 'Vendedor (Equipo)'),
       escapeCsvCell(
         row.isEmbajador
-          ? `De: ${formatOwnerLabel(row.owner)}`
+          ? `De: ${formatOwnerLabel(row.owner, row.leaderName)}`
           : `Equipo propio (${row.embajadoresCount} emb.)`
       ),
       row.qrCount,
@@ -1192,7 +1236,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   className="flex-1 sm:flex-none min-w-0 sm:min-w-[210px] max-w-full min-h-[44px] sm:min-h-[38px] rounded-xl border border-[#DFCBB3]/85 bg-white/80 backdrop-blur-sm px-3 py-1.5 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
                 >
                   <option value="all">Todos los vendedores</option>
-                  <option value="direct">Ciprian Directo</option>
+                  <option value="direct">Líder Directo</option>
                   {vendedorFilterOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1636,7 +1680,8 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                       {row.isEmbajador ? (
                         <>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            data-dsb-role-label="embajador"
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-role-fraktur text-[13.5px] ${
                               isFirst
                                 ? 'bg-[#F4CA73]/20 border border-[#F4CA73]/40 text-[#F4CA73]'
                                 : 'border border-[#C8A85B]/55 bg-[#FFF4DC] text-[#7A4610]'
@@ -1645,6 +1690,18 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                             <Sparkles className="h-2.5 w-2.5 shrink-0" />
                             Embajador
                           </span>
+                          {isAiManager && row.leaderName && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold max-w-full truncate ${
+                                isFirst
+                                  ? 'bg-rose-500/25 border border-rose-400/45 text-rose-100'
+                                  : 'border border-[#8B0018]/25 bg-rose-50 text-[#8B0018]'
+                              }`}
+                            >
+                              <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
+                              {row.leaderName}
+                            </span>
+                          )}
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold max-w-full truncate ${
                               isFirst
@@ -1652,21 +1709,35 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                                 : 'border border-emerald-300/70 bg-emerald-50 text-emerald-900'
                             }`}
                           >
-                            De: {formatOwnerLabel(row.owner)}
+                            De: {formatOwnerLabel(row.owner, row.leaderName)}
                           </span>
                         </>
                       ) : (
                         <>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            data-dsb-role-label="vendedor"
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                               isFirst
                                 ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
                                 : 'border border-emerald-300/70 bg-[#E6EEDB] text-emerald-900'
                             }`}
                           >
-                            Vendedor · {row.embajadoresCount}{' '}
+                            <span className="font-role-fraktur text-[13.5px]">Vendedor</span> ·{' '}
+                            {row.embajadoresCount}{' '}
                             {row.embajadoresCount === 1 ? 'embajador' : 'embajadores'} · {row.qrCount} QRs
                           </span>
+                          {isAiManager && row.leaderName && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold max-w-full truncate ${
+                                isFirst
+                                  ? 'bg-rose-500/25 border border-rose-400/45 text-rose-100'
+                                  : 'border border-[#8B0018]/25 bg-rose-50 text-[#8B0018]'
+                              }`}
+                            >
+                              <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
+                              {row.leaderName}
+                            </span>
+                          )}
                           <span
                             className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
                               isFirst
@@ -1993,12 +2064,22 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                           </span>
                           {row.isEmbajador ? (
                             <>
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2 py-0.5 text-[10.5px] font-bold text-[#7A4610]">
+                              <span
+                                data-dsb-role-label="embajador"
+                                className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2.5 py-0.5 font-role-fraktur text-[13.5px] text-[#7A4610]"
+                              >
                                 <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
                                 Embajador
                               </span>
+                              {isAiManager && row.leaderName && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
+                                  <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
+                                  {row.leaderName}
+                                  {!row.owner?.isDirect && <span className="opacity-70">→</span>}
+                                </span>
+                              )}
                               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 max-w-full truncate">
-                                De: {formatOwnerLabel(row.owner)}
+                                De: {formatOwnerLabel(row.owner, row.leaderName)}
                               </span>
                               <span className="inline-flex items-center gap-1 rounded-full dsb-glass-subtle px-2 py-0.5 text-[10.5px] font-bold text-[#594133] tabular-nums">
                                 <QrCode className="h-3 w-3 shrink-0 text-[#8B0018]" />
@@ -2006,11 +2087,23 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                               </span>
                             </>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 tabular-nums">
-                              Vendedor · {row.embajadoresCount}{' '}
-                              {row.embajadoresCount === 1 ? 'embajador' : 'embajadores'} · {row.qrCount}{' '}
-                              {row.qrCount === 1 ? 'QR' : 'QRs'}
-                            </span>
+                            <>
+                              <span
+                                data-dsb-role-label="vendedor"
+                                className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 tabular-nums"
+                              >
+                                <span className="font-role-fraktur text-[13.5px]">Vendedor</span> ·{' '}
+                                {row.embajadoresCount}{' '}
+                                {row.embajadoresCount === 1 ? 'embajador' : 'embajadores'} · {row.qrCount}{' '}
+                                {row.qrCount === 1 ? 'QR' : 'QRs'}
+                              </span>
+                              {isAiManager && row.leaderName && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
+                                  <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
+                                  {row.leaderName}
+                                </span>
+                              )}
+                            </>
                           )}
                           {!partner.active && (
                             <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-700">

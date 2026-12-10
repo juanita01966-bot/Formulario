@@ -27,7 +27,9 @@ export type KpiFilterKey =
   | 'reposo'
   | 'cita'
   | 'demo'
-  | 'orden';
+  | 'orden'
+  | 'ambas'
+  | 'pending_verify';
 
 interface KpiGridProps {
   leads: Lead[];
@@ -99,18 +101,27 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const totalLeads = leads.length;
   const calledLeads = leads.filter((l) => l.called).length;
   const vipLeads = leads.filter((l) => l.qualification?.tier === 'alto').length;
-  const citasCount = leads.filter((l) => l.category === 'cita').length;
-  const demosCount = leads.filter((l) => l.category === 'demo').length;
+  const citasCount = leads.filter(
+    (l) => l.category === 'cita' || (l.category === 'none' && l.callOutcome === 'scheduled')
+  ).length;
+  const demosCount = leads.filter(
+    (l) => Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas'
+  ).length;
   const reposoCount = leads.filter((l) => l.callOutcome === 'not_scheduled').length;
-  const ordenesLeads = leads.filter((l) => l.category === 'orden');
+  const ordenesLeads = leads.filter(
+    (l) => Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas'
+  );
   const ordenesCount = ordenesLeads.length;
+  const pendingVerifyCount = ordenesLeads.filter(
+    (l) => l.orderVerificationStatus === 'pending'
+  ).length;
 
-  const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+  const pct = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0);
 
   const prospectosPct = pct(calledLeads, totalLeads);
   const citasPct = pct(citasCount, totalLeads);
   const demosPct = pct(demosCount, totalLeads);
-  const ordenesPct = pct(ordenesCount, Math.max(demosCount + ordenesCount, totalLeads));
+  const ordenesPct = pct(ordenesCount, totalLeads);
   const reposoPct = pct(reposoCount, totalLeads);
 
   const orderAmounts = ordenesLeads
@@ -166,7 +177,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       title: 'Órdenes',
       count: ordenesCount,
       percent: ordenesPct,
-      sublabel: 'cerradas',
+      sublabel: pendingVerifyCount > 0 ? `${pendingVerifyCount} por verificar` : 'cerradas',
       icon: Package,
       topBar: 'from-[#246950]/85 via-[#68AB8E] to-[#1B523E]/80',
       iconBg: 'bg-gradient-to-br from-emerald-100/85 to-emerald-200/70 text-[#1F5C42]',
@@ -179,12 +190,12 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       title: 'En Reposo',
       count: reposoCount,
       percent: reposoPct,
-      sublabel: 'no agendados',
+      sublabel: 'en seguimiento',
       icon: PauseCircle,
-      topBar: 'from-[#9A5E2E]/85 via-[#CF9964] to-[#754520]/80',
-      iconBg: 'bg-gradient-to-br from-orange-100/85 to-amber-200/70 text-[#854D1E]',
-      barColor: 'from-[#CF9964] to-[#985E2C]',
-      glowBg: 'from-[#B87B44]/12 to-transparent',
+      topBar: 'from-orange-600/90 via-orange-400 to-amber-600/85',
+      iconBg: 'bg-gradient-to-br from-orange-100/90 to-orange-200/80 text-orange-800',
+      barColor: 'from-orange-400 to-orange-600',
+      glowBg: 'from-orange-500/15 to-transparent',
     },
   ];
 

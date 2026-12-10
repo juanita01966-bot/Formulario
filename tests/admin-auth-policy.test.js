@@ -211,7 +211,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       }
     });
 
-    test('KevinyKaren sees self + Vendedores + Telemarketing and ZERO rows for AdminCiprian', async () => {
+    test('KevinyKaren sees self + own/global Telemarketing and ZERO rows for AdminCiprian or AdminCiprian vendedores', async () => {
       const [stateRes, accRes] = await Promise.all([
         fetch(`${baseUrl}/api/state`, {
           headers: { Authorization: `Bearer ${kevinToken}` },
@@ -240,13 +240,15 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
           false,
           `${label} must return ZERO rows for AdminCiprian`
         );
-        assert.ok(
+        assert.strictEqual(
           list.some((a) => a.role === 'vendedor' && a.id === vendedorAccount.id),
-          `${label} must include Vendedores`
+          false,
+          `${label} must NOT expose AdminCiprian's vendedor to KevinyKaren`
         );
-        assert.ok(
-          list.some((a) => a.role === 'telemarketing'),
-          `${label} must include Telemarketing`
+        assert.strictEqual(
+          list.some((a) => a.role === 'telemarketing' && a.leaderAccountId === ciprianId),
+          false,
+          `${label} must NOT expose AdminCiprian's telemarketing to KevinyKaren`
         );
       }
     });
@@ -461,16 +463,19 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
 
       // E) PATCH /api/leads/:id status downgrade (demo -> cita)
       const phoneDigits = suffix === 'ciprian' ? '555-710-1001' : '555-710-2002';
+      const leadPayload = {
+        name: `Lead Downgrade ${suffix}`,
+        phone: phoneDigits,
+        address: 'Dallas, TX',
+        acceptedTerms: true,
+      };
+      if (suffix === 'ciprian') {
+        leadPayload.referralCode = 'VEND-POL-01';
+      }
       const leadCreate = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
         headers: authHeaders,
-        body: JSON.stringify({
-          name: `Lead Downgrade ${suffix}`,
-          phone: phoneDigits,
-          address: 'Dallas, TX',
-          acceptedTerms: true,
-          referralCode: 'VEND-POL-01',
-        }),
+        body: JSON.stringify(leadPayload),
       });
       assert.strictEqual(leadCreate.status, 201);
       const leadId = (await leadCreate.json()).lead.id;
@@ -549,8 +554,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
     });
   });
 
-  describe('3. Vendedor Downgrade Rule (Any Active Admin Login Password — NEVER PoloNorte121966@)', () => {
-    test('Vendedor downgrading demo -> cita succeeds with AdminCiprian OR KevinyKaren login password, and fails (403 ADMIN_PASSWORD_REQUIRED) with PoloNorte121966@', async () => {
+  describe('3. Vendedor Downgrade Rule (Own Líder Login Password ONLY — NEVER Another Líder or PoloNorte121966@)', () => {
+    test('Vendedor downgrading demo -> cita succeeds ONLY with own Líder (AdminCiprian) login password, and fails (403 ADMIN_PASSWORD_REQUIRED) with KevinyKaren password or PoloNorte121966@', async () => {
       const createLead = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -634,7 +639,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       });
       assert.strictEqual(reAdv.status, 200);
 
-      // Downgrade with KevinyKaren's login password -> 200
+      // Downgrade with KevinyKaren's login password (NOT this vendedor's own Líder) -> 403 ADMIN_PASSWORD_REQUIRED
       const withKevinPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: {
@@ -643,8 +648,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
         },
         body: JSON.stringify({ category: 'cita', adminPassword: KEVIN_KAREN_PASS }),
       });
-      assert.strictEqual(withKevinPass.status, 200);
-      assert.strictEqual((await withKevinPass.json()).lead.category, 'cita');
+      assert.strictEqual(withKevinPass.status, 403);
+      assert.strictEqual((await withKevinPass.json()).code, 'ADMIN_PASSWORD_REQUIRED');
     });
   });
 

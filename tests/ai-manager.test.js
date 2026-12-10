@@ -422,6 +422,18 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(createLead.status, 201);
       const leadId = (await createLead.json()).lead.id;
 
+      // Schedule manual lead first (manual leads enter Telemarketing queue as pending)
+      const aiSched = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-22',
+          appointmentSlot: 'tarde',
+        }),
+      });
+      assert.strictEqual(aiSched.status, 200);
+
       // Vendedor closes & locks as orden
       const vendClose = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
@@ -861,7 +873,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
         'Content-Type': 'application/json',
       };
 
-      // 1. Create Vendedor A and Vendedor B
+      // 1. Create Vendedor A and Vendedor B under AdminCiprian
       const createVendA = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: aiHeaders,
@@ -870,6 +882,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
           displayName: 'Vendedor Transfer A',
           role: 'vendedor',
           tag: 'TR-A01',
+          leaderAccountId: adminCiprianId,
           password: 'VendTransferA2026!',
           confirmPassword: 'VendTransferA2026!',
         }),
@@ -893,6 +906,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
           displayName: 'Vendedor Transfer B',
           role: 'vendedor',
           tag: 'TR-B02',
+          leaderAccountId: adminCiprianId,
           password: 'VendTransferB2026!',
           confirmPassword: 'VendTransferB2026!',
         }),
@@ -1171,7 +1185,12 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       const adminPatchLead = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: adminHeaders,
-        body: JSON.stringify({ category: 'cita' }),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-23',
+          appointmentSlot: 'manana',
+          category: 'cita',
+        }),
       });
       assert.strictEqual(adminPatchLead.status, 200);
 

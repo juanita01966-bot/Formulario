@@ -33,7 +33,7 @@ export interface RoleThemeConfig {
 export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
   ai_manager: {
     role: 'ai_manager',
-    label: 'AI MANAGER',
+    label: 'AI Manager',
     codename: 'Control Supremo',
     primary: '#9A6B16',
     mid: '#C8962E',
@@ -65,7 +65,7 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
   },
   admin: {
     role: 'admin',
-    label: 'Administrador',
+    label: 'Líder',
     codename: 'Comando Central',
     primary: '#8B0018',
     mid: '#A31629',

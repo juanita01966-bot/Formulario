@@ -690,8 +690,8 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.strictEqual(directRes.status, 201);
       const directLead = (await directRes.json()).lead;
       assert.strictEqual(directLead.referralCode, 'ALPHA-01');
-      assert.strictEqual(directLead.called, true);
-      assert.strictEqual(directLead.callOutcome, 'scheduled');
+      assert.strictEqual(directLead.called, false);
+      assert.strictEqual(directLead.callOutcome, 'pending');
 
       // 2. Manual lead attributed to Vendedor A's Embajador
       const embLeadRes = await fetch(`${baseUrl}/api/leads`, {
@@ -713,8 +713,8 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       const embLead = (await embLeadRes.json()).lead;
       assert.strictEqual(embLead.referrerId, embForManual.id);
       assert.strictEqual(embLead.referralCode, 'EMB-MANUAL');
-      assert.strictEqual(embLead.called, true);
-      assert.strictEqual(embLead.callOutcome, 'scheduled');
+      assert.strictEqual(embLead.called, false);
+      assert.strictEqual(embLead.callOutcome, 'pending');
 
       // 3. Duplicate phone returns 409 DUPLICATE_PHONE
       const dupRes = await fetch(`${baseUrl}/api/leads`, {
@@ -843,17 +843,23 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       const blockedBody = await blockedPending.json();
       assert.match(String(blockedBody.error || ''), /Pendiente de Telemarketing/i);
 
-      // 0b. Telemarketing marks callOutcome: 'scheduled'
+      // 0b. Telemarketing marks callOutcome: 'scheduled' WITH appointmentDate + appointmentSlot
       const teleSchedule = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${teleToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ callOutcome: 'scheduled' }),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-20',
+          appointmentSlot: 'tarde',
+        }),
       });
       assert.strictEqual(teleSchedule.status, 200);
-      assert.strictEqual((await teleSchedule.json()).lead.callOutcome, 'scheduled');
+      const schedBody = await teleSchedule.json();
+      assert.strictEqual(schedBody.lead.callOutcome, 'scheduled');
+      assert.strictEqual(schedBody.lead.category, 'cita');
 
       // 1. Now Vendedor advances none -> cita freely without password
       const toCita = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
@@ -993,11 +999,11 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.ok(
         leadLogs.some(
           (l) =>
-            l.action === 'lead_status_advanced' &&
-            l.fromState === 'Sin clasificar' &&
-            l.toState === 'Cita'
+            l.action === 'telemarketing_called' &&
+            l.fromState === 'Pendiente' &&
+            l.toState === 'Agendado'
         ),
-        'Expected none -> cita log'
+        'Expected telemarketing_called log'
       );
       assert.ok(
         leadLogs.some(

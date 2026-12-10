@@ -21,17 +21,20 @@ import {
 import type {
   AppSettings,
   AppState,
+  EventItem,
   GiftThemeId,
   AiSecurityQuestionChallenge,
   QrStyleId,
   ReferralPrizeRule,
   SecurityAlertStatus,
+  TimeSlot,
   UserAccount,
   UserRole,
 } from '../types/app';
 import {
   bulkUpdateSecurityAlerts,
   createAccount,
+  createEvent,
   createGift,
   createLead,
   createQrCode,
@@ -89,7 +92,11 @@ import {
   type DatePreset,
 } from '../components/dashboard/MetricsFilterBar';
 import { ReposoProspectsSection } from '../components/dashboard/ReposoProspectsSection';
-import { ProspectsManager, type LeadUpdatePayload } from '../components/dashboard/ProspectsManager';
+import {
+  ProspectsManager,
+  type LeadUpdatePayload,
+  type ManualLeadCreatePayload,
+} from '../components/dashboard/ProspectsManager';
 import { TelemarketingProspectsView } from '../components/dashboard/TelemarketingProspectsView';
 import { GiftsEditor } from '../components/dashboard/GiftsEditor';
 import { QrStudioPanel } from '../components/dashboard/QrStudioPanel';
@@ -148,6 +155,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [ambassadorFilter, setAmbassadorFilter] = useState<string>('all');
+  const [leaderFilter, setLeaderFilter] = useState<string>('all');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
+  const [appointmentDateFilter, setAppointmentDateFilter] = useState<string | null>(null);
+  const [appointmentSlotFilter, setAppointmentSlotFilter] = useState<TimeSlot | null>(null);
 
   // Vendedor quick QR card UI state
   const [vendedorCopied, setVendedorCopied] = useState(false);
@@ -328,7 +339,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setPasswordInput('');
       setAuthLoading(false);
       setLockoutSeconds(0);
-      setAuthError(detail?.message || 'Tu sesión fue cerrada por un administrador.');
+      setAuthError(detail?.message || 'Tu sesión fue cerrada por un líder.');
       setSecurityStage('filter1_credentials');
     };
     window.addEventListener(DSB_SESSION_REVOKED_EVENT, handleSessionRevoked);
@@ -588,6 +599,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setDateFrom('');
     setDateTo('');
     setAmbassadorFilter('all');
+    setLeaderFilter('all');
+    setSourceFilter('all');
+    setAppointmentDateFilter(null);
+    setAppointmentSlotFilter(null);
     setPreAuthToken(null);
     setPasswordInput('');
     setPinInput('');
@@ -744,18 +759,145 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     currentUser?.userId,
   ]);
 
-  const filteredLeads = useMemo(() => {
-    return appState.leads.filter((lead) => {
+  // AI Manager Leader Filter Scoping
+  const { leaderScopedAccounts, leaderScopedReferrers, leaderScopedLeads, leaderScopedEvents } =
+    useMemo(() => {
+      const allReferrers = appState.referrers ?? [];
+      const allEvents = appState.events ?? [];
+      if (userRole !== 'ai_manager' || leaderFilter === 'all') {
+        return {
+          leaderScopedAccounts: accounts,
+          leaderScopedReferrers: allReferrers,
+          leaderScopedLeads: appState.leads,
+          leaderScopedEvents: allEvents,
+        };
+      }
+
+      const scopedAccounts = accounts.filter(
+        (acc) => acc.id === leaderFilter || acc.leaderAccountId === leaderFilter
+      );
+      const vendedorIds = new Set(
+        scopedAccounts.filter((acc) => acc.role === 'vendedor').map((acc) => acc.id)
+      );
+      const vendedorTags = new Set(
+        scopedAccounts
+          .filter((acc) => acc.role === 'vendedor')
+          .map((acc) => acc.tag.trim().toUpperCase())
+          .filter(Boolean)
+      );
+
+      const scopedReferrers = allReferrers.filter((ref) => {
+        if (ref.leaderAccountId === leaderFilter) return true;
+        if (ref.accountId && vendedorIds.has(ref.accountId)) return true;
+        if (ref.ownerVendedorAccountId && vendedorIds.has(ref.ownerVendedorAccountId)) return true;
+        if (ref.ownerVendedorTag && vendedorTags.has(ref.ownerVendedorTag.trim().toUpperCase())) {
+          return true;
+        }
+        return false;
+      });
+      const scopedRefIds = new Set(scopedReferrers.map((r) => r.id));
+      const scopedRefCodes = new Set(
+        scopedReferrers.map((r) => r.code.trim().toUpperCase()).filter(Boolean)
+      );
+
+      const scopedLeads = appState.leads.filter((lead) => {
+        if (lead.leaderAccountId === leaderFilter) return true;
+        if (lead.ownerVendedorAccountId && vendedorIds.has(lead.ownerVendedorAccountId)) return true;
+        if (lead.referrerId && scopedRefIds.has(lead.referrerId)) return true;
+        const code = (lead.referralCode || '').trim().toUpperCase();
+        if (code && (scopedRefCodes.has(code) || vendedorTags.has(code))) return true;
+        return false;
+      });
+
+      const scopedEvents = allEvents.filter(
+        (ev) => !ev.leaderAccountId || ev.leaderAccountId === leaderFilter
+      );
+
+      return {
+        leaderScopedAccounts: scopedAccounts,
+        leaderScopedReferrers: scopedReferrers,
+        leaderScopedLeads: scopedLeads,
+        leaderScopedEvents: scopedEvents,
+      };
+    }, [userRole, leaderFilter, accounts, appState.referrers, appState.leads, appState.events]);
+
+  const leadsBeforeCalendarFilter = useMemo(() => {
+    return leaderScopedLeads.filter((lead) => {
       if (!isTimestampInRange(lead.createdAt, dateBounds)) return false;
-      return matchesChannelFilter(lead.referrerId, lead.referralCode, false);
+      if (!matchesChannelFilter(lead.referrerId, lead.referralCode, false)) return false;
+      if (sourceFilter === 'general') {
+        if (lead.leadSourceType === 'event' || Boolean(lead.eventId)) return false;
+      } else if (sourceFilter.startsWith('event:')) {
+        const targetEventId = sourceFilter.slice('event:'.length);
+        if (lead.eventId !== targetEventId) return false;
+      }
+      return true;
     });
-  }, [appState.leads, dateBounds, matchesChannelFilter]);
+  }, [leaderScopedLeads, dateBounds, matchesChannelFilter, sourceFilter]);
+
+  const filteredLeads = useMemo(() => {
+    return leadsBeforeCalendarFilter.filter((lead) => {
+      if (appointmentDateFilter) {
+        const leadDate = (lead.appointmentDate || '').slice(0, 10);
+        if (leadDate !== appointmentDateFilter) return false;
+      }
+      if (appointmentSlotFilter) {
+        if (lead.appointmentSlot !== appointmentSlotFilter) return false;
+      }
+      return true;
+    });
+  }, [leadsBeforeCalendarFilter, appointmentDateFilter, appointmentSlotFilter]);
+
+  // Vendedor Visibility Split: scheduled/classified leads in ProspectsManager; pending/reposo counted in Telemarketing queue indicator
+  const {
+    vendedorVisibleLeads,
+    vendedorQueueCount,
+    vendedorPendingQueueCount,
+    vendedorReposoQueueCount,
+  } = useMemo(() => {
+    if (userRole !== 'vendedor') {
+      return {
+        vendedorVisibleLeads: filteredLeads,
+        vendedorQueueCount: 0,
+        vendedorPendingQueueCount: 0,
+        vendedorReposoQueueCount: 0,
+      };
+    }
+    const visible: typeof filteredLeads = [];
+    let pendingCount = 0;
+    let reposoCount = 0;
+    for (const lead of filteredLeads) {
+      const outcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+      if (outcome === 'scheduled' || lead.category !== 'none') {
+        visible.push(lead);
+      } else if (outcome === 'not_scheduled') {
+        reposoCount += 1;
+      } else {
+        pendingCount += 1;
+      }
+    }
+    return {
+      vendedorVisibleLeads: visible,
+      vendedorQueueCount: pendingCount + reposoCount,
+      vendedorPendingQueueCount: pendingCount,
+      vendedorReposoQueueCount: reposoCount,
+    };
+  }, [userRole, filteredLeads]);
+
+  const handleLeaderFilterChange = (nextLeaderId: string) => {
+    setLeaderFilter(nextLeaderId);
+    setAmbassadorFilter('all');
+  };
 
   const handleClearGlobalFilters = () => {
     setDatePreset('all');
     setDateFrom('');
     setDateTo('');
     setAmbassadorFilter('all');
+    setLeaderFilter('all');
+    setSourceFilter('all');
+    setAppointmentDateFilter(null);
+    setAppointmentSlotFilter(null);
   };
 
   // Mutation Handlers
@@ -764,14 +906,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     onStateChange(res.state);
   };
 
-  const handleCreateManualLead = async (payload: {
+  const handleCreateEvent = async (payload: {
     name: string;
-    phone: string;
-    address: string;
-    giftId: string;
-    referrerId?: string | null;
-    referralCode?: string | null;
-  }) => {
+    eventDate?: string | null;
+    location?: string | null;
+    description?: string | null;
+  }): Promise<EventItem | null> => {
+    const res = await createEvent({
+      ...payload,
+      ...(userRole === 'ai_manager' && leaderFilter !== 'all'
+        ? { leaderAccountId: leaderFilter }
+        : {}),
+    });
+    onStateChange(res.state);
+    return res.event ?? null;
+  };
+
+  const handleCreateManualLead = async (payload: ManualLeadCreatePayload) => {
     const chosen = appState.gifts.find((g) => g.id === payload.giftId);
     const res = await createLead({
       name: payload.name,
@@ -783,7 +934,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       giftVisualKey: chosen?.visualKey || null,
       referrerId: payload.referrerId || null,
       referralCode: payload.referralCode || null,
-      notes: 'Registrado manualmente desde Dashboard Operativo.',
+      leadSourceType: payload.leadSourceType ?? 'general',
+      eventId: payload.eventId ?? null,
+      eventName: payload.eventName ?? null,
+      qualification: payload.qualification ?? null,
+      notes: payload.notes ?? '',
     });
     onStateChange(res.state);
   };
@@ -933,6 +1088,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setDateFrom('');
     setDateTo('');
     setAmbassadorFilter('all');
+    setLeaderFilter('all');
+    setSourceFilter('all');
+    setAppointmentDateFilter(null);
+    setAppointmentSlotFilter(null);
     setKpiFilter('all');
     setActiveTab('overview');
   };
@@ -1286,11 +1445,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="relative z-10 space-y-2.5 sm:space-y-4 text-center"
                   autoComplete="off"
                 >
-                  {/* Brushed Crimson + Champagne Admin Sovereign Pill */}
+                  {/* Brushed Crimson + Champagne Líder Sovereign Pill */}
                   <div className="flex justify-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A24A]/32 bg-[#5C0A17]/50 px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.14em] sm:tracking-[0.16em] text-[#E9D7B0] shadow-inner">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A24A]/32 bg-[#5C0A17]/50 px-3 py-1 text-xs font-bold tracking-[0.06em] text-[#E9D7B0] shadow-inner">
                       <RoleSymbolSvg role="admin" className="h-3.5 w-3.5 sm:h-4 sm:w-4" animated={false} />
-                      Comando Central · 2FA
+                      <span className="font-role-fraktur text-sm font-normal">Líder</span> · 2FA
                     </span>
                   </div>
 
@@ -1323,10 +1482,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <div>
                     <h2 className="font-serif text-lg sm:text-2xl font-bold text-[#F5F2EB] tracking-wide">
-                      Caja Fuerte · PIN Admin
+                      Caja Fuerte · PIN de{' '}
+                      <span className="font-role-fraktur font-normal">Líder</span>
                     </h2>
                     <p className="text-[11.5px] sm:text-xs text-[#D5CFC4] mt-0.5">
-                      Marca la combinación numérica de Administrador para ingresar.
+                      Marca la combinación numérica de Líder para ingresar.
                     </p>
                   </div>
 
@@ -1456,9 +1616,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 >
                   {/* Imperial Gold AI Manager Cognitive 2FA Pill */}
                   <div className="flex justify-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5D67B]/45 bg-[#5A3B08]/55 px-3 py-1 text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.14em] sm:tracking-[0.16em] text-[#F7DC88] shadow-inner">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5D67B]/45 bg-[#5A3B08]/55 px-3 py-1 text-xs font-bold tracking-[0.06em] text-[#F7DC88] shadow-inner">
                       <RoleSymbolSvg role="ai_manager" className="h-3.5 w-3.5 sm:h-4 sm:w-4" animated={false} />
-                      AI MANAGER · Verificación Suprema
+                      <span className="font-role-fraktur text-sm font-normal">AI Manager</span> · Verificación Suprema
                     </span>
                   </div>
 
@@ -1721,9 +1881,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#E5CF92]">
+                            <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold tracking-[0.06em] text-[#E5CF92]">
                               <RoleSymbolSvg role="vendedor" className="h-3.5 w-3.5 shrink-0" animated={false} />
-                              Vanguardia Comercial · Vendedor
+                              Vanguardia Comercial ·{' '}
+                              <span className="font-role-fraktur text-sm font-normal">Vendedor</span>
                             </span>
                             {vendedorTag && (
                               <span className="rounded-md bg-[#C8A85B]/18 border border-[#C8A85B]/55 px-1.5 sm:px-2 py-0.5 font-mono text-[10.5px] sm:text-[11px] font-bold text-[#F3E2B3] shadow-2xs">
@@ -1848,6 +2009,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onAmbassadorFilterChange={setAmbassadorFilter}
                     vendedorDirectTag={vendedorTag}
                     referrers={appState.referrers ?? []}
+                    leads={leadsBeforeCalendarFilter}
+                    events={appState.events ?? []}
+                    sourceFilter={sourceFilter}
+                    onSourceFilterChange={setSourceFilter}
+                    appointmentDateFilter={appointmentDateFilter}
+                    onAppointmentDateFilterChange={setAppointmentDateFilter}
+                    appointmentSlotFilter={appointmentSlotFilter}
+                    onAppointmentSlotFilterChange={setAppointmentSlotFilter}
                     totalLeadsCount={appState.leads.length}
                     filteredLeadsCount={filteredLeads.length}
                     onClearFilters={handleClearGlobalFilters}
@@ -1870,8 +2039,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   />
 
                   <ProspectsManager
-                    leads={filteredLeads}
+                    leads={vendedorVisibleLeads}
                     gifts={appState.gifts}
+                    events={appState.events ?? []}
                     referrers={appState.referrers ?? []}
                     userRole="vendedor"
                     currentUser={currentUser}
@@ -1882,6 +2052,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onUpdateLead={handleUpdateLead}
                     onCreateManualLead={handleCreateManualLead}
                     onBusyChange={setProspectsBusy}
+                    telemarketingQueueCount={vendedorQueueCount}
+                    telemarketingPendingCount={vendedorPendingQueueCount}
+                    telemarketingReposoCount={vendedorReposoQueueCount}
                   />
                 </motion.div>
               )}
@@ -1928,9 +2101,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     showAmbassadorFilter
                     ambassadorFilter={ambassadorFilter}
                     onAmbassadorFilterChange={setAmbassadorFilter}
-                    accounts={accounts}
-                    referrers={appState.referrers ?? []}
-                    totalLeadsCount={appState.leads.length}
+                    accounts={leaderScopedAccounts}
+                    allAccounts={accounts}
+                    referrers={leaderScopedReferrers}
+                    leads={leadsBeforeCalendarFilter}
+                    events={leaderScopedEvents}
+                    sourceFilter={sourceFilter}
+                    onSourceFilterChange={setSourceFilter}
+                    leaderFilter={leaderFilter}
+                    onLeaderFilterChange={
+                      userRole === 'ai_manager' ? handleLeaderFilterChange : undefined
+                    }
+                    appointmentDateFilter={appointmentDateFilter}
+                    onAppointmentDateFilterChange={setAppointmentDateFilter}
+                    appointmentSlotFilter={appointmentSlotFilter}
+                    onAppointmentSlotFilterChange={setAppointmentSlotFilter}
+                    totalLeadsCount={leaderScopedLeads.length}
                     filteredLeadsCount={filteredLeads.length}
                     onClearFilters={handleClearGlobalFilters}
                     userRole={userRole}
@@ -1948,8 +2134,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <ReposoProspectsSection
                     leads={filteredLeads}
-                    referrers={appState.referrers ?? []}
-                    accounts={accounts}
+                    referrers={leaderScopedReferrers}
+                    accounts={leaderScopedAccounts}
                     userRole={userRole}
                     onUpdateLead={handleUpdateLead}
                     onBusyChange={setReposoBusy}
@@ -1958,15 +2144,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <ProspectsManager
                     leads={filteredLeads}
                     gifts={appState.gifts}
-                    referrers={appState.referrers ?? []}
-                    accounts={accounts}
+                    events={leaderScopedEvents}
+                    referrers={leaderScopedReferrers}
+                    accounts={leaderScopedAccounts}
                     userRole={userRole}
+                    currentUser={currentUser}
                     hideOriginFilter
                     defaultTicketAmount={appState.settings.defaultTicketAmount}
                     activeFilter={kpiFilter}
                     onFilterChange={setKpiFilter}
                     onUpdateLead={handleUpdateLead}
                     onCreateManualLead={handleCreateManualLead}
+                    onCreateEvent={handleCreateEvent}
                     onDeleteLead={handleDeleteLead}
                     onBusyChange={setProspectsBusy}
                   />

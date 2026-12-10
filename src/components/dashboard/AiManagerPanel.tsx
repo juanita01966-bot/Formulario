@@ -51,6 +51,7 @@ import {
   DEFAULT_PROCESS_CONTROLS,
   aiManagerClearActivity,
   aiManagerPurgeAlerts,
+  aiManagerReassignAccountLeader,
   aiManagerReassignEmbajador,
   aiManagerRevokeSessions,
   aiManagerUpdateAccountCredentials,
@@ -164,12 +165,12 @@ function getRoleBadgeMeta(role: UserRole): { label: string; className: string } 
   switch (role) {
     case 'ai_manager':
       return {
-        label: 'AI MANAGER',
+        label: 'AI Manager',
         className: 'bg-[#C8962E]/16 text-[#8A5610] border-[#C8962E]/40',
       };
     case 'admin':
       return {
-        label: 'Admin',
+        label: 'Líder',
         className: 'bg-rose-500/12 text-[#8B0018] border-rose-500/30',
       };
     case 'telemarketing':
@@ -218,11 +219,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     setPauseMessage(currentControls.publicFormDisabledMessage);
   }, [currentControls.publicFormDisabledTitle, currentControls.publicFormDisabledMessage]);
 
-  // Accounts & Admins state
+  // Accounts & Leaders state
   const [accountSearch, setAccountSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<AccountFilterRole>('all');
   const [otherAccountsPage, setOtherAccountsPage] = useState(1);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [selectedLeaderTargets, setSelectedLeaderTargets] = useState<Record<string, string>>({});
+  const [reassigningLeaderId, setReassigningLeaderId] = useState<string | null>(null);
+  const [confirmLeaderReassign, setConfirmLeaderReassign] = useState<{
+    account: UserAccount;
+    targetLeaderId: string | null;
+    targetLeaderName: string;
+    currentLeaderName: string;
+  } | null>(null);
 
   // Edit Credentials Modal (ZERO password confirmation)
   const [editingAccount, setEditingAccount] = useState<UserAccount | null>(null);
@@ -402,6 +411,82 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     () => allAccounts.filter((acc) => acc.role === 'admin'),
     [allAccounts]
   );
+
+  const leaderNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const acc of adminAccounts) {
+      map.set(acc.id, acc.displayName || acc.username);
+    }
+    return map;
+  }, [adminAccounts]);
+
+  const resolveAccountLeaderName = useCallback(
+    (acc: UserAccount): { label: string; isGlobal: boolean; isUnassigned: boolean } => {
+      if (acc.leaderName?.trim()) {
+        return { label: acc.leaderName.trim(), isGlobal: false, isUnassigned: false };
+      }
+      if (acc.leaderAccountId) {
+        const found = leaderNameById.get(acc.leaderAccountId);
+        if (found) return { label: found, isGlobal: false, isUnassigned: false };
+      }
+      if (acc.role === 'telemarketing') {
+        return { label: 'Global (Todos)', isGlobal: true, isUnassigned: false };
+      }
+      return { label: 'Sin asignar', isGlobal: false, isUnassigned: true };
+    },
+    [leaderNameById]
+  );
+
+  const leaderHierarchyStats = useMemo(() => {
+    const stats = new Map<
+      string,
+      { vendedores: number; telemarketing: number; embajadores: number; prospectos: number }
+    >();
+    const vendedorLeaderMap = new Map<string, string>();
+    const referrerLeaderMap = new Map<string, string>();
+
+    for (const leader of adminAccounts) {
+      stats.set(leader.id, { vendedores: 0, telemarketing: 0, embajadores: 0, prospectos: 0 });
+    }
+
+    for (const acc of allAccounts) {
+      if (!acc.leaderAccountId || !stats.has(acc.leaderAccountId)) continue;
+      const bucket = stats.get(acc.leaderAccountId)!;
+      if (acc.role === 'vendedor') {
+        bucket.vendedores += 1;
+        vendedorLeaderMap.set(acc.id, acc.leaderAccountId);
+      } else if (acc.role === 'telemarketing') {
+        bucket.telemarketing += 1;
+      }
+    }
+
+    for (const ref of appState.referrers ?? []) {
+      const resolvedLeader =
+        (ref.leaderAccountId && stats.has(ref.leaderAccountId) ? ref.leaderAccountId : null) ||
+        (ref.ownerVendedorAccountId ? vendedorLeaderMap.get(ref.ownerVendedorAccountId) || null : null) ||
+        (ref.accountId ? vendedorLeaderMap.get(ref.accountId) || null : null);
+      if (resolvedLeader && stats.has(resolvedLeader)) {
+        referrerLeaderMap.set(ref.id, resolvedLeader);
+        if (ref.partnerType === 'embajador') {
+          stats.get(resolvedLeader)!.embajadores += 1;
+        }
+      }
+    }
+
+    for (const lead of appState.leads) {
+      const resolvedLeader =
+        (lead.leaderAccountId && stats.has(lead.leaderAccountId) ? lead.leaderAccountId : null) ||
+        (lead.ownerVendedorAccountId
+          ? vendedorLeaderMap.get(lead.ownerVendedorAccountId) || null
+          : null) ||
+        (lead.referrerId ? referrerLeaderMap.get(lead.referrerId) || null : null);
+      if (resolvedLeader && stats.has(resolvedLeader)) {
+        stats.get(resolvedLeader)!.prospectos += 1;
+      }
+    }
+
+    return stats;
+  }, [adminAccounts, allAccounts, appState.referrers, appState.leads]);
 
   const filteredAdmins = useMemo(() => {
     if (roleFilter !== 'all' && roleFilter !== 'admin') return [];
@@ -720,21 +805,55 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
+  const handleConfirmReassignAccountLeader = async () => {
+    if (!confirmLeaderReassign || reassigningLeaderId) return;
+    const { account, targetLeaderId, targetLeaderName } = confirmLeaderReassign;
+    setReassigningLeaderId(account.id);
+    try {
+      const res = await aiManagerReassignAccountLeader(account.id, targetLeaderId, true);
+      onStateUpdated(res.state);
+      setSelectedLeaderTargets((prev) => {
+        if (!(account.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[account.id];
+        return next;
+      });
+      setConfirmLeaderReassign(null);
+      const cascadeSummary =
+        account.role === 'vendedor'
+          ? ` (${res.movedReferrersCount} embajadores, ${res.movedLeadsCount} prospectos y ${res.movedQrsCount} QRs actualizados)`
+          : '';
+      showToast(
+        'success',
+        res.message ||
+          `${account.displayName} reasignado a ${targetLeaderName}${cascadeSummary}.`
+      );
+      void loadHealth();
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo reasignar el Líder de esta cuenta.'
+      );
+    } finally {
+      setReassigningLeaderId(null);
+    }
+  };
+
   const handleCreateAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingAdmin) return;
     const username = newAdminUsername.trim();
     const displayName = newAdminDisplayName.trim();
-    const tag = newAdminTag.trim().toUpperCase() || `ADMIN-${username.toUpperCase().slice(0, 8)}`;
+    const tag = newAdminTag.trim().toUpperCase() || `LIDER-${username.toUpperCase().slice(0, 8)}`;
     const password = newAdminPassword;
     const pin = newAdminPin.trim();
 
     if (!username || !displayName) {
-      showToast('error', 'Ingresa el usuario y nombre visible del Administrador.');
+      showToast('error', 'Ingresa el usuario y nombre visible del Líder.');
       return;
     }
     if (password.length < 8) {
-      showToast('error', 'La contraseña del Administrador debe tener al menos 8 caracteres.');
+      showToast('error', 'La contraseña del Líder debe tener al menos 8 caracteres.');
       return;
     }
     if (!/^\d{4,8}$/.test(pin)) {
@@ -767,12 +886,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       setNewAdminTag('');
       setNewAdminPassword('');
       setNewAdminPin('');
-      showToast('success', `Administrador "${displayName}" creado sin contraseña maestra.`);
+      showToast('success', `Líder "${displayName}" creado sin contraseña maestra.`);
       void loadHealth();
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error ? err.message : 'No se pudo crear la cuenta de Administrador.'
+        err instanceof Error ? err.message : 'No se pudo crear la cuenta de Líder.'
       );
     } finally {
       setCreatingAdmin(false);
@@ -919,7 +1038,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
   const healthCounts = health?.counts;
   const kpiCards = [
-    { label: 'Admins', value: healthCounts?.admins ?? roleCounts.admins },
+    { label: 'Líderes', value: healthCounts?.admins ?? roleCounts.admins },
     { label: 'Vendedores', value: healthCounts?.vendedores ?? roleCounts.vendedores },
     { label: 'Telemarketing', value: healthCounts?.telemarketing ?? roleCounts.telemarketing },
     {
@@ -954,7 +1073,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     badge?: string | number;
   }> = [
     { id: 'public_controls', label: 'Control Público', icon: Sliders },
-    { id: 'admins_access', label: 'Admins y Accesos', icon: Users, badge: roleCounts.admins },
+    { id: 'admins_access', label: 'Líderes y Accesos', icon: Users, badge: roleCounts.admins },
     {
       id: 'embajadores_transfer',
       label: 'Embajadores y Traspasos',
@@ -1279,7 +1398,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 {(
                   [
                     { id: 'all', label: `Todos (${allAccounts.filter((a) => a.role !== 'ai_manager').length})` },
-                    { id: 'admin', label: `Admins (${roleCounts.admins})` },
+                    { id: 'admin', label: `Líderes (${roleCounts.admins})` },
                     { id: 'vendedor', label: `Vendedores (${roleCounts.vendedores})` },
                     { id: 'telemarketing', label: `TMK (${roleCounts.telemarketing})` },
                   ] as Array<{ id: AccountFilterRole; label: string }>
@@ -1318,73 +1437,123 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/50 hover:brightness-105 transition-all cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                Crear Administrador
+                Crear Líder
               </button>
             </div>
           </div>
 
-          {/* Prominent Administrators Section */}
+          {/* Prominent Leaders Section */}
           {(roleFilter === 'all' || roleFilter === 'admin') && (
             <div className="dsb-glass rounded-[22px] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <Crown className="h-4 w-4 text-[#8A5610]" />
                   <h3 className="font-serif text-base font-bold text-[#22150E]">
-                    Cuentas Administradoras ({filteredAdmins.length})
+                    Cuentas de Líder ({filteredAdmins.length})
                   </h3>
                 </div>
                 <span className="text-[11px] font-semibold text-[#6B5447]">
-                  Control exclusivo AI Manager (Clave + PIN 2FA)
+                  Control exclusivo AI Manager (Clave + PIN 2FA · Jerarquía aislada)
                 </span>
               </div>
 
               {filteredAdmins.length === 0 ? (
                 <p className="text-xs text-[#6B5447] py-3 text-center">
-                  No se encontraron cuentas administradoras con ese filtro.
+                  No se encontraron cuentas de Líder con ese filtro.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {filteredAdmins.map((admin) => {
                     const isBusy = busyAccountId === admin.id;
+                    const hStats = leaderHierarchyStats.get(admin.id) || {
+                      vendedores: 0,
+                      telemarketing: 0,
+                      embajadores: 0,
+                      prospectos: 0,
+                    };
                     return (
                       <div
                         key={admin.id}
                         className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/28 p-3.5 flex flex-col justify-between gap-3"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-bold text-[#22150E] truncate">
-                                {admin.displayName}
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-sm font-bold text-[#22150E] truncate">
+                                  {admin.displayName}
+                                </span>
+                                <span
+                                  data-dsb-role-label="admin"
+                                  className="rounded-md border border-rose-500/30 bg-rose-500/12 px-2 py-0.5 font-role-fraktur text-[13.5px] text-[#8B0018]"
+                                >
+                                  Líder
+                                </span>
+                                <span className="rounded-md border border-[#C8962E]/35 bg-[#C8962E]/14 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
+                                  {admin.tag}
+                                </span>
+                              </div>
+                              <p className="text-xs font-mono text-[#6B5447] mt-0.5">
+                                @{admin.username}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                                  admin.hasPin
+                                    ? 'border-[#C8962E]/35 bg-[#C8962E]/12 text-[#8A5610]'
+                                    : 'border-slate-400/30 bg-slate-500/10 text-slate-500'
+                                }`}
+                              >
+                                {admin.hasPin ? 'PIN 2FA' : 'Sin PIN'}
                               </span>
-                              <span className="rounded-md border border-[#C8962E]/35 bg-[#C8962E]/14 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
-                                {admin.tag}
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                                  admin.active
+                                    ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700'
+                                    : 'border-rose-500/30 bg-rose-500/12 text-rose-700'
+                                }`}
+                              >
+                                {admin.active ? 'Activo' : 'Inactivo'}
                               </span>
                             </div>
-                            <p className="text-xs font-mono text-[#6B5447] mt-0.5">
-                              @{admin.username}
-                            </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                                admin.hasPin
-                                  ? 'border-[#C8962E]/35 bg-[#C8962E]/12 text-[#8A5610]'
-                                  : 'border-slate-400/30 bg-slate-500/10 text-slate-500'
-                              }`}
-                            >
-                              {admin.hasPin ? 'PIN 2FA' : 'Sin PIN'}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                                admin.active
-                                  ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700'
-                                  : 'border-rose-500/30 bg-rose-500/12 text-rose-700'
-                              }`}
-                            >
-                              {admin.active ? 'Activo' : 'Inactivo'}
-                            </span>
+                          {/* Per-Leader Hierarchy Counts */}
+                          <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
+                            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-1.5 py-1.5">
+                              <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
+                                Vendedores
+                              </span>
+                              <strong className="font-mono text-xs font-extrabold text-[#22150E]">
+                                {hStats.vendedores}
+                              </strong>
+                            </div>
+                            <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/8 px-1.5 py-1.5">
+                              <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
+                                TMK
+                              </span>
+                              <strong className="font-mono text-xs font-extrabold text-[#22150E]">
+                                {hStats.telemarketing}
+                              </strong>
+                            </div>
+                            <div className="rounded-xl border border-[#C8962E]/25 bg-[#C8962E]/10 px-1.5 py-1.5">
+                              <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
+                                Embaj.
+                              </span>
+                              <strong className="font-mono text-xs font-extrabold text-[#22150E]">
+                                {hStats.embajadores}
+                              </strong>
+                            </div>
+                            <div className="rounded-xl border border-rose-500/20 bg-rose-500/8 px-1.5 py-1.5">
+                              <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
+                                Prospectos
+                              </span>
+                              <strong className="font-mono text-xs font-extrabold text-[#22150E]">
+                                {hStats.prospectos}
+                              </strong>
+                            </div>
                           </div>
                         </div>
 
@@ -1468,68 +1637,151 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   No hay cuentas operativas que coincidan con el filtro.
                 </p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {pagedNonAdmins.map((acc) => {
                     const roleBadge = getRoleBadgeMeta(acc.role);
-                    const isBusy = busyAccountId === acc.id;
+                    const isBusy = busyAccountId === acc.id || reassigningLeaderId === acc.id;
+                    const currentLeaderInfo = resolveAccountLeaderName(acc);
+                    const currentLeaderId = acc.leaderAccountId || '';
+                    const selectedLeaderId =
+                      acc.id in selectedLeaderTargets ? selectedLeaderTargets[acc.id] : currentLeaderId;
+                    const leaderUnchanged = selectedLeaderId === currentLeaderId;
+                    const targetLeaderName = selectedLeaderId
+                      ? leaderNameById.get(selectedLeaderId) || selectedLeaderId
+                      : acc.role === 'telemarketing'
+                        ? 'Global (Todos los Líderes)'
+                        : 'Sin Líder asignado';
+
                     return (
                       <div
                         key={acc.id}
-                        className="dsb-glass-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-white/15 px-3.5 py-2.5"
+                        className="dsb-glass-subtle flex flex-col gap-2.5 rounded-2xl border border-white/15 px-3.5 py-3"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold shrink-0 ${roleBadge.className}`}
-                          >
-                            {roleBadge.label}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs sm:text-sm font-bold text-[#22150E] truncate">
-                                {acc.displayName}
-                              </span>
-                              <span className="font-mono text-[11px] text-[#6B5447]">
-                                @{acc.username}
-                              </span>
-                              <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#594133]">
-                                {acc.tag}
-                              </span>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              data-dsb-role-label={acc.role}
+                              className={`rounded-lg border px-2.5 py-0.5 font-role-fraktur text-[13.5px] shrink-0 ${roleBadge.className}`}
+                            >
+                              {roleBadge.label}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs sm:text-sm font-bold text-[#22150E] truncate">
+                                  {acc.displayName}
+                                </span>
+                                <span className="font-mono text-[11px] text-[#6B5447]">
+                                  @{acc.username}
+                                </span>
+                                <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#594133]">
+                                  {acc.tag}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+                                    currentLeaderInfo.isGlobal
+                                      ? 'border-sky-400/35 bg-sky-500/10 text-[#0B4F6C]'
+                                      : currentLeaderInfo.isUnassigned
+                                        ? 'border-amber-400/40 bg-amber-500/12 text-[#8A5610]'
+                                        : 'border-rose-500/25 bg-rose-500/10 text-[#8B0018]'
+                                  }`}
+                                >
+                                  <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
+                                  {currentLeaderInfo.label}
+                                </span>
+                              </div>
                             </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openEditCredentialsModal(acc)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              Clave
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleRevokeSession(acc)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-500/18 cursor-pointer disabled:opacity-50"
+                            >
+                              <LogOut className="h-3 w-3" />
+                              Expulsar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleAccountActive(acc)}
+                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                                acc.active
+                                  ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18'
+                                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/18'
+                              }`}
+                            >
+                              <Power className="h-3 w-3" />
+                              {acc.active ? 'Desactivar' : 'Activar'}
+                            </button>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => openEditCredentialsModal(acc)}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
-                          >
-                            <KeyRound className="h-3 w-3" />
-                            Clave
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleRevokeSession(acc)}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-500/18 cursor-pointer disabled:opacity-50"
-                          >
-                            <LogOut className="h-3 w-3" />
-                            Expulsar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleAccountActive(acc)}
-                            className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                              acc.active
-                                ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18'
-                                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/18'
-                            }`}
-                          >
-                            <Power className="h-3 w-3" />
-                            {acc.active ? 'Desactivar' : 'Activar'}
-                          </button>
+                        {/* 1-Click Leader Reassignment Control */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15">
+                          <span className="text-[11px] font-semibold text-[#6B5447]">
+                            {acc.role === 'vendedor'
+                              ? 'Reasignar equipo de Líder (cascada a embajadores, prospectos y QRs):'
+                              : 'Asignación de Líder (o Global para todos los Líderes):'}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <select
+                              aria-label={`Líder destino para ${acc.displayName}`}
+                              disabled={isBusy}
+                              value={selectedLeaderId}
+                              onChange={(e) =>
+                                setSelectedLeaderTargets((prev) => ({
+                                  ...prev,
+                                  [acc.id]: e.target.value,
+                                }))
+                              }
+                              className="min-h-[36px] min-w-[170px] rounded-xl border border-[#C8962E]/30 bg-white/85 px-2.5 py-1 text-xs font-semibold text-[#22150E] focus:border-[#C8962E] focus:outline-none cursor-pointer disabled:opacity-60"
+                            >
+                              {acc.role === 'telemarketing' ? (
+                                <option value="">Global (Todos los Líderes)</option>
+                              ) : (
+                                <option value="">Sin Líder específico</option>
+                              )}
+                              {adminAccounts.map((leader) => (
+                                <option key={leader.id} value={leader.id}>
+                                  {leader.displayName} (@{leader.username})
+                                  {leader.active ? '' : ' · Inactivo'}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isBusy || leaderUnchanged}
+                              onClick={() =>
+                                setConfirmLeaderReassign({
+                                  account: acc,
+                                  targetLeaderId: selectedLeaderId || null,
+                                  targetLeaderName,
+                                  currentLeaderName: currentLeaderInfo.label,
+                                })
+                              }
+                              data-preserve-surface={!leaderUnchanged && !isBusy ? 'true' : undefined}
+                              data-dsb-disabled-control={leaderUnchanged || isBusy ? 'true' : undefined}
+                              className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold transition-all ${
+                                leaderUnchanged || isBusy
+                                  ? 'border border-stone-300/80 bg-stone-100/80 text-stone-500 cursor-not-allowed'
+                                  : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border border-[#F5D67B]/55 shadow-sm hover:brightness-105 cursor-pointer'
+                              }`}
+                            >
+                              <ArrowRightLeft className="h-3 w-3 shrink-0" />
+                              Reasignar Líder
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1654,7 +1906,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         Todos los vendedores ({embajadorRows.length})
                       </option>
                       <option value="__direct__">
-                        Ciprian Directo ({embajadorOwnerCounts.direct})
+                        Líder Directo ({embajadorOwnerCounts.direct})
                       </option>
                       {vendedorAccounts.map((v) => (
                         <option key={v.id} value={v.id}>
@@ -1787,6 +2039,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               <span className="text-sm font-bold text-[#22150E] break-words">
                                 {embajador.name}
                               </span>
+                              <span
+                                data-dsb-role-label="embajador"
+                                className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-amber-50 px-2 py-0.5 font-role-fraktur text-[13px] text-[#8A5610]"
+                              >
+                                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                Embajador
+                              </span>
                               <span className="inline-flex items-center gap-1 rounded-md border border-[#C8962E]/35 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
                                 <QrCode className="h-2.5 w-2.5 shrink-0" />
                                 {embajador.code}
@@ -1802,18 +2061,46 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               </span>
                             </div>
 
-                            {/* Current owner badge */}
+                            {/* Current hierarchy chain: Líder → Vendedor */}
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                                  owner.isDirect
-                                    ? 'border-amber-300 bg-amber-50 text-[#8A5610]'
-                                    : 'border-emerald-500/30 bg-emerald-50 text-emerald-800'
-                                }`}
-                              >
-                                Vendedor actual: {owner.name}
-                                {owner.tag ? ` (${owner.tag})` : ''}
-                              </span>
+                              {(() => {
+                                const ownerAcc = owner.accountId
+                                  ? allAccounts.find((a) => a.id === owner.accountId)
+                                  : null;
+                                const embLeaderName =
+                                  embajador.leaderName ||
+                                  (embajador.leaderAccountId
+                                    ? leaderNameById.get(embajador.leaderAccountId)
+                                    : null) ||
+                                  ownerAcc?.leaderName ||
+                                  (ownerAcc?.leaderAccountId
+                                    ? leaderNameById.get(ownerAcc.leaderAccountId)
+                                    : null);
+                                return (
+                                  <>
+                                    {embLeaderName && (
+                                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold text-[#8B0018]">
+                                        <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
+                                        {embLeaderName}
+                                        {!owner.isDirect && <span className="opacity-65">→</span>}
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                        owner.isDirect
+                                          ? 'border-amber-300 bg-amber-50 text-[#8A5610]'
+                                          : 'border-emerald-500/30 bg-emerald-50 text-emerald-800'
+                                      }`}
+                                    >
+                                      {owner.isDirect
+                                        ? embLeaderName
+                                          ? `Líder Directo (${embLeaderName})`
+                                          : 'Líder Directo'
+                                        : `Vendedor: ${owner.name}${owner.tag ? ` (${owner.tag})` : ''}`}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                             </div>
 
                             {/* Compact metric chips */}
@@ -1852,7 +2139,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             }
                             className="w-full sm:flex-1 lg:w-[220px] min-h-[40px] rounded-xl border border-[#C8962E]/30 bg-white/85 px-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#C8962E] focus:outline-none cursor-pointer disabled:opacity-60"
                           >
-                            <option value="">Ciprian Directo (sin vendedor)</option>
+                            <option value="">Líder Directo (sin vendedor)</option>
                             {vendedorAccounts.map((v) => (
                               <option key={v.id} value={v.id}>
                                 {v.displayName} ({v.tag}){v.active ? '' : ' · Inactivo'}
@@ -2123,9 +2410,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             <div className="flex items-center gap-3.5">
               <RoleSymbolSvg role="ai_manager" className="w-14 h-14 shrink-0" />
               <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#8A5610]">
+                <span
+                  data-dsb-role-label="ai_manager"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-3 py-0.5 font-role-fraktur text-[15px] text-[#8A5610]"
+                >
                   <Sparkles className="h-3 w-3" />
-                  AI MANAGER
+                  AI Manager
                 </span>
                 <h3 className="mt-1 font-serif text-lg font-bold text-[#22150E] truncate">
                   {currentUser?.displayName || 'Juan Orozco'}
@@ -2152,7 +2442,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 <span className="font-bold text-emerald-700">Supremo · 0 Claves</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#6B5447]">Visibilidad ante Admins:</span>
+                <span className="text-[#6B5447]">Visibilidad ante Líderes:</span>
                 <span className="font-bold text-[#22150E]">Oculta (Silenciosa)</span>
               </div>
             </div>
@@ -2540,13 +2830,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         )}
       </AnimatePresence>
 
-      {/* MODAL: QUICK CREATE ADMINISTRATOR (ZERO PASSWORD CONFIRMATION) */}
+      {/* MODAL: QUICK CREATE LEADER (ZERO PASSWORD CONFIRMATION) */}
       <AnimatePresence>
         {createAdminOpen && (
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Crear nueva cuenta de Administrador"
+            aria-label="Crear nueva cuenta de Líder"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -2576,14 +2866,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     Alta Suprema · Sin Contraseña Maestra
                   </span>
                   <h3 className="font-serif text-lg font-bold text-white">
-                    Crear Nuevo Administrador
+                    Crear Nuevo Líder
                   </h3>
                 </div>
                 <button
                   type="button"
                   disabled={creatingAdmin}
                   onClick={() => setCreateAdminOpen(false)}
-                  aria-label="Cerrar creación de administrador"
+                  aria-label="Cerrar creación de Líder"
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
@@ -2609,7 +2899,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     required
                     value={newAdminUsername}
                     onChange={(e) => setNewAdminUsername(e.target.value)}
-                    placeholder="Ej. CarlosAdmin"
+                    placeholder="Ej. CarlosLider"
                     className="w-full min-h-[42px] rounded-xl border border-[#F5D67B]/35 bg-[#120B05] px-3 py-2 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F5D67B] focus:outline-none"
                   />
                 </div>
@@ -2622,7 +2912,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     type="text"
                     value={newAdminTag}
                     onChange={(e) => setNewAdminTag(e.target.value.toUpperCase())}
-                    placeholder="ADMIN-CARLOS"
+                    placeholder="LIDER-CARLOS"
                     className="w-full min-h-[42px] rounded-xl border border-[#F5D67B]/35 bg-[#120B05] px-3 py-2 font-mono text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F5D67B] focus:outline-none"
                   />
                 </div>
@@ -2680,10 +2970,113 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                 >
                   <Crown className="h-3.5 w-3.5" />
-                  {creatingAdmin ? 'Creando Admin...' : 'Crear Administrador'}
+                  {creatingAdmin ? 'Creando Líder...' : 'Crear Líder'}
                 </button>
               </div>
             </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: CONFIRM LEADER REASSIGNMENT (WITH CASCADE DETAILS) */}
+      <AnimatePresence>
+        {confirmLeaderReassign && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirmar reasignación de Líder"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => !reassigningLeaderId && setConfirmLeaderReassign(null)}
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              data-preserve-surface="true"
+              className="relative w-full max-w-[450px] rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
+            >
+              <div
+                className="absolute inset-x-0 top-0 h-1"
+                style={{
+                  background: 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)',
+                }}
+              />
+
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F7DC88]">
+                    Reasignación de Jerarquía · AI Manager
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-white leading-snug">
+                    Reasignar Líder de {confirmLeaderReassign.account.displayName}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(reassigningLeaderId)}
+                  onClick={() => setConfirmLeaderReassign(null)}
+                  aria-label="Cerrar confirmación de reasignación"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-[#F5D67B]/30 bg-white/[0.04] p-3.5 space-y-2 text-xs text-[#EAD5BC]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#C8B29A]">Líder actual:</span>
+                  <strong className="text-white">{confirmLeaderReassign.currentLeaderName}</strong>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#C8B29A]">Nuevo Líder:</span>
+                  <strong className="text-[#F5D67B]">{confirmLeaderReassign.targetLeaderName}</strong>
+                </div>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#E3CEB6]">
+                {confirmLeaderReassign.account.role === 'vendedor' ? (
+                  <>
+                    Esta acción aplicará en <strong className="text-[#F5D67B]">cascada</strong>: todos los{' '}
+                    <strong className="text-white">Embajadores, Prospectos y Códigos QR</strong> vinculados a{' '}
+                    <strong className="text-white">{confirmLeaderReassign.account.displayName}</strong> pasarán
+                    automáticamente al equipo de{' '}
+                    <strong className="text-[#F5D67B]">{confirmLeaderReassign.targetLeaderName}</strong>.
+                  </>
+                ) : (
+                  <>
+                    El operador de Telemarketing{' '}
+                    <strong className="text-white">{confirmLeaderReassign.account.displayName}</strong> quedará
+                    asignado a{' '}
+                    <strong className="text-[#F5D67B]">{confirmLeaderReassign.targetLeaderName}</strong> de forma
+                    inmediata.
+                  </>
+                )}
+              </p>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(reassigningLeaderId)}
+                  onClick={() => setConfirmLeaderReassign(null)}
+                  className="min-h-[42px] rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(reassigningLeaderId)}
+                  onClick={() => void handleConfirmReassignAccountLeader()}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  {reassigningLeaderId ? 'Reasignando...' : 'Confirmar Reasignación'}
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

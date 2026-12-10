@@ -68,7 +68,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setSaved(false);
 
     if (!isAiManager && !generalMasterKey) {
-      setGeneralError('Ingresa tu contraseña de Administrador para guardar los ajustes del panel.');
+      setGeneralError('Ingresa tu contraseña de Líder para guardar los ajustes del panel.');
       return;
     }
 
@@ -118,7 +118,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <p className="text-xs sm:text-sm text-[#6E5341] mt-1">
           {isAiManager
             ? 'Personaliza la identidad del distribuidor y el ticket promedio base. Guardado inmediato en 1 clic con autoridad AI Manager.'
-            : 'Personaliza la identidad del distribuidor y el ticket promedio base del panel operativo. Requiere tu contraseña de Administrador para guardar cambios.'}
+            : 'Personaliza la identidad del distribuidor y el ticket promedio base del panel operativo. Requiere tu contraseña de Líder para guardar cambios.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5" autoComplete="off">
@@ -163,7 +163,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="dsb-glass-subtle rounded-2xl border border-[#8B0018]/25 p-3.5 space-y-2">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[#8B0018]">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-[#B91C1C]" />
-                Tu contraseña de Administrador (Obligatoria)
+                Tu contraseña de Líder (Obligatoria)
               </label>
               <div className="relative">
                 <input
@@ -244,8 +244,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </span>
             <h3 className="font-serif text-base sm:text-xl font-bold text-[#FFFDF9] leading-snug">
               {isAiManager
-                ? 'Credenciales Admin y Controles en Vivo'
-                : 'Credenciales de Administrador'}
+                ? 'Credenciales de Líderes y Controles en Vivo'
+                : 'Credenciales de Líder'}
             </h3>
           </div>
         </div>
@@ -253,7 +253,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {isAiManager ? (
           <div className="space-y-3">
             <p className="text-xs sm:text-sm text-[#F5EBD6]/90 leading-relaxed">
-              Desde <strong>Centro AI</strong> puedes cambiar la contraseña y PIN 2FA de cualquier cuenta Administradora, revocar sesiones activas al instante y controlar todos los interruptores del sistema sin ingresar contraseñas.
+              Desde <strong>Centro AI</strong> puedes cambiar la contraseña y PIN 2FA de cualquier cuenta de Líder, revocar sesiones activas al instante y controlar todos los interruptores del sistema sin ingresar contraseñas.
             </p>
             <div className="rounded-2xl border border-[#F4CA73]/30 bg-black/25 p-3.5 space-y-1.5 text-xs text-[#E8D5BE]">
               <p className="flex items-center gap-2 font-bold text-[#FDE68A]">
@@ -284,7 +284,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <span>Gestión Centralizada de Credenciales</span>
               </div>
               <p className="text-xs sm:text-sm text-[#F5F2EB] leading-relaxed font-medium">
-                Credenciales de Administrador: gestionadas exclusivamente por el AI Manager.
+                Credenciales de Líder: gestionadas exclusivamente por el AI Manager.
               </p>
               <p className="text-[11.5px] text-[#E3CEB6]/85 leading-relaxed">
                 Si necesitas rotar tu contraseña de acceso o tu PIN 2FA de seguridad, solicítalo directamente al AI Manager para una actualización auditada y segura.

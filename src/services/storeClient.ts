@@ -6,11 +6,14 @@ import type {
   AppState,
   AuthSessionInfo,
   CallOutcome,
+  EventItem,
   GiftItem,
   GiftVisualKey,
   Lead,
   LeadCategory,
   LeadQualification,
+  LeadSourceType,
+  OrderVerificationStatus,
   ProcessControls,
   QrCodeRecord,
   QrDotShape,
@@ -26,6 +29,7 @@ import type {
   SecurityAlertStatus,
   ShowcaseStyleId,
   SystemHealthReport,
+  TimeSlot,
   UserAccount,
   UserRole,
 } from '../types/app';
@@ -371,7 +375,49 @@ const VALID_ACTIVITY_TARGET_TYPES = new Set<NonNullable<ActivityLogEntry['target
   'settings',
   'security',
   'system',
+  'event',
 ]);
+
+const VALID_TIME_SLOTS = new Set<TimeSlot>(['manana', 'tarde', 'noche']);
+const VALID_LEAD_SOURCE_TYPES = new Set<LeadSourceType>(['general', 'event']);
+const VALID_ORDER_VERIFICATION_STATUSES = new Set<OrderVerificationStatus>([
+  'none',
+  'pending',
+  'verified',
+]);
+
+function normalizeEventItem(event: EventItem): EventItem {
+  return {
+    id: String(event.id || ''),
+    name: String(event.name || '').trim(),
+    eventDate:
+      typeof event.eventDate === 'string' && event.eventDate.trim() ? event.eventDate.trim() : null,
+    location:
+      typeof event.location === 'string' && event.location.trim() ? event.location.trim() : null,
+    description:
+      typeof event.description === 'string' && event.description.trim()
+        ? event.description.trim()
+        : null,
+    active: typeof event.active === 'boolean' ? event.active : true,
+    leaderAccountId:
+      typeof event.leaderAccountId === 'string' && event.leaderAccountId.trim()
+        ? event.leaderAccountId.trim()
+        : null,
+    leaderName:
+      typeof event.leaderName === 'string' && event.leaderName.trim()
+        ? event.leaderName.trim()
+        : null,
+    createdByUserId:
+      typeof event.createdByUserId === 'string' && event.createdByUserId.trim()
+        ? event.createdByUserId.trim()
+        : null,
+    createdByName:
+      typeof event.createdByName === 'string' && event.createdByName.trim()
+        ? event.createdByName.trim()
+        : null,
+    createdAt: event.createdAt || new Date().toISOString(),
+  };
+}
 
 function normalizeActivityLogEntry(entry: ActivityLogEntry): ActivityLogEntry {
   const category: ActivityLogCategory = VALID_ACTIVITY_CATEGORIES.has(entry.category)
@@ -569,6 +615,14 @@ function normalizeReferralPartner(partner: ReferralPartner): ReferralPartner {
     ownerVendedorAccountId,
     ownerVendedorName,
     ownerVendedorTag,
+    leaderAccountId:
+      typeof partner.leaderAccountId === 'string' && partner.leaderAccountId.trim()
+        ? partner.leaderAccountId.trim()
+        : null,
+    leaderName:
+      typeof partner.leaderName === 'string' && partner.leaderName.trim()
+        ? partner.leaderName.trim()
+        : null,
     name: String(partner.name || '').trim(),
     code,
     emoji,
@@ -661,6 +715,46 @@ function normalizeLead(lead: Lead): Lead {
     typeof lead.referrerName === 'string' && lead.referrerName.trim()
       ? lead.referrerName.trim()
       : null;
+  const leaderAccountId =
+    typeof lead.leaderAccountId === 'string' && lead.leaderAccountId.trim()
+      ? lead.leaderAccountId.trim()
+      : null;
+  const ownerVendedorAccountId =
+    typeof lead.ownerVendedorAccountId === 'string' && lead.ownerVendedorAccountId.trim()
+      ? lead.ownerVendedorAccountId.trim()
+      : null;
+  const leadSourceType: LeadSourceType =
+    lead.leadSourceType && VALID_LEAD_SOURCE_TYPES.has(lead.leadSourceType)
+      ? lead.leadSourceType
+      : lead.eventId || lead.eventName
+        ? 'event'
+        : 'general';
+  const eventId =
+    typeof lead.eventId === 'string' && lead.eventId.trim() ? lead.eventId.trim() : null;
+  const eventName =
+    typeof lead.eventName === 'string' && lead.eventName.trim() ? lead.eventName.trim() : null;
+  const appointmentDate =
+    typeof lead.appointmentDate === 'string' && lead.appointmentDate.trim()
+      ? lead.appointmentDate.trim()
+      : null;
+  const appointmentSlot: TimeSlot | null =
+    lead.appointmentSlot && VALID_TIME_SLOTS.has(lead.appointmentSlot)
+      ? lead.appointmentSlot
+      : null;
+  const hasDemo =
+    typeof lead.hasDemo === 'boolean'
+      ? lead.hasDemo
+      : category === 'demo' || category === 'ambas';
+  const hasOrder =
+    typeof lead.hasOrder === 'boolean'
+      ? lead.hasOrder
+      : category === 'orden' || category === 'ambas';
+  const orderVerificationStatus: OrderVerificationStatus =
+    lead.orderVerificationStatus && VALID_ORDER_VERIFICATION_STATUSES.has(lead.orderVerificationStatus)
+      ? lead.orderVerificationStatus
+      : hasOrder
+        ? 'pending'
+        : 'none';
 
   return {
     ...lead,
@@ -678,6 +772,18 @@ function normalizeLead(lead: Lead): Lead {
     referralCode,
     referrerId,
     referrerName,
+    leaderAccountId,
+    ownerVendedorAccountId,
+    leadSourceType,
+    eventId,
+    eventName,
+    appointmentDate,
+    appointmentSlot,
+    hasDemo,
+    hasOrder,
+    orderVerificationStatus,
+    orderVerifiedAt: lead.orderVerifiedAt ?? null,
+    orderVerifiedBy: lead.orderVerifiedBy ?? null,
   };
 }
 
@@ -698,6 +804,7 @@ function normalizeAppState(state: AppState): AppState {
       },
       gifts: [],
       leads: Array.isArray(state.leads) ? state.leads.map(normalizeLead) : [],
+      events: Array.isArray(state.events) ? state.events.map(normalizeEventItem) : [],
       qrHistory: [],
       referrers: Array.isArray(state.referrers)
         ? state.referrers.map(normalizeReferralPartner)
@@ -723,6 +830,7 @@ function normalizeAppState(state: AppState): AppState {
     },
     gifts: Array.isArray(state.gifts) ? state.gifts.map(normalizeGift) : [],
     leads: Array.isArray(state.leads) ? state.leads.map(normalizeLead) : [],
+    events: Array.isArray(state.events) ? state.events.map(normalizeEventItem) : [],
     qrHistory: Array.isArray(state.qrHistory) ? state.qrHistory : [],
     referrers: Array.isArray(state.referrers)
       ? state.referrers.map(normalizeReferralPartner)
@@ -781,6 +889,7 @@ function cloneDefaults(): AppState {
     },
     gifts: Array.isArray(defaults.gifts) ? defaults.gifts.map(normalizeGift) : [],
     leads: [],
+    events: [],
     qrHistory: [],
     referrers: [],
     accounts: [],
@@ -797,6 +906,7 @@ interface PublicCatalogStorage {
 
 const LEGACY_PII_STORAGE_KEYS = [
   'leads',
+  'events',
   'qrHistory',
   'referrers',
   'accounts',
@@ -909,6 +1019,10 @@ function readLocalState(): AppState {
     gifts: catalog.gifts,
     // Keep all PII & operational records strictly in memory (never persisted to localStorage).
     leads: Array.isArray(inMemory?.leads) ? inMemory.leads.map(normalizeLead) : [],
+    events:
+      hasDsbSession && Array.isArray(inMemory?.events)
+        ? inMemory.events.map(normalizeEventItem)
+        : [],
     qrHistory: canSeeQr && Array.isArray(inMemory?.qrHistory) ? inMemory.qrHistory : [],
     referrers:
       hasDsbSession && Array.isArray(inMemory?.referrers)
@@ -955,6 +1069,10 @@ function writeLocalState(state: AppState, broadcast = true): void {
     },
     gifts: Array.isArray(state.gifts) ? state.gifts.map(normalizeGift) : [],
     leads: hasDsbSession ? (state.leads || []).map(normalizeLead) : [],
+    events:
+      hasDsbSession && Array.isArray(state.events)
+        ? state.events.map(normalizeEventItem)
+        : [],
     qrHistory: canSeeQr && Array.isArray(state.qrHistory) ? state.qrHistory : [],
     referrers:
       hasDsbSession && Array.isArray(state.referrers)
@@ -1122,7 +1240,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     ) {
       throw new DsbAuthError({
         ...data,
-        error: data.error || 'Autorización denegada o contraseña de administrador incorrecta.',
+        error: data.error || 'Autorización denegada o contraseña de líder incorrecta.',
       });
     }
     if (res.status === 404 && !data.error) {
@@ -1202,10 +1320,15 @@ export interface CreateLeadPayload {
   giftVisualKey?: GiftVisualKey | null;
   claimCode?: string;
   notes?: string;
-  qualification?: LeadQualification | null;
+  qualification?: Partial<LeadQualification> | null;
   referralCode?: string | null;
   referrerId?: string | null;
   visitorId?: string | null;
+  leadSourceType?: LeadSourceType;
+  eventId?: string | null;
+  eventName?: string | null;
+  appointmentDate?: string | null;
+  appointmentSlot?: TimeSlot | null;
 }
 
 export async function createLead(
@@ -1277,6 +1400,14 @@ export async function createLead(
       referralCode: normalizedRefCode || null,
       referrerId: matchedReferrer ? matchedReferrer.id : null,
       referrerName: matchedReferrer ? matchedReferrer.name : null,
+      leadSourceType: payload.leadSourceType || (payload.eventId ? 'event' : 'general'),
+      eventId: payload.eventId ?? null,
+      eventName: payload.eventName ?? null,
+      appointmentDate: payload.appointmentDate ?? null,
+      appointmentSlot: payload.appointmentSlot ?? null,
+      hasDemo: false,
+      hasOrder: false,
+      orderVerificationStatus: 'none',
       createdAt: new Date().toISOString(),
     });
 
@@ -1307,13 +1438,22 @@ export interface UpdateLeadPayload {
   giftName?: string | null;
   giftVisualKey?: GiftVisualKey | null;
   claimCode?: string;
-  qualification?: LeadQualification | null;
+  qualification?: Partial<LeadQualification> | null;
   promoCodeInvalidated?: boolean;
   promoCodeInvalidatedAt?: string | null;
   sellerLocked?: boolean;
   confirmLock?: boolean;
   referrerId?: string | null;
   referralCode?: string | null;
+  leadSourceType?: LeadSourceType;
+  eventId?: string | null;
+  eventName?: string | null;
+  appointmentDate?: string | null;
+  appointmentSlot?: TimeSlot | null;
+  hasDemo?: boolean;
+  hasOrder?: boolean;
+  orderVerificationStatus?: OrderVerificationStatus;
+  verifyOrder?: boolean;
   adminPassword?: string;
 }
 
@@ -1949,6 +2089,7 @@ export interface CreateAccountPayload {
   role: 'admin' | 'telemarketing' | 'vendedor';
   tag: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
   password: string;
   confirmPassword: string;
   pin?: string;
@@ -1960,6 +2101,7 @@ export interface UpdateAccountPayload {
   displayName?: string;
   tag?: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
   active?: boolean;
 }
 
@@ -2114,7 +2256,7 @@ export async function updateAdminAccountPassword(
         updatedAccount?.displayName ||
         existing?.displayName ||
         updatedAccount?.username ||
-        'Administrador',
+        'Líder',
       role: updatedAccount?.role || existing?.role || 'admin',
       tag: updatedAccount?.tag || existing?.tag || 'ADMIN-CIPRIAN',
       avatarUrl: updatedAccount?.avatarUrl ?? existing?.avatarUrl ?? null,
@@ -2123,7 +2265,7 @@ export async function updateAdminAccountPassword(
 
   return {
     ok: true,
-    message: res.message || 'Contraseña de administrador actualizada correctamente.',
+    message: res.message || 'Contraseña de líder actualizada correctamente.',
     ...(res.sessionToken ? { sessionToken: res.sessionToken } : {}),
     ...(res.account ? { account: res.account } : {}),
   };
@@ -2798,7 +2940,7 @@ export async function updateDsbCredentials(
     saveSessionStorage(data.sessionToken, {
       userId: existing?.userId || 'default',
       username: data.username || existing?.username || 'AdminCiprian',
-      displayName: existing?.displayName || data.username || 'Administrador Ciprian',
+      displayName: existing?.displayName || data.username || 'Líder Ciprian',
       role: existing?.role || 'admin',
       tag: existing?.tag || 'ADMIN-CIPRIAN',
       avatarUrl: existing?.avatarUrl ?? null,
@@ -2815,7 +2957,8 @@ export async function updateDsbCredentials(
 
 export async function resetAllWorkspaceData(
   adminPassword = '',
-  resetCatalogAndSettings = true
+  resetCatalogAndSettings = true,
+  leaderAccountId?: string | null
 ): Promise<{ ok: boolean; state: AppState; message: string }> {
   const token = getDsbSessionToken();
   beginMutation();
@@ -2833,6 +2976,7 @@ export async function resetAllWorkspaceData(
           adminPassword,
           masterPassword: adminPassword,
           resetCatalogAndSettings,
+          ...(leaderAccountId !== undefined ? { leaderAccountId } : {}),
         }),
       });
     } catch {
@@ -3077,9 +3221,194 @@ export async function aiManagerReassignEmbajador(
       referrer: normalizeReferralPartner(res.referrer),
       movedLeadsCount: typeof res.movedLeadsCount === 'number' ? res.movedLeadsCount : 0,
       movedQrsCount: typeof res.movedQrsCount === 'number' ? res.movedQrsCount : 0,
-      previousOwnerName: res.previousOwnerName || 'Ciprian Directo',
-      newOwnerName: res.newOwnerName || 'Ciprian Directo',
+      previousOwnerName: res.previousOwnerName || 'Líder Directo',
+      newOwnerName: res.newOwnerName || 'Líder Directo',
       message: res.message || 'Embajador reasignado correctamente.',
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Events API (Created/managed by Líder & AI Manager; readable by scoped team)
+// ----------------------------------------------------------------------------
+
+export interface CreateEventPayload {
+  name: string;
+  eventDate?: string | null;
+  location?: string | null;
+  description?: string | null;
+  active?: boolean;
+  leaderAccountId?: string | null;
+}
+
+export interface UpdateEventPayload {
+  name?: string;
+  eventDate?: string | null;
+  location?: string | null;
+  description?: string | null;
+  active?: boolean;
+}
+
+export async function fetchEvents(): Promise<EventItem[]> {
+  const res = await requestJson<{ ok?: boolean; events?: EventItem[] }>('/api/events', {
+    cache: 'no-store',
+  });
+  return Array.isArray(res.events) ? res.events.map(normalizeEventItem) : [];
+}
+
+export async function createEvent(
+  payload: CreateEventPayload
+): Promise<{ event: EventItem; events: EventItem[]; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      event: EventItem;
+      events?: EventItem[];
+      state: AppState;
+    }>('/api/events', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const events = Array.isArray(res.events)
+      ? res.events.map(normalizeEventItem)
+      : normalizedState.events ?? [];
+    return {
+      event: normalizeEventItem(res.event),
+      events,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function updateEvent(
+  id: string,
+  updates: UpdateEventPayload
+): Promise<{ event: EventItem; events: EventItem[]; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      event: EventItem;
+      events?: EventItem[];
+      state: AppState;
+    }>(`/api/events/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const events = Array.isArray(res.events)
+      ? res.events.map(normalizeEventItem)
+      : normalizedState.events ?? [];
+    return {
+      event: normalizeEventItem(res.event),
+      events,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function deleteEvent(
+  id: string
+): Promise<{ ok: boolean; events: EventItem[]; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      events?: EventItem[];
+      state: AppState;
+    }>(`/api/events/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const events = Array.isArray(res.events)
+      ? res.events.map(normalizeEventItem)
+      : normalizedState.events ?? [];
+    return {
+      ok: true,
+      events,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function aiManagerReassignAccountLeader(
+  accountId: string,
+  leaderAccountId: string | null,
+  cascade = true
+): Promise<{
+  ok: boolean;
+  account: UserAccount;
+  movedReferrersCount: number;
+  movedLeadsCount: number;
+  movedQrsCount: number;
+  message: string;
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      account: UserAccount;
+      movedReferrersCount?: number;
+      movedLeadsCount?: number;
+      movedQrsCount?: number;
+      message?: string;
+      state: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/leader`, {
+      method: 'PATCH',
+      body: JSON.stringify({ leaderAccountId, cascade }),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: true,
+      account: res.account,
+      movedReferrersCount: typeof res.movedReferrersCount === 'number' ? res.movedReferrersCount : 0,
+      movedLeadsCount: typeof res.movedLeadsCount === 'number' ? res.movedLeadsCount : 0,
+      movedQrsCount: typeof res.movedQrsCount === 'number' ? res.movedQrsCount : 0,
+      message: res.message || 'Líder reasignado correctamente.',
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function aiManagerReassignLeadLeader(
+  leadId: string,
+  leaderAccountId: string
+): Promise<{
+  ok: boolean;
+  lead: Lead;
+  message: string;
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      lead: Lead;
+      message?: string;
+      state: AppState;
+    }>(`/api/ai-manager/leads/${encodeURIComponent(leadId)}/leader`, {
+      method: 'PATCH',
+      body: JSON.stringify({ leaderAccountId }),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: true,
+      lead: normalizeLead(res.lead),
+      message: res.message || 'Prospecto reasignado de líder correctamente.',
       state: normalizedState,
     };
   } finally {

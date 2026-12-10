@@ -468,6 +468,39 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     [accounts]
   );
 
+  const resolveLeaderLabelForPartner = (
+    partner?: ReferralPartner | null,
+    ownerAccountId?: string | null
+  ): string | null => {
+    if (partner?.leaderName?.trim()) return partner.leaderName.trim();
+    if (partner?.leaderAccountId) {
+      const found = accounts.find((a) => a.id === partner.leaderAccountId);
+      if (found) return found.displayName || found.username;
+    }
+    const vendedorId = ownerAccountId || partner?.ownerVendedorAccountId || null;
+    if (vendedorId) {
+      const vendedor = accounts.find((a) => a.id === vendedorId);
+      if (vendedor?.leaderName?.trim()) return vendedor.leaderName.trim();
+      if (vendedor?.leaderAccountId) {
+        const leaderAcc = accounts.find((a) => a.id === vendedor.leaderAccountId);
+        if (leaderAcc) return leaderAcc.displayName || leaderAcc.username;
+      }
+    }
+    return null;
+  };
+
+  const directLeaderOptionLabel =
+    !isAiManager && currentUser?.displayName
+      ? `${currentUser.displayName} (Líder Directo)`
+      : 'Líder Directo';
+
+  const formatDirectLeaderName = (partner?: ReferralPartner | null): string => {
+    const resolved = resolveLeaderLabelForPartner(partner);
+    if (resolved) return `Líder Directo · ${resolved}`;
+    if (!isAiManager && currentUser?.displayName) return `Líder Directo · ${currentUser.displayName}`;
+    return 'Líder Directo';
+  };
+
   const existingCodesSet = useMemo(
     () =>
       new Set(
@@ -920,7 +953,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
           ? resolveEmbajadorOwner(editingPartner, effectiveAccounts, referrers)
           : {
               accountId: null,
-              name: 'Ciprian Directo',
+              name: directLeaderOptionLabel,
               tag: null,
               avatarUrl: null,
               isDirect: true,
@@ -1060,7 +1093,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 
   const handleConfirmDelete = async (partner: ReferralPartner) => {
     if (!isAiManager && !deletePassword.trim()) {
-      setDeleteError('Ingresa tu contraseña de Administrador.');
+      setDeleteError('Ingresa tu contraseña de Líder.');
       return;
     }
     setDeletingBusy(true);
@@ -1406,7 +1439,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                     onChange={(e) => setFormOwnerVendedorId(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
                   >
-                    <option value="">Ciprian Directo (sin vendedor)</option>
+                    <option value="">{directLeaderOptionLabel} (sin vendedor)</option>
                     {ownerInactiveForEdit && (
                       <option value={ownerInactiveForEdit.id}>
                         {ownerInactiveForEdit.label}
@@ -1575,8 +1608,11 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                         }`}
                       />
                       <span className="truncate max-w-[200px]">
-                        Vinculado a: {previewSubject.owner.name}
-                        {previewSubject.owner.tag
+                        Vinculado a:{' '}
+                        {previewSubject.owner.isDirect
+                          ? formatDirectLeaderName(selectedPreviewPartner)
+                          : previewSubject.owner.name}
+                        {!previewSubject.owner.isDirect && previewSubject.owner.tag
                           ? ` (${previewSubject.owner.tag})`
                           : ''}
                       </span>
@@ -1867,7 +1903,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
                   >
                     <option value="all">Todos los vendedores</option>
-                    <option value="__direct__">Ciprian Directo</option>
+                    <option value="__direct__">{directLeaderOptionLabel}</option>
                     {vendedorFilterOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.label}
@@ -1994,6 +2030,13 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                   {r.name}
                                 </h4>
                                 <span
+                                  data-dsb-role-label="embajador"
+                                  className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2.5 py-0.5 font-role-fraktur text-[13.5px] text-[#7A4610]"
+                                >
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
+                                  Embajador
+                                </span>
+                                <span
                                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                                     r.active
                                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -2029,29 +2072,47 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                           isDirect: false,
                                         }
                                       : row.owner;
+                                  const rowLeaderName = resolveLeaderLabelForPartner(
+                                    r,
+                                    effectiveRowOwner.accountId
+                                  );
 
                                   return (
-                                    <span
-                                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] max-w-full ${
-                                        effectiveRowOwner.isDirect
-                                          ? 'border-[#DFCBB3] bg-amber-50/70 font-semibold text-[#594133]'
-                                          : 'border-emerald-200 bg-emerald-50 font-bold text-emerald-900'
-                                      }`}
-                                    >
-                                      <UserCheck
-                                        className={`h-3 w-3 shrink-0 ${
+                                    <>
+                                      {isAiManager && rowLeaderName && (
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50/90 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full">
+                                          <span className="font-role-fraktur text-[13px]">Líder</span>:
+                                          <span className="truncate max-w-[140px]">{rowLeaderName}</span>
+                                          {!effectiveRowOwner.isDirect && (
+                                            <span className="opacity-70">→</span>
+                                          )}
+                                        </span>
+                                      )}
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] max-w-full ${
                                           effectiveRowOwner.isDirect
-                                            ? 'text-[#C88A2B]'
-                                            : 'text-[#3F5432]'
+                                            ? 'border-[#DFCBB3] bg-amber-50/70 font-semibold text-[#594133]'
+                                            : 'border-emerald-200 bg-emerald-50 font-bold text-emerald-900'
                                         }`}
-                                      />
-                                      <span className="truncate max-w-[210px]">
-                                        Vinculado a: {effectiveRowOwner.name}
-                                        {effectiveRowOwner.tag
-                                          ? ` (${effectiveRowOwner.tag})`
-                                          : ''}
+                                      >
+                                        <UserCheck
+                                          className={`h-3 w-3 shrink-0 ${
+                                            effectiveRowOwner.isDirect
+                                              ? 'text-[#C88A2B]'
+                                              : 'text-[#3F5432]'
+                                          }`}
+                                        />
+                                        <span className="truncate max-w-[230px]">
+                                          {effectiveRowOwner.isDirect
+                                            ? formatDirectLeaderName(r)
+                                            : `${isAiManager ? 'Vendedor: ' : 'Vinculado a: '}${effectiveRowOwner.name}${
+                                                effectiveRowOwner.tag
+                                                  ? ` (${effectiveRowOwner.tag})`
+                                                  : ''
+                                              }`}
+                                        </span>
                                       </span>
-                                    </span>
+                                    </>
                                   );
                                 })()}
                               </div>
@@ -2237,7 +2298,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                       <>
                                         Eliminar permanentemente a{' '}
                                         <strong>{r.name}</strong>. Ingresa tu
-                                        contraseña de Administrador:
+                                        contraseña de Líder:
                                       </>
                                     )}
                                   </span>
@@ -2251,7 +2312,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                         setDeletePassword(e.target.value);
                                         setDeleteError(null);
                                       }}
-                                      placeholder="Tu contraseña de Administrador"
+                                      placeholder="Tu contraseña de Líder"
                                       className="flex-1 min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-rose-500 focus:outline-none"
                                     />
                                   )}

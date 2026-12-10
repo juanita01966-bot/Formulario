@@ -83,12 +83,12 @@ const ROLE_META: Record<
   { label: string; chipClass: string }
 > = {
   ai_manager: {
-    label: 'AI MANAGER',
+    label: 'AI Manager',
     chipClass:
-      'border-[#F5D67B]/60 bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white uppercase tracking-[0.08em] shadow-xs',
+      'border-[#F5D67B]/60 bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-xs',
   },
   admin: {
-    label: 'Administrador',
+    label: 'Líder',
     chipClass: 'border-rose-200 bg-rose-50 text-rose-800',
   },
   telemarketing: {
@@ -122,6 +122,7 @@ const FUNNEL_STATE_RANKS: Record<string, number> = {
   cita: 1,
   demo: 2,
   orden: 3,
+  ambas: 3,
 };
 
 const TELEMARKETING_STATE_KEYS = new Set([
@@ -140,6 +141,7 @@ const PRETTY_STATE_LABELS: Record<string, string> = {
   cita: 'Cita',
   demo: 'Demo',
   orden: 'Orden',
+  ambas: 'Demo + Orden',
   pending: 'Pendiente',
   scheduled: 'Agendado',
   not_scheduled: 'En reposo',
@@ -562,12 +564,17 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                   : []),
                 { id: 'vendedor', label: 'Vendedor', count: stats.roleCounts.vendedor },
                 { id: 'telemarketing', label: 'Telemarketing', count: stats.roleCounts.telemarketing },
-                { id: 'admin', label: 'Administrador', count: stats.roleCounts.admin },
+                { id: 'admin', label: 'Líder', count: stats.roleCounts.admin },
                 { id: 'public', label: 'Público', count: stats.roleCounts.public },
               ] as Array<{ id: RoleFilter; label: string; count: number }>
             ).map((pill) => {
               const active = roleFilter === pill.id;
               const isAiPill = pill.id === 'ai_manager';
+              const isRankPill =
+                pill.id === 'ai_manager' ||
+                pill.id === 'vendedor' ||
+                pill.id === 'telemarketing' ||
+                pill.id === 'admin';
               return (
                 <button
                   key={pill.id}
@@ -588,7 +595,13 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                   }`}
                 >
                   {isAiPill && <Crown className="h-3 w-3 shrink-0" />}
-                  <span className="whitespace-nowrap">{pill.label}</span>
+                  <span
+                    className={`whitespace-nowrap ${
+                      isRankPill ? 'font-role-fraktur text-[14.5px]' : ''
+                    }`}
+                  >
+                    {pill.label}
+                  </span>
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                       active
@@ -786,7 +799,11 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                             </span>
                             <span
                               data-preserve-surface={isAiEntry ? 'true' : undefined}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${roleMeta.chipClass}`}
+                              className={`inline-flex items-center gap-1 rounded-full border ${
+                                isRoleWithSvg
+                                  ? 'font-role-fraktur text-[13.5px] px-2.5 py-0.5'
+                                  : 'text-[10px] font-bold px-2 py-0.5'
+                              } ${roleMeta.chipClass}`}
                             >
                               {isAiEntry && <Crown className="h-2.5 w-2.5 shrink-0" />}
                               {roleMeta.label}

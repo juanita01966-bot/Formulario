@@ -1,17 +1,39 @@
 export type UserRole = 'ai_manager' | 'admin' | 'telemarketing' | 'vendedor';
 
-export type LeadCategory = 'none' | 'cita' | 'demo' | 'orden';
+export type LeadCategory = 'none' | 'cita' | 'demo' | 'orden' | 'ambas';
+
+export type LeadSourceType = 'general' | 'event';
+
+export type TimeSlot = 'manana' | 'tarde' | 'noche';
+
+export type HouseholdRoleOption = 'usted' | 'pareja' | 'ambos';
+
+export type OrderVerificationStatus = 'none' | 'pending' | 'verified';
 
 export type CallOutcome = 'pending' | 'scheduled' | 'not_scheduled';
 
 export type CreditTier = 'alto' | 'medio' | 'basico';
 
+export interface EventItem {
+  id: string;
+  name: string;
+  eventDate?: string | null;
+  location?: string | null;
+  description?: string | null;
+  active: boolean;
+  leaderAccountId?: string | null;
+  leaderName?: string | null;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
 export interface LeadQualification {
-  creditProfile: string;
-  housingStatus: string;
-  investmentPriority: string;
-  score: number;
-  tier: CreditTier;
+  creditProfile?: string;
+  housingStatus?: string;
+  investmentPriority?: string;
+  score?: number;
+  tier?: CreditTier;
   knowsBrand?: boolean;
   isClient?: boolean;
   productRating?: number | null;
@@ -20,6 +42,11 @@ export interface LeadQualification {
   cedeGoldenTicket?: boolean;
   usCreditEstablished?: 'yes' | 'building' | 'no' | null;
   usCreditLabel?: string;
+  whoCooks?: HouseholdRoleOption | null;
+  preferredTimeSlot?: TimeSlot | null;
+  decisionMaker?: HouseholdRoleOption | null;
+  usesGoldenTicket?: boolean | null;
+  goldenTicketArticle?: string | null;
 }
 
 export type GiftVisualKey =
@@ -68,6 +95,8 @@ export interface UserAccount {
   hasPin: boolean;
   tokenVersion: number;
   referrerId?: string | null;
+  leaderAccountId?: string | null;
+  leaderName?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -80,6 +109,7 @@ export interface AuthSessionInfo {
   role?: UserRole;
   tag?: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
 }
 
 export type SecurityQuestionType =
@@ -132,6 +162,18 @@ export interface Lead {
   referralCode?: string | null;
   referrerId?: string | null;
   referrerName?: string | null;
+  leaderAccountId?: string | null;
+  ownerVendedorAccountId?: string | null;
+  leadSourceType?: LeadSourceType;
+  eventId?: string | null;
+  eventName?: string | null;
+  appointmentDate?: string | null;
+  appointmentSlot?: TimeSlot | null;
+  hasDemo?: boolean;
+  hasOrder?: boolean;
+  orderVerificationStatus?: OrderVerificationStatus;
+  orderVerifiedAt?: string | null;
+  orderVerifiedBy?: string | null;
   createdAt: string;
 }
 
@@ -157,6 +199,8 @@ export interface ReferralPartner {
   ownerVendedorAccountId?: string | null;
   ownerVendedorName?: string | null;
   ownerVendedorTag?: string | null;
+  leaderAccountId?: string | null;
+  leaderName?: string | null;
   name: string;
   code: string;
   emoji?: string | null;
@@ -170,6 +214,8 @@ export interface ReferralPartner {
   qrStyleId?: QrStyleId;
   createdAt: string;
 }
+
+export type Referrer = ReferralPartner;
 
 export interface ReferralVisitEvent {
   id: string;
@@ -250,6 +296,7 @@ export interface QrCodeRecord {
   referralCode?: string | null;
   referrerId?: string | null;
   accountId?: string | null;
+  leaderAccountId?: string | null;
   createdAt: string;
 }
 
@@ -307,10 +354,11 @@ export interface ActivityLogEntry {
   actorName: string;
   actorUsername?: string | null;
   actorTag?: string | null;
+  leaderAccountId?: string | null;
   summary: string;
   fromState?: string | null;
   toState?: string | null;
-  targetType?: 'lead' | 'account' | 'qr' | 'referrer' | 'gift' | 'settings' | 'security' | 'system';
+  targetType?: 'lead' | 'account' | 'qr' | 'referrer' | 'gift' | 'settings' | 'security' | 'system' | 'event';
   targetId?: string | null;
   targetLabel?: string | null;
   metadata?: Record<string, string | number | boolean | null>;
@@ -321,6 +369,7 @@ export interface AppState {
   settings: AppSettings;
   gifts: GiftItem[];
   leads: Lead[];
+  events?: EventItem[];
   qrHistory?: QrCodeRecord[];
   referrers?: ReferralPartner[];
   accounts?: UserAccount[];
@@ -329,3 +378,5 @@ export interface AppState {
   activityLogs?: ActivityLogEntry[];
   role?: UserRole;
 }
+
+export type AppStore = AppState;

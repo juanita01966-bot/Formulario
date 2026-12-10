@@ -98,11 +98,13 @@ function computeLeadsBreakdown(matchedLeads: Lead[], _defaultTicketAmount = 0) {
   let salesTotal = 0;
 
   for (const lead of matchedLeads) {
-    if (lead.category === 'cita') {
-      citasCount += 1;
-    } else if (lead.category === 'demo') {
+    const hasDemo = Boolean(lead.hasDemo) || lead.category === 'demo' || lead.category === 'ambas';
+    const hasOrder = Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
+
+    if (hasDemo) {
       demosCount += 1;
-    } else if (lead.category === 'orden') {
+    }
+    if (hasOrder) {
       ordenesCount += 1;
       if (
         typeof lead.orderAmount === 'number' &&
@@ -111,6 +113,9 @@ function computeLeadsBreakdown(matchedLeads: Lead[], _defaultTicketAmount = 0) {
       ) {
         salesTotal += lead.orderAmount;
       }
+    }
+    if (!hasDemo && !hasOrder && (lead.category === 'cita' || (lead.category === 'none' && lead.callOutcome === 'scheduled'))) {
+      citasCount += 1;
     }
   }
 
@@ -152,9 +157,13 @@ export function resolveEmbajadorOwner(
   );
 
   if (!hasOwner) {
+    const leaderLabel =
+      typeof embajador.leaderName === 'string' && embajador.leaderName.trim()
+        ? `${embajador.leaderName.trim()} (Directo)`
+        : 'Líder Directo';
     return {
       accountId: null,
-      name: 'Ciprian Directo',
+      name: leaderLabel,
       tag: null,
       avatarUrl: null,
       isDirect: true,

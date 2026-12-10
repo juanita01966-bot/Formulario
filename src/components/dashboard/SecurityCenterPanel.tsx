@@ -1204,7 +1204,16 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white/65 px-2 py-0.5 font-medium text-slate-700 break-words">
                             <span className="text-slate-500">Actor:</span>
                             <strong className="text-slate-900 break-words">
-                              {alert.actorName || alert.actorRole}
+                              {alert.actorName ||
+                                (alert.actorRole === 'admin'
+                                  ? 'Líder'
+                                  : alert.actorRole === 'ai_manager'
+                                    ? 'AI Manager'
+                                    : alert.actorRole === 'vendedor'
+                                      ? 'Vendedor'
+                                      : alert.actorRole === 'telemarketing'
+                                        ? 'Telemarketing'
+                                        : alert.actorRole)}
                             </strong>
                             {alert.actorTag && (
                               <span className="font-mono text-[10px] text-slate-600 break-all">

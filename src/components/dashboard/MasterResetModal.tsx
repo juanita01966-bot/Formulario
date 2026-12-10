@@ -42,7 +42,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
     e.preventDefault();
     setError(null);
     if (!bypassPassword && !masterPassword) {
-      setError('Ingresa tu contraseña de Administrador para confirmar el reinicio.');
+      setError('Ingresa tu contraseña de Líder para confirmar el reinicio.');
       return;
     }
 
@@ -100,10 +100,22 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase tracking-[0.14em] sm:tracking-[0.16em] text-[#F7DC88] block">
-                    {bypassPassword ? 'Autorización Suprema · AI MANAGER' : 'Autorización de Administrador'}
+                    {bypassPassword ? (
+                      <>
+                        Autorización Suprema ·{' '}
+                        <span className="font-role-fraktur text-sm tracking-normal">AI Manager</span>
+                      </>
+                    ) : (
+                      <>
+                        Autorización de{' '}
+                        <span className="font-role-fraktur text-sm tracking-normal">Líder</span>
+                      </>
+                    )}
                   </span>
                   <h2 id="master-reset-title" className="font-serif text-base sm:text-xl font-bold text-white leading-snug break-words">
-                    Reiniciar Métricas y Todo desde 0
+                    {bypassPassword
+                      ? 'Reinicio Global de Métricas desde 0'
+                      : 'Reiniciar Métricas de Tu Equipo desde 0'}
                   </h2>
                 </div>
               </div>
@@ -120,8 +132,19 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#E3CEB6]">
-              Esta acción pondrá en <strong className="text-white">0</strong> todas las métricas del panel
-              (prospectos/leads, llamadas, citas, demos, órdenes, ingresos e historial de códigos QR).
+              {bypassPassword ? (
+                <>
+                  Como <strong className="text-[#F7DC88]">AI Manager</strong>, esta acción realizará un{' '}
+                  <strong className="text-white">reinicio global a 0</strong> de todas las métricas del sistema
+                  (prospectos, llamadas, citas, demos, órdenes, ingresos, visitas e historial de códigos QR de todos los equipos).
+                </>
+              ) : (
+                <>
+                  Esta acción pondrá en <strong className="text-white">0</strong> únicamente las métricas de{' '}
+                  <strong className="text-white">tu equipo de Líder</strong> (prospectos/leads, llamadas, citas, demos,
+                  órdenes, visitas e historial de códigos QR asignados a tu equipo, sin afectar a otros Líderes).
+                </>
+              )}
             </p>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-4" autoComplete="off">
@@ -149,10 +172,13 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.12em] text-[#F7DC88]">
                       <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                      Autorización Suprema · AI MANAGER
+                      <span>
+                        Autorización Suprema ·{' '}
+                        <span className="font-role-fraktur text-[15px] tracking-normal">AI Manager</span>
+                      </span>
                     </p>
                     <p className="text-[11px] text-[#F3E5C2]/85 leading-snug mt-0.5">
-                      Confirmación directa en 1 clic sin contraseña.
+                      Reinicio global directo en 1 clic sin contraseña.
                     </p>
                   </div>
                 </div>
@@ -160,7 +186,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]">
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    Tu contraseña de Administrador
+                    Tu contraseña de Líder
                   </label>
                   <div className="relative">
                     <input
