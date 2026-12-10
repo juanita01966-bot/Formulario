@@ -330,6 +330,12 @@ a {
     inset 0 1px 0 rgba(226, 194, 117, 0.14);
 }
 
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] button.dsb-glass-subtle:hover,
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] a.dsb-glass-subtle:hover {
+  background-color: rgba(34, 32, 42, 0.94) !important;
+  border-color: rgba(226, 194, 117, 0.28) !important;
+}
+
 /* ---------- 2. ROYAL BLUE (Imperial Sapphire) ---------- */
 
 .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass {

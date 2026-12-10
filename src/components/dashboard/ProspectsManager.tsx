@@ -71,6 +71,7 @@ import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import type { KpiFilterKey } from './KpiGrid';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
+import { EventsManagerModal } from './EventsManagerModal';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { SmartAddressInput } from './SmartAddressInput';
@@ -132,6 +133,16 @@ interface ProspectsManagerProps {
     description?: string | null;
     leaderAccountId?: string | null;
   }) => Promise<EventItem | null>;
+  onUpdateEvent?: (
+    id: string,
+    updates: {
+      name?: string;
+      eventDate?: string | null;
+      location?: string | null;
+      active?: boolean;
+    }
+  ) => Promise<EventItem | null>;
+  onDeleteEvent?: (id: string) => Promise<void>;
   onDeleteLead?: (id: string) => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
   telemarketingQueueCount?: number;
@@ -274,6 +285,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   onUpdateLead,
   onCreateManualLead,
   onCreateEvent,
+  onUpdateEvent,
+  onDeleteEvent,
   onDeleteLead,
   onBusyChange,
   telemarketingQueueCount = 0,
@@ -360,6 +373,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   // Manual Lead Modal (Líder, AI Manager & Vendedor)
   const [manualOpen, setManualOpen] = useState(false);
+  const [eventsManagerOpen, setEventsManagerOpen] = useState(false);
   const [manualLeaderId, setManualLeaderId] = useState(defaultManualLeaderId);
   const [manualVendedorId, setManualVendedorId] = useState('');
   const [manualEmbajadorId, setManualEmbajadorId] = useState('');
@@ -1558,17 +1572,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             <div
               role="group"
               aria-label="Modo de vista de prospectos"
-              className="dsb-glass-subtle inline-flex items-center rounded-full p-0.5 border border-[#DFCBB3]/75 shrink-0"
+              className="dsb-glass-subtle inline-flex items-center gap-0.5 rounded-full p-1 shrink-0"
             >
               <button
                 type="button"
                 onClick={() => setViewMode('compact')}
                 aria-pressed={viewMode === 'compact'}
                 data-preserve-surface={viewMode === 'compact' ? 'true' : undefined}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                   viewMode === 'compact'
-                    ? roleTheme.activePillClass
-                    : 'text-[#594133] hover:text-[#22150E]'
+                    ? `${roleTheme.activePillClass} !border-transparent`
+                    : 'text-[#594133] hover:opacity-80'
                 }`}
               >
                 <List className="h-3.5 w-3.5 shrink-0" />
@@ -1579,10 +1593,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 onClick={() => setViewMode('detailed')}
                 aria-pressed={viewMode === 'detailed'}
                 data-preserve-surface={viewMode === 'detailed' ? 'true' : undefined}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                   viewMode === 'detailed'
-                    ? roleTheme.activePillClass
-                    : 'text-[#594133] hover:text-[#22150E]'
+                    ? `${roleTheme.activePillClass} !border-transparent`
+                    : 'text-[#594133] hover:opacity-80'
                 }`}
               >
                 <LayoutList className="h-3.5 w-3.5 shrink-0" />
@@ -1605,10 +1619,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <span>Agregar prospecto</span>
               </button>
             )}
+
+            {isLeader && onCreateEvent && onUpdateEvent && onDeleteEvent && (
+              <button
+                type="button"
+                onClick={() => setEventsManagerOpen(true)}
+                className="dsb-glass-subtle inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>Eventos</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleExportCsv}
-              className="dsb-glass-subtle inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4E382B] hover:bg-white/85 transition-colors cursor-pointer shrink-0"
+              className="dsb-glass-subtle inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0"
             >
               <Download className="h-3.5 w-3.5 shrink-0" />
               CSV
@@ -3707,6 +3733,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {isLeader && onCreateEvent && onUpdateEvent && onDeleteEvent && (
+        <EventsManagerModal
+          isOpen={eventsManagerOpen}
+          onClose={() => setEventsManagerOpen(false)}
+          events={isAiManager ? allEvents ?? events : events}
+          userRole={userRole}
+          leaderAccounts={activeLeaders}
+          defaultLeaderId={defaultManualLeaderId}
+          onCreateEvent={onCreateEvent}
+          onUpdateEvent={onUpdateEvent}
+          onDeleteEvent={onDeleteEvent}
+        />
+      )}
     </>
   );
 };

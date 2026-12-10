@@ -39,6 +39,7 @@ import {
   createLead,
   createQrCode,
   deleteAccount,
+  deleteEvent,
   deleteGift,
   deleteLead,
   deleteQrCode,
@@ -54,6 +55,7 @@ import {
   updateAccount,
   updateAccountPassword,
   updateAdminAccountPassword,
+  updateEvent,
   updateGift,
   updateGiftProbabilities,
   updateLead,
@@ -923,6 +925,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
     onStateChange(res.state);
     return res.event ?? null;
+  };
+
+  const handleUpdateEvent = async (
+    id: string,
+    updates: {
+      name?: string;
+      eventDate?: string | null;
+      location?: string | null;
+      active?: boolean;
+    }
+  ): Promise<EventItem | null> => {
+    const res = await updateEvent(id, updates);
+    onStateChange(res.state);
+    return res.event ?? null;
+  };
+
+  const handleDeleteEvent = async (id: string): Promise<void> => {
+    const res = await deleteEvent(id);
+    onStateChange(res.state);
   };
 
   const handleCreateManualLead = async (payload: ManualLeadCreatePayload) => {
@@ -2214,6 +2235,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onUpdateLead={handleUpdateLead}
                     onCreateManualLead={handleCreateManualLead}
                     onCreateEvent={handleCreateEvent}
+                    onUpdateEvent={handleUpdateEvent}
+                    onDeleteEvent={handleDeleteEvent}
                     onDeleteLead={handleDeleteLead}
                     onBusyChange={setProspectsBusy}
                   />
