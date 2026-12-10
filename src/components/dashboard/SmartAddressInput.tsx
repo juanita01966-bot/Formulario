@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { US_STATES } from '../../shared/usLocations';
+import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 
 export interface SmartAddressInputProps {
   value: string;
@@ -483,6 +484,17 @@ export const SmartAddressInput: React.FC<SmartAddressInputProps> = ({
     [fields.stateCode]
   );
 
+  const stateSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '', label: 'Seleccionar estado…' },
+      ...US_STATES.map((st) => ({
+        value: st.code,
+        label: `${st.name} (${st.code})`,
+      })),
+    ],
+    []
+  );
+
   const emitChange = useCallback(
     (nextFields: StructuredAddress, nextCoords: { lat: number; lng: number } | null) => {
       const formatted = composeCanonicalAddress(nextFields);
@@ -735,18 +747,15 @@ export const SmartAddressInput: React.FC<SmartAddressInputProps> = ({
           <label className="block text-[10.5px] font-bold uppercase tracking-[0.08em] text-slate-500 mb-1">
             Estado
           </label>
-          <select
+          <DsbSelect
             value={fields.stateCode}
-            onChange={(e) => handleFieldChange('stateCode', e.target.value)}
-            className={inputBaseClass}
-          >
-            <option value="">Seleccionar estado…</option>
-            {US_STATES.map((st) => (
-              <option key={st.code} value={st.code}>
-                {st.name} ({st.code})
-              </option>
-            ))}
-          </select>
+            onChange={(val) => handleFieldChange('stateCode', val)}
+            options={stateSelectOptions}
+            placeholder="Seleccionar estado…"
+            ariaLabel="Estado"
+            searchable
+            size="sm"
+          />
         </div>
 
         <div className="sm:col-span-4">

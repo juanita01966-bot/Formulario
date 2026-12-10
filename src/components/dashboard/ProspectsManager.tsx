@@ -69,10 +69,16 @@ import {
 import { GiftIllustration } from '../gifts/GiftIllustration';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import type { KpiFilterKey } from './KpiGrid';
+import { DsbDatePicker } from './DsbDatePicker';
+import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { SmartAddressInput } from './SmartAddressInput';
 import { getRoleTheme } from './roleTheme';
+
+function normalizeCode(value?: string | null): string {
+  return (value || '').trim().toUpperCase();
+}
 
 export type LeadUpdatePayload = UpdateLeadPayload;
 
@@ -311,6 +317,18 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     [modalAccountsPool]
   );
 
+  const defaultLegacyLeaderId = useMemo(() => {
+    const byUsername = activeLeaders.find(
+      (l) => l.username.trim().toLowerCase() === 'kevinykaren'
+    );
+    if (byUsername) return byUsername.id;
+    const byDisplay = activeLeaders.find((l) =>
+      (l.displayName || '').trim().toLowerCase().replace(/\s+/g, '').includes('kevinykaren')
+    );
+    if (byDisplay) return byDisplay.id;
+    return activeLeaders[0]?.id || '';
+  }, [activeLeaders]);
+
   const defaultManualLeaderId = useMemo(() => {
     if (!isAiManager) return '';
     if (
@@ -320,27 +338,31 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     ) {
       return selectedLeaderFilter;
     }
-    return activeLeaders[0]?.id || '';
-  }, [isAiManager, selectedLeaderFilter, activeLeaders]);
+    return defaultLegacyLeaderId || activeLeaders[0]?.id || '';
+  }, [isAiManager, selectedLeaderFilter, activeLeaders, defaultLegacyLeaderId]);
 
   const goldenTicketOptions = useMemo(
     () => buildGoldenTicketArticleOptions(gifts),
     [gifts]
   );
 
-  const goldenTicketGroupedOptions = useMemo(() => {
-    const groups = new Map<string, typeof goldenTicketOptions>();
-    for (const opt of goldenTicketOptions) {
-      const list = groups.get(opt.group) || [];
-      list.push(opt);
-      groups.set(opt.group, list);
-    }
-    return Array.from(groups.entries());
-  }, [goldenTicketOptions]);
+  const goldenTicketSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '', label: 'Selecciona un artículo (opcional)...' },
+      ...goldenTicketOptions.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        group: opt.group,
+      })),
+    ],
+    [goldenTicketOptions]
+  );
 
   // Manual Lead Modal (Líder, AI Manager & Vendedor)
   const [manualOpen, setManualOpen] = useState(false);
   const [manualLeaderId, setManualLeaderId] = useState(defaultManualLeaderId);
+  const [manualVendedorId, setManualVendedorId] = useState('');
+  const [manualEmbajadorId, setManualEmbajadorId] = useState('');
   const [manualSourceType, setManualSourceType] = useState<LeadSourceType>('general');
   const [manualEventId, setManualEventId] = useState('');
   const [manualName, setManualName] = useState('');
@@ -348,7 +370,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualAddress, setManualAddress] = useState('');
   const [manualAddressCoords, setManualAddressCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [manualGiftId, setManualGiftId] = useState(defaultGiftId);
-  const [manualReferrerKey, setManualReferrerKey] = useState('');
   // Optional Qualification fields
   const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
@@ -369,11 +390,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const modalActiveEvents = useMemo(() => {
     if (isAiManager && manualLeaderId) {
       return modalEventsPool.filter(
-        (ev) => ev.active && ev.leaderAccountId === manualLeaderId
+        (ev) => ev.active && (ev.leaderAccountId || defaultLegacyLeaderId) === manualLeaderId
       );
     }
     return modalEventsPool.filter((ev) => ev.active);
-  }, [modalEventsPool, isAiManager, manualLeaderId]);
+  }, [modalEventsPool, isAiManager, manualLeaderId, defaultLegacyLeaderId]);
 
   // Inline "+ Crear nuevo evento" sub-form (Líder & AI Manager ONLY)
   const [createEventOpen, setCreateEventOpen] = useState(false);
@@ -569,131 +590,195 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     return map;
   }, [modalReferrersPool]);
 
-  const modalReferrerByCode = useMemo(() => {
-    const map = new Map<string, ReferralPartner>();
-    for (const r of modalReferrersPool) {
-      map.set(r.code.trim().toUpperCase(), r);
+  // Step 1: Active Líderes options (AI Manager)
+  const manualLeaderSelectOptions = useMemo<DsbSelectOption[]>(() => {
+    if (activeLeaders.length === 0) {
+      return [{ value: '', label: 'Sin líderes activos disponibles', disabled: true }];
     }
-    return map;
-  }, [modalReferrersPool]);
+    return activeLeaders.map((leader) => ({
+      value: leader.id,
+      label: `${leader.displayName || leader.username}${leader.tag ? ` (${leader.tag})` : ''}`,
+    }));
+  }, [activeLeaders]);
 
-  const { manualVendedorOptions, manualEmbajadorOptions, allManualOptions } = useMemo(() => {
-    const vendedoresByTag = new Map<
-      string,
-      { label: string; referrerId: string | null; code: string; isEmbajador: boolean }
-    >();
-    const embajadoresByTag = new Map<
-      string,
-      { label: string; referrerId: string | null; code: string; isEmbajador: boolean }
-    >();
+  // Step 2: Active Vendedores belonging to the active Líder (with legacy leader fallback)
+  const cascadingVendedores = useMemo<UserAccount[]>(() => {
+    if (!isLeader) return [];
+    const targetLeaderId = isAiManager
+      ? manualLeaderId
+      : allAccounts && currentUser?.userId
+        ? currentUser.userId
+        : null;
 
-    const filterByLeaderId = isAiManager && manualLeaderId ? manualLeaderId : null;
-    const leaderVendedorIds = new Set<string>();
-    const leaderVendedorTags = new Set<string>();
+    return modalAccountsPool
+      .filter((acc) => {
+        if (acc.role !== 'vendedor' || !acc.active) return false;
+        if (!targetLeaderId) return true;
+        const resolvedAccLeaderId = acc.leaderAccountId || defaultLegacyLeaderId;
+        return resolvedAccLeaderId === targetLeaderId;
+      })
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+  }, [isLeader, isAiManager, manualLeaderId, allAccounts, currentUser?.userId, modalAccountsPool, defaultLegacyLeaderId]);
 
-    if (isLeader) {
-      for (const acc of modalAccountsPool) {
-        if (acc.role !== 'vendedor' || !acc.active) continue;
-        if (filterByLeaderId && acc.leaderAccountId !== filterByLeaderId) continue;
-        const code = acc.tag.trim().toUpperCase();
-        if (!code) continue;
-        leaderVendedorIds.add(acc.id);
-        leaderVendedorTags.add(code);
-        const linkedRef =
-          (acc.referrerId ? modalReferrerById.get(acc.referrerId) : undefined) ||
-          modalReferrerByCode.get(code);
-        vendedoresByTag.set(code, {
-          label: `${acc.displayName} (${code})`,
-          referrerId: linkedRef?.id ?? acc.referrerId ?? null,
-          code,
-          isEmbajador: false,
-        });
-      }
-    }
+  const selectedManualVendedor = useMemo(
+    () => (manualVendedorId ? cascadingVendedores.find((v) => v.id === manualVendedorId) || null : null),
+    [cascadingVendedores, manualVendedorId]
+  );
 
-    for (const ref of modalReferrersPool) {
-      if (!ref.active) continue;
-      const code = ref.code.trim().toUpperCase();
-      if (!code) continue;
+  const manualVendedorSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '', label: 'Directo del Líder (Sin vendedor)' },
+      ...cascadingVendedores.map((acc) => ({
+        value: acc.id,
+        label: `${acc.displayName}${acc.tag ? ` (${normalizeCode(acc.tag)})` : ''}`,
+      })),
+    ],
+    [cascadingVendedores]
+  );
 
-      if (ref.partnerType === 'embajador') {
-        if (filterByLeaderId) {
-          const ownerTagUpper = (ref.ownerVendedorTag || '').trim().toUpperCase();
-          const belongsToLeader =
-            ref.leaderAccountId === filterByLeaderId ||
-            (Boolean(ref.ownerVendedorAccountId) &&
-              leaderVendedorIds.has(ref.ownerVendedorAccountId!)) ||
-            (Boolean(ownerTagUpper) && leaderVendedorTags.has(ownerTagUpper));
-          if (!belongsToLeader) continue;
-        } else if (isVendedor) {
-          const isOwnedByCurrentVendedor =
-            (currentUser?.userId && ref.ownerVendedorAccountId === currentUser.userId) ||
-            (vendedorOwnTag && (ref.ownerVendedorTag || '').trim().toUpperCase() === vendedorOwnTag) ||
-            (!ref.ownerVendedorAccountId && !ref.ownerVendedorTag && code !== vendedorOwnTag);
-          if (!isOwnedByCurrentVendedor) continue;
-        }
-
-        const emojiPrefix = ref.emoji?.trim() ? `${ref.emoji.trim()} ` : '✨ ';
-        const ownerCtx =
-          isLeader && (ref.ownerVendedorName || ref.ownerVendedorTag)
-            ? ` · de ${ref.ownerVendedorName || ref.ownerVendedorTag}`
-            : '';
-        embajadoresByTag.set(code, {
-          label: `${emojiPrefix}${ref.name} (${code})${ownerCtx}`,
-          referrerId: ref.id,
-          code,
-          isEmbajador: true,
-        });
-        continue;
-      }
-
-      if (isLeader && !vendedoresByTag.has(code)) {
-        if (filterByLeaderId) {
-          const belongsToLeader =
-            ref.leaderAccountId === filterByLeaderId ||
-            (Boolean(ref.accountId) && leaderVendedorIds.has(ref.accountId!));
-          if (!belongsToLeader) continue;
-        }
-        vendedoresByTag.set(code, {
-          label: `${ref.name} (${code})`,
-          referrerId: ref.id,
-          code,
-          isEmbajador: false,
-        });
-      }
-    }
-
-    const vList = Array.from(vendedoresByTag.values()).sort((a, b) =>
-      a.label.localeCompare(b.label, 'es')
+  // Step 3: Active Embajadores cascading from selected Vendedor (or direct under Líder)
+  const cascadingEmbajadores = useMemo<ReferralPartner[]>(() => {
+    const activeEmbajadores = modalReferrersPool.filter(
+      (ref) => ref.partnerType === 'embajador' && ref.active
     );
-    const eList = Array.from(embajadoresByTag.values()).sort((a, b) =>
-      a.label.localeCompare(b.label, 'es')
-    );
-    return {
-      manualVendedorOptions: vList,
-      manualEmbajadorOptions: eList,
-      allManualOptions: [...vList, ...eList],
-    };
+
+    if (isVendedor) {
+      const myId = currentUser?.userId || '';
+      return activeEmbajadores
+        .filter((ref) => {
+          const matchesId = Boolean(myId) && ref.ownerVendedorAccountId === myId;
+          const matchesTag =
+            Boolean(vendedorOwnTag) && normalizeCode(ref.ownerVendedorTag) === vendedorOwnTag;
+          return matchesId || matchesTag;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    }
+
+    if (selectedManualVendedor) {
+      const targetVendedorId = selectedManualVendedor.id;
+      const targetVendedorTag = normalizeCode(selectedManualVendedor.tag);
+      return activeEmbajadores
+        .filter((ref) => {
+          const matchesId = ref.ownerVendedorAccountId === targetVendedorId;
+          const matchesTag =
+            Boolean(targetVendedorTag) && normalizeCode(ref.ownerVendedorTag) === targetVendedorTag;
+          return matchesId || matchesTag;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    }
+
+    // "Directo del Líder" selected -> show direct Embajadores (no ownerVendedor) for this Líder
+    const targetLeaderId = isAiManager
+      ? manualLeaderId
+      : allAccounts && currentUser?.userId
+        ? currentUser.userId
+        : null;
+
+    return activeEmbajadores
+      .filter((ref) => {
+        if (ref.ownerVendedorAccountId || ref.ownerVendedorTag) return false;
+        if (!targetLeaderId) return true;
+        const resolvedRefLeaderId = ref.leaderAccountId || defaultLegacyLeaderId;
+        return resolvedRefLeaderId === targetLeaderId;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [
-    modalAccountsPool,
     modalReferrersPool,
-    modalReferrerById,
-    modalReferrerByCode,
-    isAiManager,
-    manualLeaderId,
-    isLeader,
     isVendedor,
     currentUser?.userId,
     vendedorOwnTag,
+    selectedManualVendedor,
+    isAiManager,
+    manualLeaderId,
+    allAccounts,
+    defaultLegacyLeaderId,
   ]);
 
-  // Reset referrer & event selections when AI Manager switches Líder and current value no longer belongs
-  useEffect(() => {
-    if (!isAiManager) return;
-    if (manualReferrerKey && !allManualOptions.some((opt) => opt.code === manualReferrerKey)) {
-      setManualReferrerKey('');
+  const manualEmbajadorSelectOptions = useMemo<DsbSelectOption[]>(() => {
+    const directLabel = isVendedor
+      ? `Directo de ${currentUser?.displayName || currentUser?.username || 'mi canal'}${vendedorOwnTag ? ` (${vendedorOwnTag})` : ''}`
+      : selectedManualVendedor
+        ? `Directo de ${selectedManualVendedor.displayName}`
+        : 'Directo del Líder (Orgánico)';
+
+    return [
+      { value: '', label: directLabel },
+      ...cascadingEmbajadores.map((ref) => ({
+        value: ref.id,
+        label: `${ref.emoji?.trim() ? `${ref.emoji.trim()} ` : '✨ '}${ref.name} (${normalizeCode(ref.code)})`,
+      })),
+    ];
+  }, [
+    isVendedor,
+    currentUser?.displayName,
+    currentUser?.username,
+    vendedorOwnTag,
+    selectedManualVendedor,
+    cascadingEmbajadores,
+  ]);
+
+  // Options for Origin QR filter, Page Size, Events, and Gifts
+  const originSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: 'all', label: `Todos los orígenes (${leads.length})` },
+      { value: 'organic', label: `Orgánico / Sin QR (${originFilterOptions.organicCount})` },
+      ...originFilterOptions.partnerEntries.map((entry) => ({
+        value: entry.value,
+        label: `${entry.label} · ${entry.count}`,
+      })),
+      ...originFilterOptions.orphanEntries.map((entry) => ({
+        value: entry.value,
+        label: `QR ${entry.label} · ${entry.count}`,
+      })),
+    ],
+    [leads.length, originFilterOptions]
+  );
+
+  const pageSizeSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '10', label: '10' },
+      { value: '20', label: '20' },
+      { value: '50', label: '50' },
+    ],
+    []
+  );
+
+  const manualEventSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '', label: 'Selecciona un evento...' },
+      ...modalActiveEvents.map((ev) => ({
+        value: ev.id,
+        label: `🎪 ${ev.name}${ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}${ev.location ? ` (${ev.location})` : ''}`,
+      })),
+    ],
+    [modalActiveEvents]
+  );
+
+  const manualGiftSelectOptions = useMemo<DsbSelectOption[]>(() => {
+    if (gifts.length === 0) {
+      return [{ value: '', label: 'Sin regalo asignado' }];
     }
-  }, [isAiManager, manualLeaderId, manualReferrerKey, allManualOptions]);
+    return [
+      ...gifts.map((g) => ({
+        value: g.id,
+        label: `${g.name}${g.active ? '' : ' (Inactivo)'}`,
+      })),
+      { value: '', label: 'Sin regalo asignado' },
+    ];
+  }, [gifts]);
+
+  // Reset cascading selections if current value no longer belongs
+  useEffect(() => {
+    if (manualVendedorId && !cascadingVendedores.some((v) => v.id === manualVendedorId)) {
+      setManualVendedorId('');
+    }
+  }, [manualVendedorId, cascadingVendedores]);
+
+  useEffect(() => {
+    if (manualEmbajadorId && !cascadingEmbajadores.some((e) => e.id === manualEmbajadorId)) {
+      setManualEmbajadorId('');
+    }
+  }, [manualEmbajadorId, cascadingEmbajadores]);
 
   useEffect(() => {
     if (!isAiManager) return;
@@ -1236,6 +1321,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   const resetManualForm = () => {
     setManualLeaderId(defaultManualLeaderId);
+    setManualVendedorId('');
+    setManualEmbajadorId('');
     setManualSourceType('general');
     setManualEventId('');
     setManualName('');
@@ -1243,7 +1330,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualAddress('');
     setManualAddressCoords(null);
     setManualGiftId(defaultGiftId);
-    setManualReferrerKey('');
     setManualUsCredit(null);
     setManualWhoCooks(null);
     setManualPreferredSlot(null);
@@ -1292,19 +1378,34 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         ? modalEventsPool.find((ev) => ev.id === manualEventId) || null
         : null;
 
-    const chosenSeller = manualReferrerKey
-      ? allManualOptions.find((s) => s.code === manualReferrerKey) || null
-      : null;
-    const resolvedReferrerId = isVendedor
-      ? chosenSeller
-        ? chosenSeller.referrerId
-        : vendedorOwnReferrer?.id ?? null
-      : chosenSeller?.referrerId ?? null;
-    const resolvedReferralCode = isVendedor
-      ? chosenSeller
-        ? chosenSeller.code
-        : vendedorOwnTag || vendedorOwnReferrer?.code?.trim().toUpperCase() || null
-      : chosenSeller?.code ?? null;
+    let resolvedReferrerId: string | null = null;
+    let resolvedReferralCode: string | null = null;
+
+    if (manualEmbajadorId) {
+      const chosenEmbajador =
+        cascadingEmbajadores.find((r) => r.id === manualEmbajadorId) ||
+        modalReferrerById.get(manualEmbajadorId) ||
+        null;
+      resolvedReferrerId = chosenEmbajador?.id ?? null;
+      resolvedReferralCode = chosenEmbajador ? normalizeCode(chosenEmbajador.code) || null : null;
+    } else if (isVendedor) {
+      resolvedReferrerId = vendedorOwnReferrer?.id ?? null;
+      resolvedReferralCode =
+        vendedorOwnTag || normalizeCode(vendedorOwnReferrer?.code) || null;
+    } else if (selectedManualVendedor) {
+      const vendedorTagNorm = normalizeCode(selectedManualVendedor.tag);
+      const vendedorPartner =
+        modalReferrersPool.find(
+          (ref) =>
+            ref.partnerType !== 'embajador' &&
+            (ref.accountId === selectedManualVendedor.id ||
+              (selectedManualVendedor.referrerId && ref.id === selectedManualVendedor.referrerId) ||
+              (Boolean(vendedorTagNorm) && normalizeCode(ref.code) === vendedorTagNorm))
+        ) || null;
+      resolvedReferrerId = vendedorPartner?.id ?? selectedManualVendedor.referrerId ?? null;
+      resolvedReferralCode =
+        (vendedorPartner ? normalizeCode(vendedorPartner.code) : '') || vendedorTagNorm || null;
+    }
     const resolvedGiftId =
       manualGiftId && gifts.some((g) => g.id === manualGiftId)
         ? manualGiftId
@@ -1564,25 +1665,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 >
                   Origen QR:
                 </label>
-                <select
+                <DsbSelect
                   id="prospects-origin-filter"
                   value={originFilter}
-                  onChange={(e) => setOriginFilter(e.target.value)}
-                  className="flex-1 md:flex-none min-w-0 w-full md:w-auto md:max-w-[260px] min-h-[42px] sm:min-h-[44px] rounded-xl border border-[#DFCBB3]/85 bg-white/75 backdrop-blur-sm px-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
-                >
-                  <option value="all">Todos los orígenes ({leads.length})</option>
-                  <option value="organic">Orgánico / Sin QR ({originFilterOptions.organicCount})</option>
-                  {originFilterOptions.partnerEntries.map((entry) => (
-                    <option key={entry.value} value={entry.value}>
-                      {entry.label} · {entry.count}
-                    </option>
-                  ))}
-                  {originFilterOptions.orphanEntries.map((entry) => (
-                    <option key={entry.value} value={entry.value}>
-                      QR {entry.label} · {entry.count}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setOriginFilter}
+                  options={originSelectOptions}
+                  ariaLabel="Filtrar por origen QR"
+                  searchable={originSelectOptions.length > 6}
+                  size="sm"
+                  className="flex-1 md:flex-none min-w-0 w-full md:w-auto md:min-w-[200px] md:max-w-[260px]"
+                />
               </div>
             )}
           </div>
@@ -2580,19 +2672,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 {filteredLeads.length}
               </span>
               <span className="text-[#C8B29A]">·</span>
-              <label className="inline-flex items-center gap-1.5 font-semibold">
+              <div className="inline-flex items-center gap-1.5 font-semibold">
                 <span>Por página:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => setPageSize(Number(e.target.value) as 10 | 20 | 50)}
-                  aria-label="Prospectos por página"
-                  className="min-h-[34px] rounded-lg border border-[#DFCBB3] bg-white/80 px-2 py-1 text-base sm:text-xs font-bold text-[#22150E] focus:outline-none cursor-pointer"
-                >
-                  <option value={10}>10</option>
-                  <option value={20}>20</option>
-                  <option value={50}>50</option>
-                </select>
-              </label>
+                <DsbSelect
+                  value={String(pageSize)}
+                  onChange={(val) => setPageSize(Number(val) as 10 | 20 | 50)}
+                  options={pageSizeSelectOptions}
+                  ariaLabel="Prospectos por página"
+                  size="sm"
+                  className="w-[74px]"
+                />
+              </div>
             </div>
 
             {totalPages > 1 && (
@@ -2992,39 +3082,89 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </button>
               </div>
 
-              {/* 0. AI Manager: Prominent Cascading Líder asignado selector */}
-              {isAiManager && (
-                <div className="rounded-2xl border border-[#C88A2B]/50 bg-[#FAF3E8]/85 p-3 space-y-1.5">
-                  <label
-                    htmlFor="manual-leader-select"
-                    className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
-                  >
-                    <Crown className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
-                    <span>Líder asignado *</span>
-                  </label>
-                  <select
-                    id="manual-leader-select"
-                    value={manualLeaderId}
-                    onChange={(e) => {
-                      setManualLeaderId(e.target.value);
-                      setManualError(null);
-                    }}
-                    className="w-full min-h-[42px] rounded-xl border border-[#C88A2B]/55 bg-white px-3 py-2 text-base sm:text-xs font-bold text-[#22150E] focus:border-[#B84A27] focus:outline-none"
-                  >
-                    {activeLeaders.length === 0 ? (
-                      <option value="">Sin líderes activos disponibles</option>
-                    ) : (
-                      activeLeaders.map((leader) => (
-                        <option key={leader.id} value={leader.id}>
-                          {leader.displayName || leader.username}
-                          {leader.tag ? ` (${leader.tag})` : ''}
-                        </option>
-                      ))
-                    )}
-                  </select>
+              {/* 0. 3-Step Cascading Assignment: Líder -> Vendedor -> Embajador */}
+              {(isAiManager || isLeader) && (
+                <div className="rounded-2xl border border-[#C88A2B]/50 bg-[#FAF3E8]/85 p-3.5 space-y-2.5">
+                  {isAiManager && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="manual-leader-select"
+                        className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
+                      >
+                        <Crown className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
+                        <span>1. Líder asignado *</span>
+                      </label>
+                      <DsbSelect
+                        id="manual-leader-select"
+                        value={manualLeaderId}
+                        onChange={(nextLeaderId) => {
+                          setManualLeaderId(nextLeaderId);
+                          setManualVendedorId('');
+                          setManualEmbajadorId('');
+                          setManualEventId('');
+                          setManualError(null);
+                        }}
+                        options={manualLeaderSelectOptions}
+                        placeholder="Selecciona un Líder..."
+                        ariaLabel="Líder asignado"
+                        searchable={activeLeaders.length > 5}
+                        size="md"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1 min-w-0">
+                      <label
+                        htmlFor="manual-vendedor-select"
+                        className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
+                      >
+                        <Briefcase className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                        <span>{isAiManager ? '2. Vendedor' : '1. Vendedor'}</span>
+                      </label>
+                      <DsbSelect
+                        id="manual-vendedor-select"
+                        value={manualVendedorId}
+                        onChange={(nextVendedorId) => {
+                          setManualVendedorId(nextVendedorId);
+                          setManualEmbajadorId('');
+                          setManualError(null);
+                        }}
+                        options={manualVendedorSelectOptions}
+                        placeholder="Directo del Líder (Sin vendedor)"
+                        ariaLabel="Vendedor asignado"
+                        searchable={cascadingVendedores.length > 5}
+                        size="md"
+                      />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <label
+                        htmlFor="manual-embajador-select"
+                        className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
+                        <span>{isAiManager ? '3. Embajador' : '2. Embajador'}</span>
+                      </label>
+                      <DsbSelect
+                        id="manual-embajador-select"
+                        value={manualEmbajadorId}
+                        onChange={(nextEmbId) => {
+                          setManualEmbajadorId(nextEmbId);
+                          setManualError(null);
+                        }}
+                        options={manualEmbajadorSelectOptions}
+                        ariaLabel="Embajador asignado"
+                        searchable={cascadingEmbajadores.length > 5}
+                        size="md"
+                      />
+                    </div>
+                  </div>
+
                   <p className="text-[11px] text-[#6E5341] leading-snug">
-                    Filtra automáticamente los Vendedores, Embajadores y Eventos activos de este
-                    Líder.
+                    {isAiManager
+                      ? 'Cascada automática: elegir Líder filtra sus Vendedores y Eventos; elegir Vendedor filtra sus Embajadores.'
+                      : 'Elige un Vendedor de tu equipo (o Directo del Líder) y opcionalmente uno de sus Embajadores.'}
                   </p>
                 </div>
               )}
@@ -3106,24 +3246,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </div>
 
                         {modalActiveEvents.length > 0 ? (
-                          <select
+                          <DsbSelect
                             id="manual-event-select"
                             value={manualEventId}
-                            onChange={(e) => {
-                              setManualEventId(e.target.value);
+                            onChange={(val) => {
+                              setManualEventId(val);
                               setManualError(null);
                             }}
-                            className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#B84A27] focus:outline-none"
-                          >
-                            <option value="">Selecciona un evento...</option>
-                            {modalActiveEvents.map((ev) => (
-                              <option key={ev.id} value={ev.id}>
-                                🎪 {ev.name}
-                                {ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}
-                                {ev.location ? ` (${ev.location})` : ''}
-                              </option>
-                            ))}
-                          </select>
+                            options={manualEventSelectOptions}
+                            placeholder="Selecciona un evento..."
+                            ariaLabel="Evento activo"
+                            searchable={modalActiveEvents.length > 5}
+                            size="md"
+                          />
                         ) : (
                           <p className="text-xs text-[#6E5341] leading-relaxed">
                             {isLeader
@@ -3151,12 +3286,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               className="w-full min-h-[38px] rounded-lg border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-1.5 text-base sm:text-xs focus:bg-white focus:border-[#B84A27] focus:outline-none"
                             />
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <input
-                                type="date"
+                              <DsbDatePicker
                                 value={newEventDate}
-                                onChange={(e) => setNewEventDate(e.target.value)}
-                                aria-label="Fecha del evento (opcional)"
-                                className="w-full min-h-[38px] rounded-lg border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-1.5 text-base sm:text-xs focus:bg-white focus:border-[#B84A27] focus:outline-none"
+                                onChange={setNewEventDate}
+                                placeholder="Fecha del evento (opcional)"
+                                ariaLabel="Fecha del evento (opcional)"
+                                clearable
+                                size="sm"
                               />
                               <input
                                 type="text"
@@ -3243,93 +3379,45 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={`grid grid-cols-1 ${isVendedor ? 'sm:grid-cols-2' : ''} gap-3`}>
                 <div className="min-w-0">
-                  <label className="block text-xs font-semibold text-[#594133] mb-1">
+                  <label
+                    htmlFor="manual-gift-select"
+                    className="block text-xs font-semibold text-[#594133] mb-1"
+                  >
                     Regalo asignado
                   </label>
-                  <select
+                  <DsbSelect
+                    id="manual-gift-select"
                     value={manualGiftId}
-                    onChange={(e) => setManualGiftId(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-xs font-semibold focus:bg-white focus:border-[#B84A27] focus:outline-none"
-                  >
-                    {gifts.length === 0 ? (
-                      <option value="">Sin regalo asignado</option>
-                    ) : (
-                      <>
-                        {gifts.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                            {g.active ? '' : ' (Inactivo)'}
-                          </option>
-                        ))}
-                        <option value="">Sin regalo asignado</option>
-                      </>
-                    )}
-                  </select>
+                    onChange={setManualGiftId}
+                    options={manualGiftSelectOptions}
+                    placeholder="Sin regalo asignado"
+                    ariaLabel="Regalo asignado"
+                    searchable={gifts.length > 6}
+                    size="md"
+                  />
                 </div>
 
-                <div className="min-w-0">
-                  <label className="block text-xs font-semibold text-[#594133] mb-1">
-                    {isVendedor ? 'Canal de atribución' : 'Vendedor / Embajador (opcional)'}
-                  </label>
-                  <select
-                    value={manualReferrerKey}
-                    onChange={(e) => setManualReferrerKey(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-xs font-semibold focus:bg-white focus:border-[#B84A27] focus:outline-none"
-                  >
-                    {isVendedor ? (
-                      <>
-                        <option value="">
-                          Mi canal directo{vendedorOwnTag ? ` (${vendedorOwnTag})` : ''}
-                        </option>
-                        {manualEmbajadorOptions.length > 0 && (
-                          <optgroup label="Mis Embajadores activos">
-                            {manualEmbajadorOptions.map((opt) => (
-                              <option key={opt.code} value={opt.code}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <option value="">
-                          {isAiManager && selectedManualLeader
-                            ? `Líder Directo (${selectedManualLeader.displayName || selectedManualLeader.username})`
-                            : 'Orgánico / Sin vendedor asignado'}
-                        </option>
-                        {manualEmbajadorOptions.length > 0 ? (
-                          <>
-                            {manualVendedorOptions.length > 0 && (
-                              <optgroup label="Vendedores">
-                                {manualVendedorOptions.map((opt) => (
-                                  <option key={opt.code} value={opt.code}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                            <optgroup label="Embajadores">
-                              {manualEmbajadorOptions.map((opt) => (
-                                <option key={opt.code} value={opt.code}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </optgroup>
-                          </>
-                        ) : (
-                          manualVendedorOptions.map((opt) => (
-                            <option key={opt.code} value={opt.code}>
-                              {opt.label}
-                            </option>
-                          ))
-                        )}
-                      </>
-                    )}
-                  </select>
-                </div>
+                {isVendedor && (
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="manual-vendedor-embajador-select"
+                      className="block text-xs font-semibold text-[#594133] mb-1"
+                    >
+                      Embajador (opcional)
+                    </label>
+                    <DsbSelect
+                      id="manual-vendedor-embajador-select"
+                      value={manualEmbajadorId}
+                      onChange={setManualEmbajadorId}
+                      options={manualEmbajadorSelectOptions}
+                      ariaLabel="Embajador asignado"
+                      searchable={cascadingEmbajadores.length > 5}
+                      size="md"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* 3. Cualificación Opcional */}
@@ -3545,23 +3633,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           >
                             ¿En qué artículo se lo gastaría?
                           </label>
-                          <select
+                          <DsbSelect
                             id="manual-golden-article"
                             value={manualGoldenTicketArticle}
-                            onChange={(e) => setManualGoldenTicketArticle(e.target.value)}
-                            className="w-full min-h-[40px] rounded-xl border border-[#D4AF37]/70 bg-white px-3 py-1.5 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#B8860B] focus:outline-none"
-                          >
-                            <option value="">Selecciona un artículo (opcional)...</option>
-                            {goldenTicketGroupedOptions.map(([group, opts]) => (
-                              <optgroup key={group} label={group}>
-                                {opts.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
+                            onChange={setManualGoldenTicketArticle}
+                            options={goldenTicketSelectOptions}
+                            placeholder="Selecciona un artículo (opcional)..."
+                            ariaLabel="Artículo para Boleto Dorado"
+                            searchable
+                            size="sm"
+                          />
 
                           {manualGoldenTicketArticle === 'Otro artículo' && (
                             <input

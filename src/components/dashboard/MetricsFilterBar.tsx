@@ -25,6 +25,8 @@ import type {
 import { formatAppointmentDate, formatTimeSlot } from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
+import { DsbDatePicker } from './DsbDatePicker';
+import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { getRoleTheme } from './roleTheme';
 
 export type DatePreset = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom';
@@ -317,6 +319,73 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
     [ambassadorFilter, allAmbassadorOptions]
   );
 
+  const leaderSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: 'all', label: `Todos los Líderes (${leaderAccounts.length})` },
+      ...leaderAccounts.map((acc) => ({
+        value: acc.id,
+        label: `${acc.displayName} (${acc.username})${acc.active ? '' : ' · Inactivo'}`,
+      })),
+    ],
+    [leaderAccounts]
+  );
+
+  const ambassadorSelectOptions = useMemo<DsbSelectOption[]>(() => {
+    if (isVendedor) {
+      return [
+        { value: 'all', label: 'Todos mis canales' },
+        {
+          value: 'direct',
+          label: `Mi canal directo${normalizedDirectTag ? ` (${normalizedDirectTag})` : ''}`,
+        },
+        ...embajadorOptions.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          group: 'Mis Embajadores',
+        })),
+      ];
+    }
+    const base: DsbSelectOption[] = [
+      { value: 'all', label: 'Todos los vendedores' },
+      { value: 'organic', label: 'Orgánico / Sin QR' },
+    ];
+    if (embajadorOptions.length > 0) {
+      return [
+        ...base,
+        ...vendedorOptions.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          group: 'Vendedores (incluye sus Embajadores)',
+        })),
+        ...embajadorOptions.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          group: 'Embajadores',
+        })),
+      ];
+    }
+    return [
+      ...base,
+      ...vendedorOptions.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+      })),
+    ];
+  }, [isVendedor, normalizedDirectTag, vendedorOptions, embajadorOptions]);
+
+  const sourceSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: 'all', label: 'Todos (General + Eventos)' },
+      { value: 'general', label: 'Prospecto General' },
+      ...events.map((ev) => ({
+        value: `event:${ev.id}`,
+        label: `🎪 ${ev.name}${ev.active ? '' : ' (Inactivo)'}`,
+        group: 'Eventos',
+      })),
+    ],
+    [events]
+  );
+
   const hasCalendarFilter = Boolean(appointmentDateFilter) || Boolean(appointmentSlotFilter);
   const hasActiveFilter =
     datePreset !== 'all' ||
@@ -431,20 +500,16 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
               >
                 <span className="font-role-fraktur text-sm font-normal">Líder</span>:
               </label>
-              <select
+              <DsbSelect
                 id="global-leader-filter"
                 value={leaderFilter}
-                onChange={(e) => onLeaderFilterChange(e.target.value)}
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 min-h-[38px] max-w-full sm:max-w-[230px] rounded-xl border bg-white/70 backdrop-blur-md px-2.5 sm:px-3 py-1.5 text-base sm:text-xs font-semibold text-slate-900 focus:bg-white/95 focus:outline-none transition-colors shadow-2xs"
-                style={{ borderColor: theme.borderTint }}
-              >
-                <option value="all">Todos los Líderes ({leaderAccounts.length})</option>
-                {leaderAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.displayName} ({acc.username}){acc.active ? '' : ' · Inactivo'}
-                  </option>
-                ))}
-              </select>
+                onChange={onLeaderFilterChange}
+                options={leaderSelectOptions}
+                ariaLabel="Filtrar por Líder"
+                searchable={leaderAccounts.length > 5}
+                size="sm"
+                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[190px] sm:max-w-[240px]"
+              />
             </div>
           )}
 
@@ -468,62 +533,16 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
               >
                 {isVendedor ? 'Canal:' : 'Vendedor:'}
               </label>
-              <select
+              <DsbSelect
                 id="global-ambassador-filter"
                 value={ambassadorFilter}
-                onChange={(e) => onAmbassadorFilterChange(e.target.value)}
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 min-h-[38px] max-w-full sm:max-w-[240px] rounded-xl border bg-white/70 backdrop-blur-md px-2.5 sm:px-3 py-1.5 text-base sm:text-xs font-semibold text-slate-900 focus:bg-white/95 focus:outline-none transition-colors shadow-2xs"
-                style={{ borderColor: theme.borderTint }}
-              >
-                {isVendedor ? (
-                  <>
-                    <option value="all">Todos mis canales</option>
-                    <option value="direct">
-                      Mi canal directo{normalizedDirectTag ? ` (${normalizedDirectTag})` : ''}
-                    </option>
-                    {embajadorOptions.length > 0 && (
-                      <optgroup label="Mis Embajadores">
-                        {embajadorOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <option value="all">Todos los vendedores</option>
-                    <option value="organic">Orgánico / Sin QR</option>
-                    {embajadorOptions.length > 0 ? (
-                      <>
-                        {vendedorOptions.length > 0 && (
-                          <optgroup label="Vendedores (incluye sus Embajadores)">
-                            {vendedorOptions.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        <optgroup label="Embajadores">
-                          {embajadorOptions.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </>
-                    ) : (
-                      vendedorOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))
-                    )}
-                  </>
-                )}
-              </select>
+                onChange={onAmbassadorFilterChange}
+                options={ambassadorSelectOptions}
+                ariaLabel={isVendedor ? 'Filtrar por canal' : 'Filtrar por vendedor o embajador'}
+                searchable={allAmbassadorOptions.length > 6}
+                size="sm"
+                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[200px] sm:max-w-[250px]"
+              />
             </div>
           )}
 
@@ -537,26 +556,16 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
               >
                 Origen:
               </label>
-              <select
+              <DsbSelect
                 id="global-source-filter"
                 value={sourceFilter}
-                onChange={(e) => onSourceFilterChange(e.target.value)}
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 min-h-[38px] max-w-full sm:max-w-[230px] rounded-xl border bg-white/70 backdrop-blur-md px-2.5 sm:px-3 py-1.5 text-base sm:text-xs font-semibold text-slate-900 focus:bg-white/95 focus:outline-none transition-colors shadow-2xs"
-                style={{ borderColor: theme.borderTint }}
-              >
-                <option value="all">Todos (General + Eventos)</option>
-                <option value="general">Prospecto General</option>
-                {events.length > 0 && (
-                  <optgroup label="Eventos">
-                    {events.map((ev) => (
-                      <option key={ev.id} value={`event:${ev.id}`}>
-                        🎪 {ev.name}
-                        {ev.active ? '' : ' (Inactivo)'}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+                onChange={onSourceFilterChange}
+                options={sourceSelectOptions}
+                ariaLabel="Filtrar por origen o evento"
+                searchable={events.length > 5}
+                size="sm"
+                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[190px] sm:max-w-[240px]"
+              />
             </div>
           )}
         </div>
@@ -590,27 +599,31 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
       {(datePreset === 'custom' || (hasActiveFilter && totalLeadsCount !== undefined)) && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/75 min-w-0">
           {datePreset === 'custom' ? (
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs w-full sm:w-auto min-w-0">
-              <label className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 text-xs w-full sm:w-auto min-w-0">
+              <div className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
                 <span>Desde:</span>
-                <input
-                  type="date"
+                <DsbDatePicker
                   value={dateFrom}
-                  onChange={(e) => onDateFromChange(e.target.value)}
-                  className="w-full sm:w-auto min-w-0 min-h-[40px] sm:min-h-[38px] rounded-xl border bg-white/70 backdrop-blur-md px-2 sm:px-2.5 py-1 text-base sm:text-xs font-semibold text-slate-900 focus:bg-white/95 focus:outline-none transition-colors shadow-2xs"
-                  style={{ borderColor: theme.borderTint }}
+                  onChange={onDateFromChange}
+                  placeholder="Fecha inicio"
+                  ariaLabel="Fecha desde"
+                  clearable
+                  size="sm"
+                  className="w-full sm:w-auto min-w-[150px]"
                 />
-              </label>
-              <label className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+              </div>
+              <div className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
                 <span>Hasta:</span>
-                <input
-                  type="date"
+                <DsbDatePicker
                   value={dateTo}
-                  onChange={(e) => onDateToChange(e.target.value)}
-                  className="w-full sm:w-auto min-w-0 min-h-[40px] sm:min-h-[38px] rounded-xl border bg-white/70 backdrop-blur-md px-2 sm:px-2.5 py-1 text-base sm:text-xs font-semibold text-slate-900 focus:bg-white/95 focus:outline-none transition-colors shadow-2xs"
-                  style={{ borderColor: theme.borderTint }}
+                  onChange={onDateToChange}
+                  placeholder="Fecha fin"
+                  ariaLabel="Fecha hasta"
+                  clearable
+                  size="sm"
+                  className="w-full sm:w-auto min-w-[150px]"
                 />
-              </label>
+              </div>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 min-w-0">

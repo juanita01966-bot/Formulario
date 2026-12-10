@@ -30,6 +30,7 @@ import type {
   UserAccount,
   UserRole,
 } from '../../types/app';
+import { DsbSelect } from './DsbSelect';
 
 interface SecurityCenterPanelProps {
   alerts: SecurityAlert[];
@@ -1092,36 +1093,40 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             </div>
 
             <div className="relative min-w-0 lg:col-span-3">
-              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-              <select
-                aria-label="Filtrar por severidad"
+              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-slate-500" />
+              <DsbSelect
+                ariaLabel="Filtrar por severidad"
                 value={severityFilter}
-                onChange={(e) => setSeverityFilter(e.target.value as SeverityFilter)}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-2 text-base sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 cursor-pointer"
-              >
-                <option value="all">Severidad: Todas</option>
-                <option value="critical">Crítica</option>
-                <option value="high">Alta</option>
-                <option value="medium">Media</option>
-                <option value="info">Info</option>
-              </select>
+                onChange={(val) => setSeverityFilter(val as SeverityFilter)}
+                size="sm"
+                buttonClassName="pl-8"
+                options={[
+                  { value: 'all', label: 'Severidad: Todas' },
+                  { value: 'critical', label: 'Crítica' },
+                  { value: 'high', label: 'Alta' },
+                  { value: 'medium', label: 'Media' },
+                  { value: 'info', label: 'Info' },
+                ]}
+              />
             </div>
 
             <div className="relative min-w-0 lg:col-span-3">
-              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-              <select
-                aria-label="Filtrar por categoría"
+              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-slate-500" />
+              <DsbSelect
+                ariaLabel="Filtrar por categoría"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-2 text-base sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 cursor-pointer"
-              >
-                <option value="all">Categoría: Todas</option>
-                <option value="qr_abuse">Abuso QR</option>
-                <option value="vendedor">Vendedores</option>
-                <option value="telemarketing">Telemarketing</option>
-                <option value="access">Acceso / RBAC</option>
-                <option value="audit">Auditoría</option>
-              </select>
+                onChange={(val) => setCategoryFilter(val as CategoryFilter)}
+                size="sm"
+                buttonClassName="pl-8"
+                options={[
+                  { value: 'all', label: 'Categoría: Todas' },
+                  { value: 'qr_abuse', label: 'Abuso QR' },
+                  { value: 'vendedor', label: 'Vendedores' },
+                  { value: 'telemarketing', label: 'Telemarketing' },
+                  { value: 'access', label: 'Acceso / RBAC' },
+                  { value: 'audit', label: 'Auditoría' },
+                ]}
+              />
             </div>
           </div>
         </div>

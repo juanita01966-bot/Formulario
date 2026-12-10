@@ -43,6 +43,7 @@ import {
 } from './referralQrExport';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { getRoleTheme } from './roleTheme';
+import { DsbSelect } from './DsbSelect';
 import {
   computeEmbajadorMetrics,
   computeVendedorRollupMetrics,
@@ -1594,11 +1595,11 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
               </div>
 
               <div className="space-y-2">
-                <select
+                <DsbSelect
                   id="qr-studio-account-select"
+                  ariaLabel="Seleccionar vendedor o embajador para el código QR"
                   value={selectedRecipientKey}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  onChange={(val) => {
                     if (val.startsWith('embajador:')) {
                       const embId = val.slice('embajador:'.length);
                       const foundEmb = activeEmbajadores.find((item) => item.id === embId);
@@ -1609,43 +1610,35 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                       if (foundAcc) applyAccountSelection(foundAcc);
                     }
                   }}
-                  className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
-                >
-                  {activeVendedores.length > 0 && (
-                    <optgroup label="Vendedores">
-                      {activeVendedores.map((acc) => (
-                        <option key={`vendedor:${acc.id}`} value={`vendedor:${acc.id}`}>
-                          {acc.displayName} (@{acc.username}) · Tag: {acc.tag}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {activeEmbajadores.length > 0 && (
-                    <optgroup label="Embajadores (sin acceso)">
-                      {activeEmbajadores.map((emb) => {
-                        const embLeaderName =
-                          emb.leaderName ||
-                          (emb.leaderAccountId
-                            ? accounts.find((a) => a.id === emb.leaderAccountId)?.displayName
-                            : null);
-                        const ownerTag = emb.ownerVendedorTag
-                          ? ` · Vendedor: ${emb.ownerVendedorTag}`
-                          : emb.ownerVendedorName
-                          ? ` · Vendedor: ${emb.ownerVendedorName}`
-                          : embLeaderName
-                          ? ` · Líder: ${embLeaderName}`
-                          : ' · Líder Directo';
-                        return (
-                          <option key={`embajador:${emb.id}`} value={`embajador:${emb.id}`}>
-                            {emb.emoji ? `${emb.emoji} ` : ''}
-                            {emb.name} · Código: {emb.code}
-                            {ownerTag}
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                  )}
-                </select>
+                  searchable
+                  size="md"
+                  options={[
+                    ...activeVendedores.map((acc) => ({
+                      value: `vendedor:${acc.id}`,
+                      label: `${acc.displayName} (@${acc.username}) · Tag: ${acc.tag}`,
+                      group: 'Vendedores',
+                    })),
+                    ...activeEmbajadores.map((emb) => {
+                      const embLeaderName =
+                        emb.leaderName ||
+                        (emb.leaderAccountId
+                          ? accounts.find((a) => a.id === emb.leaderAccountId)?.displayName
+                          : null);
+                      const ownerTag = emb.ownerVendedorTag
+                        ? ` · Vendedor: ${emb.ownerVendedorTag}`
+                        : emb.ownerVendedorName
+                        ? ` · Vendedor: ${emb.ownerVendedorName}`
+                        : embLeaderName
+                        ? ` · Líder: ${embLeaderName}`
+                        : ' · Líder Directo';
+                      return {
+                        value: `embajador:${emb.id}`,
+                        label: `${emb.emoji ? `${emb.emoji} ` : ''}${emb.name} · Código: ${emb.code}${ownerTag}`,
+                        group: 'Embajadores (sin acceso)',
+                      };
+                    }),
+                  ]}
+                />
                 {selectedEmbajador && activeReferralCode ? (
                   <div className="space-y-2.5">
                     <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-2 text-[11.5px] font-semibold text-emerald-900">

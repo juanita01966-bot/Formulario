@@ -32,6 +32,7 @@ import type {
   UserRole,
 } from '../../types/app';
 import { RoleSymbolSvg } from './RoleEmblem';
+import { DsbSelect } from './DsbSelect';
 
 interface ActivityLogPanelProps {
   logs: ActivityLogEntry[];
@@ -648,46 +649,50 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
             </div>
 
             <div className="relative min-w-0 lg:col-span-4">
-              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-              <select
-                aria-label="Filtrar por categoría"
+              <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-slate-500" />
+              <DsbSelect
+                ariaLabel="Filtrar por categoría"
                 value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value as CategoryFilter);
+                onChange={(val) => {
+                  setCategoryFilter(val as CategoryFilter);
                   setCurrentPage(1);
                 }}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-2 text-base sm:text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 cursor-pointer"
-              >
-                <option value="all">Todas las categorías</option>
-                <option value="status">Cambios de estado</option>
-                <option value="telemarketing">Telemarketing</option>
-                <option value="leads">Prospectos</option>
-                <option value="accounts">Cuentas</option>
-                <option value="qr">QR y Embajadores</option>
-                <option value="catalog">Regalos y Ajustes</option>
-                <option value="security">Seguridad</option>
-                <option value="system">Sistema</option>
-              </select>
+                size="sm"
+                buttonClassName="pl-8"
+                options={[
+                  { value: 'all', label: 'Todas las categorías' },
+                  { value: 'status', label: 'Cambios de estado' },
+                  { value: 'telemarketing', label: 'Telemarketing' },
+                  { value: 'leads', label: 'Prospectos' },
+                  { value: 'accounts', label: 'Cuentas' },
+                  { value: 'qr', label: 'QR y Embajadores' },
+                  { value: 'catalog', label: 'Regalos y Ajustes' },
+                  { value: 'security', label: 'Seguridad' },
+                  { value: 'system', label: 'Sistema' },
+                ]}
+              />
             </div>
 
             <div className="relative min-w-0 lg:col-span-3">
-              <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-              <select
-                aria-label="Filtrar por persona"
+              <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-slate-500" />
+              <DsbSelect
+                ariaLabel="Filtrar por persona"
                 value={actorFilter}
-                onChange={(e) => {
-                  setActorFilter(e.target.value);
+                onChange={(val) => {
+                  setActorFilter(val);
                   setCurrentPage(1);
                 }}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-2 text-base sm:text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 cursor-pointer"
-              >
-                <option value="all">Todas las personas</option>
-                {actorOptions.map((actorName) => (
-                  <option key={actorName} value={actorName}>
-                    {actorName}
-                  </option>
-                ))}
-              </select>
+                searchable
+                size="sm"
+                buttonClassName="pl-8"
+                options={[
+                  { value: 'all', label: 'Todas las personas' },
+                  ...actorOptions.map((actorName) => ({
+                    value: actorName,
+                    label: actorName,
+                  })),
+                ]}
+              />
             </div>
           </div>
         </div>

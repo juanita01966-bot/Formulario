@@ -37,6 +37,7 @@ import { SecretKeyModal } from './SecretKeyModal';
 import { validateAvatarUrlInput } from '../../utils/avatarImageUtils';
 import { getRoleTheme } from './roleTheme';
 import { RoleEmblemBadge, RoleSymbolSvg } from './RoleEmblem';
+import { DsbSelect } from './DsbSelect';
 
 const ACCOUNT_USERNAME_RE = /^[a-zA-Z0-9._-]{3,40}$/;
 
@@ -1219,24 +1220,28 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     >
                       Líder asignado
                     </label>
-                    <select
+                    <DsbSelect
                       id="create-account-leader-select"
+                      ariaLabel="Líder asignado"
                       value={cLeaderAccountId}
                       disabled={cSubmitting}
-                      onChange={(e) => setCLeaderAccountId(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:bg-white focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
-                    >
-                      {cRole === 'telemarketing' ? (
-                        <option value="">Global (Todos los Líderes)</option>
-                      ) : (
-                        <option value="">Sin Líder específico (Predeterminado)</option>
-                      )}
-                      {activeLeaderAccounts.map((leader) => (
-                        <option key={leader.id} value={leader.id}>
-                          {leader.displayName} (@{leader.username}) · {leader.tag}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setCLeaderAccountId}
+                      searchable
+                      size="md"
+                      options={[
+                        {
+                          value: '',
+                          label:
+                            cRole === 'telemarketing'
+                              ? 'Global (Todos los Líderes)'
+                              : 'Sin Líder específico (Predeterminado)',
+                        },
+                        ...activeLeaderAccounts.map((leader) => ({
+                          value: leader.id,
+                          label: `${leader.displayName} (@${leader.username}) · ${leader.tag}`,
+                        })),
+                      ]}
+                    />
                     <p className="mt-1 text-[11px] text-[#7B5D4A]">
                       {cRole === 'telemarketing'
                         ? 'Asigna este operador a un Líder específico o déjalo en Global para atender prospectos de todos los Líderes.'
@@ -1482,25 +1487,28 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       >
                         Líder asignado
                       </label>
-                      <select
+                      <DsbSelect
                         id="edit-account-leader-select"
+                        ariaLabel="Líder asignado"
                         value={eLeaderAccountId}
                         disabled={eSubmitting}
-                        onChange={(e) => setELeaderAccountId(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:bg-white focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
-                      >
-                        {editingAccount.role === 'telemarketing' ? (
-                          <option value="">Global (Todos los Líderes)</option>
-                        ) : (
-                          <option value="">Sin Líder específico</option>
-                        )}
-                        {allLeaderAccounts.map((leader) => (
-                          <option key={leader.id} value={leader.id}>
-                            {leader.displayName} (@{leader.username})
-                            {leader.active ? '' : ' · Inactivo'}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setELeaderAccountId}
+                        searchable
+                        size="md"
+                        options={[
+                          {
+                            value: '',
+                            label:
+                              editingAccount.role === 'telemarketing'
+                                ? 'Global (Todos los Líderes)'
+                                : 'Sin Líder específico',
+                          },
+                          ...allLeaderAccounts.map((leader) => ({
+                            value: leader.id,
+                            label: `${leader.displayName} (@${leader.username})${leader.active ? '' : ' · Inactivo'}`,
+                          })),
+                        ]}
+                      />
                       <p className="mt-1 text-[11px] text-[#7B5D4A]">
                         Para reasignar en cascada con todos sus Embajadores, Prospectos y QRs usa Centro AI.
                       </p>

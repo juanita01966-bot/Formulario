@@ -58,6 +58,7 @@ import {
 import { SecretKeyModal } from './SecretKeyModal';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { AvatarPickerField } from './AvatarPickerField';
+import { DsbSelect } from './DsbSelect';
 import { validateAvatarUrlInput } from '../../utils/avatarImageUtils';
 import { getRoleTheme } from './roleTheme';
 import {
@@ -1229,20 +1230,23 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 >
                   Vendedor:
                 </label>
-                <select
+                <DsbSelect
                   id="embajador-vendedor-filter"
+                  ariaLabel="Filtrar por vendedor"
                   value={vendedorOwnerFilter}
-                  onChange={(e) => setVendedorOwnerFilter(e.target.value)}
-                  className="flex-1 sm:flex-none min-w-0 sm:min-w-[210px] max-w-full min-h-[44px] sm:min-h-[38px] rounded-xl border border-[#DFCBB3]/85 bg-white/80 backdrop-blur-sm px-3 py-1.5 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
-                >
-                  <option value="all">Todos los vendedores</option>
-                  <option value="direct">Líder Directo</option>
-                  {vendedorFilterOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setVendedorOwnerFilter}
+                  searchable
+                  size="sm"
+                  className="flex-1 sm:flex-none min-w-0 sm:min-w-[210px] max-w-full"
+                  options={[
+                    { value: 'all', label: 'Todos los vendedores' },
+                    { value: 'direct', label: 'Líder Directo' },
+                    ...vendedorFilterOptions.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    })),
+                  ]}
+                />
               </div>
             )}
           </div>
@@ -1390,22 +1394,24 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                     <label className="block text-xs font-semibold text-[#594133] mb-1">
                       Criterio ganador
                     </label>
-                    <select
+                    <DsbSelect
+                      ariaLabel="Criterio ganador"
                       value={ruleDraft.metric}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setRuleDraft((prev) => ({
                           ...prev,
-                          metric: e.target.value as ReferralMetricKey,
+                          metric: val as ReferralMetricKey,
                         }))
                       }
-                      className="w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-sm text-[#22150E] focus:bg-white focus:border-[#C88A2B] focus:outline-none"
-                    >
-                      <option value="leads">Registros (Leads)</option>
-                      <option value="citas">Citas</option>
-                      <option value="demos">Demos</option>
-                      <option value="ordenes">Órdenes cerradas</option>
-                      <option value="points">Puntaje ponderado</option>
-                    </select>
+                      size="md"
+                      options={[
+                        { value: 'leads', label: 'Registros (Leads)' },
+                        { value: 'citas', label: 'Citas' },
+                        { value: 'demos', label: 'Demos' },
+                        { value: 'ordenes', label: 'Órdenes cerradas' },
+                        { value: 'points', label: 'Puntaje ponderado' },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -1896,20 +1902,23 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               <label htmlFor="referrals-sort-select" className="text-xs font-semibold text-[#594133] whitespace-nowrap">
                 Ordenar:
               </label>
-              <select
+              <DsbSelect
                 id="referrals-sort-select"
+                ariaLabel="Ordenar ranking"
                 value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as SortMode)}
-                className="flex-1 md:flex-none min-h-[44px] sm:min-h-[42px] rounded-xl border border-[#DFCBB3]/85 bg-white/75 backdrop-blur-sm px-3 py-1.5 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
-              >
-                <option value="prize_rank">Ranking del premio</option>
-                <option value="leads">Más registros</option>
-                <option value="visits">Más visitas QR</option>
-                <option value="conversion">Mejor conversión %</option>
-                <option value="points">Mayor puntaje</option>
-                <option value="sales">Más ventas ($)</option>
-                <option value="name">Nombre (A-Z)</option>
-              </select>
+                onChange={(val) => setSortMode(val as SortMode)}
+                size="sm"
+                className="flex-1 md:flex-none min-w-[180px]"
+                options={[
+                  { value: 'prize_rank', label: 'Ranking del premio' },
+                  { value: 'leads', label: 'Más registros' },
+                  { value: 'visits', label: 'Más visitas QR' },
+                  { value: 'conversion', label: 'Mejor conversión %' },
+                  { value: 'points', label: 'Mayor puntaje' },
+                  { value: 'sales', label: 'Más ventas ($)' },
+                  { value: 'name', label: 'Nombre (A-Z)' },
+                ]}
+              />
             </div>
           </div>
 
@@ -2558,17 +2567,16 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#594133] mb-1">Estilo QR</label>
-                    <select
+                    <DsbSelect
+                      ariaLabel="Estilo QR"
                       value={editStyleId}
-                      onChange={(e) => setEditStyleId(e.target.value as QrStyleId)}
-                      className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-sm text-[#22150E]"
-                    >
-                      {QR_STYLE_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setEditStyleId(val as QrStyleId)}
+                      size="md"
+                      options={QR_STYLE_OPTIONS.map((opt) => ({
+                        value: opt.id,
+                        label: opt.label,
+                      }))}
+                    />
                   </div>
                 </div>
 

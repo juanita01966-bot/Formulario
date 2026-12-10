@@ -57,6 +57,7 @@ import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { AvatarPickerField } from './AvatarPickerField';
 import { validateAvatarUrlInput } from '../../utils/avatarImageUtils';
 import { getRoleTheme } from './roleTheme';
+import { DsbSelect } from './DsbSelect';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
 import {
   computeEmbajadorMetrics,
@@ -1433,24 +1434,24 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                   >
                     Vendedor asignado
                   </label>
-                  <select
+                  <DsbSelect
                     id="embajador-owner-vendedor"
+                    ariaLabel="Vendedor asignado"
                     value={formOwnerVendedorId}
-                    onChange={(e) => setFormOwnerVendedorId(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
-                  >
-                    <option value="">{directLeaderOptionLabel} (sin vendedor)</option>
-                    {ownerInactiveForEdit && (
-                      <option value={ownerInactiveForEdit.id}>
-                        {ownerInactiveForEdit.label}
-                      </option>
-                    )}
-                    {activeVendedores.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.displayName} (@{v.username}) · {v.tag}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFormOwnerVendedorId}
+                    searchable
+                    size="md"
+                    options={[
+                      { value: '', label: `${directLeaderOptionLabel} (sin vendedor)` },
+                      ...(ownerInactiveForEdit
+                        ? [{ value: ownerInactiveForEdit.id, label: ownerInactiveForEdit.label }]
+                        : []),
+                      ...activeVendedores.map((v) => ({
+                        value: v.id,
+                        label: `${v.displayName} (@${v.username}) · ${v.tag}`,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
 
@@ -1880,36 +1881,35 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                   mode === 'admin' ? 'sm:col-span-3' : 'sm:col-span-5'
                 }
               >
-                <select
+                <DsbSelect
+                  ariaLabel="Ordenar ranking por métrica"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortMetric)}
-                  aria-label="Ordenar ranking por métrica"
-                  className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
-                >
-                  {SORT_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      Ordenar: {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setSortBy(val as SortMetric)}
+                  size="sm"
+                  options={SORT_OPTIONS.map((opt) => ({
+                    value: opt.id,
+                    label: `Ordenar: ${opt.label}`,
+                  }))}
+                />
               </div>
 
               {mode === 'admin' && (
                 <div className="sm:col-span-4">
-                  <select
+                  <DsbSelect
+                    ariaLabel="Filtrar por vendedor"
                     value={vendedorFilter}
-                    onChange={(e) => setVendedorFilter(e.target.value)}
-                    aria-label="Filtrar por vendedor"
-                    className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm font-semibold text-[#22150E] focus:border-[#C88A2B] focus:outline-none"
-                  >
-                    <option value="all">Todos los vendedores</option>
-                    <option value="__direct__">{directLeaderOptionLabel}</option>
-                    {vendedorFilterOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setVendedorFilter}
+                    searchable
+                    size="sm"
+                    options={[
+                      { value: 'all', label: 'Todos los vendedores' },
+                      { value: '__direct__', label: directLeaderOptionLabel },
+                      ...vendedorFilterOptions.map((opt) => ({
+                        value: opt.id,
+                        label: opt.label,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
             </div>

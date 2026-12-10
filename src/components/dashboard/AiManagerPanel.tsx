@@ -69,6 +69,7 @@ import { setClientGuardEnabled } from '../../utils/clientGuard';
 import { computeEmbajadorMetrics } from '../../utils/partnerMetrics';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { RoleSymbolSvg } from './RoleEmblem';
+import { DsbSelect } from './DsbSelect';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
 
 export interface AiManagerPanelProps {
@@ -1921,30 +1922,33 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               : 'Asignación de Líder (o Global para todos los Líderes):'}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <select
-                              aria-label={`Líder destino para ${acc.displayName}`}
+                            <DsbSelect
+                              ariaLabel={`Líder destino para ${acc.displayName}`}
                               disabled={isBusy}
                               value={selectedLeaderId}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setSelectedLeaderTargets((prev) => ({
                                   ...prev,
-                                  [acc.id]: e.target.value,
+                                  [acc.id]: val,
                                 }))
                               }
-                              className="min-h-[36px] min-w-[170px] rounded-xl border border-[#C8962E]/30 bg-white/85 px-2.5 py-1 text-xs font-semibold text-[#22150E] focus:border-[#C8962E] focus:outline-none cursor-pointer disabled:opacity-60"
-                            >
-                              {acc.role === 'telemarketing' ? (
-                                <option value="">Global (Todos los Líderes)</option>
-                              ) : (
-                                <option value="">Sin Líder específico</option>
-                              )}
-                              {adminAccounts.map((leader) => (
-                                <option key={leader.id} value={leader.id}>
-                                  {leader.displayName} (@{leader.username})
-                                  {leader.active ? '' : ' · Inactivo'}
-                                </option>
-                              ))}
-                            </select>
+                              searchable
+                              size="sm"
+                              className="min-w-[190px]"
+                              options={[
+                                {
+                                  value: '',
+                                  label:
+                                    acc.role === 'telemarketing'
+                                      ? 'Global (Todos los Líderes)'
+                                      : 'Sin Líder específico',
+                                },
+                                ...adminAccounts.map((leader) => ({
+                                  value: leader.id,
+                                  label: `${leader.displayName} (@${leader.username})${leader.active ? '' : ' · Inactivo'}`,
+                                })),
+                              ]}
+                            />
                             <button
                               type="button"
                               disabled={isBusy || leaderUnchanged}
@@ -2081,25 +2085,23 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
                 <div className="relative sm:col-span-5 min-w-0 flex items-center gap-2">
                   <div className="relative flex-1 min-w-0">
-                    <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A5610]" />
-                    <select
-                      aria-label="Filtrar por vendedor actual"
+                    <Filter className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-[#8A5610]" />
+                    <DsbSelect
+                      ariaLabel="Filtrar por vendedor actual"
                       value={embajadorOwnerFilter}
-                      onChange={(e) => setEmbajadorOwnerFilter(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/25 bg-white/80 pl-8 pr-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#C8962E] focus:outline-none cursor-pointer"
-                    >
-                      <option value="all">
-                        Todos los vendedores ({embajadorRows.length})
-                      </option>
-                      <option value="__direct__">
-                        Líder Directo ({embajadorOwnerCounts.direct})
-                      </option>
-                      {vendedorAccounts.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.displayName} ({v.tag}) · {embajadorOwnerCounts.byVendedorId.get(v.id) ?? 0}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setEmbajadorOwnerFilter}
+                      searchable
+                      size="sm"
+                      buttonClassName="pl-8"
+                      options={[
+                        { value: 'all', label: `Todos los vendedores (${embajadorRows.length})` },
+                        { value: '__direct__', label: `Líder Directo (${embajadorOwnerCounts.direct})` },
+                        ...vendedorAccounts.map((v) => ({
+                          value: v.id,
+                          label: `${v.displayName} (${v.tag}) · ${embajadorOwnerCounts.byVendedorId.get(v.id) ?? 0}`,
+                        })),
+                      ]}
+                    />
                   </div>
 
                   {(embajadorSearch.trim() || embajadorOwnerFilter !== 'all') && (
@@ -2318,25 +2320,27 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
                         {/* Right side: Target Vendedor selector + 1-click Transferir button */}
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 lg:min-w-[330px] pt-2 lg:pt-0 border-t lg:border-t-0 border-[#C8962E]/15">
-                          <select
-                            aria-label={`Vendedor destino para ${embajador.name}`}
+                          <DsbSelect
+                            ariaLabel={`Vendedor destino para ${embajador.name}`}
                             disabled={transferringId !== null}
                             value={selectedTarget}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               setSelectedTargets((prev) => ({
                                 ...prev,
-                                [embajador.id]: e.target.value,
+                                [embajador.id]: val,
                               }))
                             }
-                            className="w-full sm:flex-1 lg:w-[220px] min-h-[40px] rounded-xl border border-[#C8962E]/30 bg-white/85 px-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#C8962E] focus:outline-none cursor-pointer disabled:opacity-60"
-                          >
-                            <option value="">Líder Directo (sin vendedor)</option>
-                            {vendedorAccounts.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.displayName} ({v.tag}){v.active ? '' : ' · Inactivo'}
-                              </option>
-                            ))}
-                          </select>
+                            searchable
+                            size="sm"
+                            className="w-full sm:flex-1 lg:w-[220px]"
+                            options={[
+                              { value: '', label: 'Líder Directo (sin vendedor)' },
+                              ...vendedorAccounts.map((v) => ({
+                                value: v.id,
+                                label: `${v.displayName} (${v.tag})${v.active ? '' : ' · Inactivo'}`,
+                              })),
+                            ]}
+                          />
 
                           <button
                             type="button"
@@ -2800,24 +2804,26 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#C8962E]/18 font-mono text-[11px] font-extrabold text-[#8A5610]">
                           #{idx + 1}
                         </span>
-                        <select
-                          aria-label={`Tipo de pregunta ${idx + 1}`}
+                        <DsbSelect
+                          ariaLabel={`Tipo de pregunta ${idx + 1}`}
                           value={q.type}
-                          onChange={(e) => {
-                            const nextType = e.target.value as SecurityQuestionType;
+                          onChange={(val) => {
+                            const nextType = val as SecurityQuestionType;
                             setSecQuestions((prev) =>
                               prev.map((item) => (item.id === q.id ? { ...item, type: nextType } : item))
                             );
                           }}
-                          className="min-h-[34px] rounded-lg border border-[#C8962E]/25 bg-white/80 px-2 py-1 text-xs font-bold text-[#22150E] focus:border-[#C8962E] focus:outline-none"
-                        >
-                          <option value="personal">Origen / Personal</option>
-                          <option value="fecha">Año / Fecha Clave</option>
-                          <option value="clave">Palabra Secreta</option>
-                          <option value="codigo">Código Personal</option>
-                          <option value="gusto">Gusto Personal</option>
-                          <option value="custom">Personalizada</option>
-                        </select>
+                          size="sm"
+                          className="min-w-[175px]"
+                          options={[
+                            { value: 'personal', label: 'Origen / Personal' },
+                            { value: 'fecha', label: 'Año / Fecha Clave' },
+                            { value: 'clave', label: 'Palabra Secreta' },
+                            { value: 'codigo', label: 'Código Personal' },
+                            { value: 'gusto', label: 'Gusto Personal' },
+                            { value: 'custom', label: 'Personalizada' },
+                          ]}
+                        />
                       </div>
 
                       {secQuestions.length > 3 && (
