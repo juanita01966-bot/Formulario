@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, Check, Gift, Share2, Sparkles } from 'lucide-react';
 import type { CreditTier, LeadQualification } from '../../types/app';
+import {
+  ROYAL_PRESTIGE_PRODUCTS,
+  RoyalProductIcon,
+  type RoyalProductKey,
+} from '../shared/RoyalProductIcon';
 
 interface QualificationQuizProps {
   leadName: string;
@@ -25,6 +30,12 @@ interface OptionItem {
   label: string;
   sublabel?: string;
   points: number;
+}
+
+interface ProductOptionItem extends OptionItem {
+  productKey: RoyalProductKey;
+  shortLabel: string;
+  description: string;
 }
 
 interface UsCreditOption extends OptionItem {
@@ -105,33 +116,14 @@ const IS_CLIENT_OPTIONS: Array<OptionItem & { value: boolean }> = [
   },
 ];
 
-const FUTURE_PRODUCTS_YES: OptionItem[] = [
-  {
-    id: 'ollas',
-    label: 'Ollas con la tecnología de cocinar sin agua y sin aceite',
-    points: 25,
-  },
-  {
-    id: 'extractor',
-    label: 'Extractor de jugos con la tecnología de hacer helados y smoothie',
-    points: 25,
-  },
-  {
-    id: 'licuadora',
-    label: 'La licuadora con la tecnología que muele y tritura',
-    points: 25,
-  },
-  {
-    id: 'purificador',
-    label: 'Purificador con tecnología de limpieza profunda para un agua más limpia',
-    points: 25,
-  },
-  {
-    id: 'todas',
-    label: 'Todas las anteriores',
-    points: 30,
-  },
-];
+const FUTURE_PRODUCTS_YES: ProductOptionItem[] = ROYAL_PRESTIGE_PRODUCTS.map((product) => ({
+  id: product.key,
+  productKey: product.key,
+  label: product.label,
+  shortLabel: product.shortLabel,
+  description: product.description,
+  points: 25,
+}));
 
 const HEALTHY_EATING_OPTIONS: OptionItem[] = [
   {
@@ -170,33 +162,14 @@ const GOLDEN_TICKET_OPTIONS: Array<OptionItem & { action: 'use' | 'cede'; badge:
   },
 ];
 
-const FUTURE_PRODUCTS_NO: OptionItem[] = [
-  {
-    id: 'ollas-no',
-    label: 'Ollas con la tecnología de cocinar sin agua y sin aceite',
-    points: 35,
-  },
-  {
-    id: 'extractor-no',
-    label: 'Extractor de jugos con la tecnología de hacer helados y smoothie',
-    points: 30,
-  },
-  {
-    id: 'licuadora-no',
-    label: 'La licuadora con la tecnología que muele y tritura',
-    points: 30,
-  },
-  {
-    id: 'purificador-no',
-    label: 'Purificador con tecnología de limpieza profunda para un agua más limpia',
-    points: 30,
-  },
-  {
-    id: 'todas-no',
-    label: 'Todas las anteriores',
-    points: 40,
-  },
-];
+const FUTURE_PRODUCTS_NO: ProductOptionItem[] = ROYAL_PRESTIGE_PRODUCTS.map((product) => ({
+  id: `${product.key}-no`,
+  productKey: product.key,
+  label: product.label,
+  shortLabel: product.shortLabel,
+  description: product.description,
+  points: product.key === 'ollas' ? 35 : 30,
+}));
 
 export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, onComplete }) => {
   const prefersReduced = useReducedMotion();
@@ -586,13 +559,29 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                       whileHover={{ y: -1.5 }}
                       whileTap={{ scale: 0.985 }}
                       onClick={() => handleSelectYesFutureProduct(opt)}
-                      className={`min-h-[48px] w-full rounded-2xl border px-3.5 sm:px-4 py-3 sm:py-3.5 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`min-h-[60px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
                         selected
                           ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <span className="text-sm sm:text-[15px] font-semibold text-[#22150E]">{opt.label}</span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                            selected
+                              ? 'border-[#D9A75A] bg-[#FFFDF9] shadow-xs'
+                              : 'border-[#EAD9C2] bg-[#FAF3E8]'
+                          }`}
+                        >
+                          <RoyalProductIcon
+                            productKey={opt.productKey}
+                            className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+                          />
+                        </span>
+                        <span className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug min-w-0 break-words">
+                          {opt.label}
+                        </span>
+                      </div>
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                           selected ? 'border-[#8C3318] bg-[#8C3318] text-white' : 'border-[#C6A787] bg-white'
@@ -809,13 +798,29 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                       whileHover={{ y: -1.5 }}
                       whileTap={{ scale: 0.985 }}
                       onClick={() => handleSelectNoFutureProduct(opt)}
-                      className={`min-h-[48px] w-full rounded-2xl border px-3.5 sm:px-4 py-3 sm:py-3.5 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`min-h-[60px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
                         selected
                           ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <span className="text-sm sm:text-[15px] font-semibold text-[#22150E]">{opt.label}</span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                            selected
+                              ? 'border-[#D9A75A] bg-[#FFFDF9] shadow-xs'
+                              : 'border-[#EAD9C2] bg-[#FAF3E8]'
+                          }`}
+                        >
+                          <RoyalProductIcon
+                            productKey={opt.productKey}
+                            className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+                          />
+                        </span>
+                        <span className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug min-w-0 break-words">
+                          {opt.label}
+                        </span>
+                      </div>
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                           selected ? 'border-[#8C3318] bg-[#8C3318] text-white' : 'border-[#C6A787] bg-white'

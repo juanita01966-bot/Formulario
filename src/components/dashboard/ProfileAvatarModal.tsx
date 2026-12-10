@@ -175,7 +175,9 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
             onClick={(e) => e.stopPropagation()}
-            className="dsb-glass-strong relative w-full max-w-[620px] max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/35 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.65)]"
+            className={`dsb-glass-strong relative w-full transition-[max-width] duration-200 ${
+              activeTab === 'studio' ? 'max-w-2xl' : 'max-w-[560px]'
+            } max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/35 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.65)]`}
           >
             {/* Role-tinted top accent strip */}
             <div

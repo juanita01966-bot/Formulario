@@ -1,4 +1,8 @@
 import type { GiftItem, HouseholdRoleOption, TimeSlot } from '../types/app';
+import {
+  ROYAL_PRESTIGE_PRODUCTS,
+  type RoyalProductKey,
+} from '../components/shared/RoyalProductIcon';
 
 export interface HouseholdRoleOptionItem {
   value: HouseholdRoleOption;
@@ -28,82 +32,27 @@ export interface GoldenTicketArticleOption {
   value: string;
   label: string;
   group: 'Boleto Dorado' | 'Líneas Royal Prestige' | 'Obsequios del Catálogo' | 'Personalizado';
+  productKey?: RoyalProductKey;
+  emoji?: string;
+  shortLabel?: string;
+  description?: string;
 }
 
-export const GOLDEN_TICKET_ARTICLES: readonly GoldenTicketArticleOption[] = [
-  // 4 Booklet prizes
-  {
-    value: 'Juego de cuchillos de 5 piezas ($1,299)',
-    label: 'Juego de cuchillos de 5 piezas ($1,299)',
-    group: 'Boleto Dorado',
-  },
-  {
-    value: 'Filtro 3500 ($1,999)',
-    label: 'Filtro 3500 ($1,999)',
-    group: 'Boleto Dorado',
-  },
-  {
-    value: 'Sartén de 10 pulgadas ($899)',
-    label: 'Sartén de 10 pulgadas ($899)',
-    group: 'Boleto Dorado',
-  },
-  {
-    value: 'Nobel de 14 pulgadas ($1,599)',
-    label: 'Nobel de 14 pulgadas ($1,599)',
-    group: 'Boleto Dorado',
-  },
-  // 4 Royal Prestige lines
-  {
-    value: 'Ollas sin agua ni aceite',
-    label: 'Ollas sin agua ni aceite',
-    group: 'Líneas Royal Prestige',
-  },
-  {
-    value: 'Extractor de jugos',
-    label: 'Extractor de jugos',
-    group: 'Líneas Royal Prestige',
-  },
-  {
-    value: 'Licuadora Power Blender',
-    label: 'Licuadora Power Blender',
-    group: 'Líneas Royal Prestige',
-  },
-  {
-    value: 'Purificador de agua',
-    label: 'Purificador de agua',
-    group: 'Líneas Royal Prestige',
-  },
-] as const;
+export const GOLDEN_TICKET_ARTICLES: readonly GoldenTicketArticleOption[] =
+  ROYAL_PRESTIGE_PRODUCTS.map((product) => ({
+    value: product.value,
+    label: `${product.emoji} ${product.label}`,
+    group: 'Líneas Royal Prestige' as const,
+    productKey: product.key,
+    emoji: product.emoji,
+    shortLabel: product.shortLabel,
+    description: product.description,
+  }));
 
 export function buildGoldenTicketArticleOptions(
-  gifts?: GiftItem[] | null
+  _gifts?: GiftItem[] | null
 ): GoldenTicketArticleOption[] {
-  const result: GoldenTicketArticleOption[] = [...GOLDEN_TICKET_ARTICLES];
-  const seen = new Set(result.map((item) => item.value.trim().toLowerCase()));
-
-  if (Array.isArray(gifts)) {
-    for (const gift of gifts) {
-      if (!gift || !gift.active) continue;
-      const cleanName = String(gift.name || '').trim();
-      if (!cleanName) continue;
-      const key = cleanName.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push({
-        value: cleanName,
-        label: cleanName,
-        group: 'Obsequios del Catálogo',
-      });
-    }
-  }
-
-  result.push({
-    value: 'Otro artículo',
-    label: 'Otro artículo',
-    group: 'Personalizado',
-  });
-
-  return result;
+  return [...GOLDEN_TICKET_ARTICLES];
 }
 
 export function formatHouseholdRole(val?: string | null): string {

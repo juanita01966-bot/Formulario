@@ -22,6 +22,7 @@ import {
   formatHouseholdRole,
   formatTimeSlot,
 } from '../../shared/qualificationCatalog';
+import { RoyalProductIcon, resolveRoyalProductKey } from '../shared/RoyalProductIcon';
 
 export interface ProspectQualificationBadgesProps {
   lead: Lead;
@@ -140,6 +141,8 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const hasProductRating =
     typeof q?.productRating === 'number' && Number.isFinite(q.productRating) && q.productRating > 0;
   const desiredProduct = (q?.desiredProduct || '').trim();
+  const goldenArticleProductKey = goldenArticle ? resolveRoyalProductKey(goldenArticle) : null;
+  const desiredProductKey = desiredProduct ? resolveRoyalProductKey(desiredProduct) : null;
   const healthyEatingInterest = (q?.healthyEatingInterest || '').trim();
   const hasCedeGoldenTicket = typeof q?.cedeGoldenTicket === 'boolean';
 
@@ -269,13 +272,17 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
           {hasGoldenTicketInfo && (
             <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border font-semibold leading-snug ${
+              className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border font-semibold leading-snug ${
                 usesGoldenTicket
                   ? 'border-amber-300/80 bg-amber-50 text-amber-950'
                   : 'border-stone-200 bg-stone-100 text-stone-700'
               } ${pillPadding}`}
             >
-              <Ticket className={iconClass} />
+              {usesGoldenTicket && goldenArticleProductKey ? (
+                <RoyalProductIcon productKey={goldenArticleProductKey} className="h-4 w-4 shrink-0" />
+              ) : (
+                <Ticket className={iconClass} />
+              )}
               <span className="min-w-0 break-words">
                 Boleto Dorado: <strong>{usesGoldenTicket ? 'Sí' : 'No'}</strong>
                 {usesGoldenTicket && goldenArticle ? ` · ${goldenArticle}` : ''}
@@ -317,9 +324,13 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
           {desiredProduct && (
             <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-medium text-[#4E382B] leading-snug ${pillPadding}`}
+              className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-medium text-[#4E382B] leading-snug ${pillPadding}`}
             >
-              <Package className={`${iconClass} text-[#9E4725]`} />
+              {desiredProductKey ? (
+                <RoyalProductIcon productKey={desiredProductKey} className="h-4 w-4 shrink-0" />
+              ) : (
+                <Package className={`${iconClass} text-[#9E4725]`} />
+              )}
               <span className="min-w-0 break-words">Interés: {desiredProduct}</span>
             </span>
           )}

@@ -61,13 +61,13 @@ import type { UpdateLeadPayload } from '../../services/storeClient';
 import {
   HOUSEHOLD_ROLE_OPTIONS,
   TIME_SLOT_OPTIONS,
-  buildGoldenTicketArticleOptions,
   formatAppointmentDate,
   formatHouseholdRole,
   formatTimeSlot,
 } from '../../shared/qualificationCatalog';
 import { GiftIllustration } from '../gifts/GiftIllustration';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { ROYAL_PRESTIGE_PRODUCTS, RoyalProductIcon } from '../shared/RoyalProductIcon';
 import type { KpiFilterKey } from './KpiGrid';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
@@ -354,23 +354,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     return defaultLegacyLeaderId || activeLeaders[0]?.id || '';
   }, [isAiManager, selectedLeaderFilter, activeLeaders, defaultLegacyLeaderId]);
 
-  const goldenTicketOptions = useMemo(
-    () => buildGoldenTicketArticleOptions(gifts),
-    [gifts]
-  );
-
-  const goldenTicketSelectOptions = useMemo<DsbSelectOption[]>(
-    () => [
-      { value: '', label: 'Selecciona un artículo (opcional)...' },
-      ...goldenTicketOptions.map((opt) => ({
-        value: opt.value,
-        label: opt.label,
-        group: opt.group,
-      })),
-    ],
-    [goldenTicketOptions]
-  );
-
   // Manual Lead Modal (Líder, AI Manager & Vendedor)
   const [manualOpen, setManualOpen] = useState(false);
   const [eventsManagerOpen, setEventsManagerOpen] = useState(false);
@@ -391,7 +374,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualDecisionMaker, setManualDecisionMaker] = useState<HouseholdRoleOption | null>(null);
   const [manualUsesGoldenTicket, setManualUsesGoldenTicket] = useState<boolean | null>(null);
   const [manualGoldenTicketArticle, setManualGoldenTicketArticle] = useState('');
-  const [manualCustomGoldenArticle, setManualCustomGoldenArticle] = useState('');
   const [manualNotes, setManualNotes] = useState('');
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -1350,7 +1332,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualDecisionMaker(null);
     setManualUsesGoldenTicket(null);
     setManualGoldenTicketArticle('');
-    setManualCustomGoldenArticle('');
     setManualNotes('');
     setManualError(null);
     setCreateEventOpen(false);
@@ -1427,9 +1408,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
     const resolvedGoldenArticle =
       manualUsesGoldenTicket === true
-        ? manualGoldenTicketArticle === 'Otro artículo'
-          ? manualCustomGoldenArticle.trim() || 'Otro artículo'
-          : manualGoldenTicketArticle.trim() || null
+        ? manualGoldenTicketArticle.trim() || null
         : null;
 
     const creditMeta =
@@ -3607,7 +3586,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         if (manualUsesGoldenTicket === true) {
                           setManualUsesGoldenTicket(null);
                           setManualGoldenTicketArticle('');
-                          setManualCustomGoldenArticle('');
                         } else {
                           setManualUsesGoldenTicket(true);
                         }
@@ -3629,7 +3607,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         } else {
                           setManualUsesGoldenTicket(false);
                           setManualGoldenTicketArticle('');
-                          setManualCustomGoldenArticle('');
                         }
                       }}
                       data-preserve-surface={manualUsesGoldenTicket === false ? 'true' : undefined}
@@ -3652,33 +3629,87 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         exit={{ opacity: 0, height: 0 }}
                         className="overflow-hidden"
                       >
-                        <div className="pt-1.5 space-y-2">
-                          <label
-                            htmlFor="manual-golden-article"
-                            className="block text-[11px] font-bold text-[#8C4A19]"
-                          >
-                            ¿En qué artículo se lo gastaría?
-                          </label>
-                          <DsbSelect
-                            id="manual-golden-article"
-                            value={manualGoldenTicketArticle}
-                            onChange={setManualGoldenTicketArticle}
-                            options={goldenTicketSelectOptions}
-                            placeholder="Selecciona un artículo (opcional)..."
-                            ariaLabel="Artículo para Boleto Dorado"
-                            searchable
-                            size="sm"
-                          />
+                        <div className="pt-2 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="block text-[11px] font-bold text-[#8C4A19]">
+                              ¿En qué artículo se lo gastaría?
+                            </span>
+                            {manualGoldenTicketArticle && (
+                              <button
+                                type="button"
+                                onClick={() => setManualGoldenTicketArticle('')}
+                                className="text-[10.5px] font-semibold text-[#8C4A19] underline-offset-2 hover:underline cursor-pointer"
+                              >
+                                Quitar selección
+                              </button>
+                            )}
+                          </div>
 
-                          {manualGoldenTicketArticle === 'Otro artículo' && (
-                            <input
-                              type="text"
-                              value={manualCustomGoldenArticle}
-                              onChange={(e) => setManualCustomGoldenArticle(e.target.value)}
-                              placeholder="Escribe el artículo deseado..."
-                              className="w-full min-h-[40px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-base sm:text-xs text-[#22150E] focus:border-[#B84A27] focus:outline-none"
-                            />
-                          )}
+                          <div
+                            role="radiogroup"
+                            aria-label="Artículo para Boleto Dorado"
+                            className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                          >
+                            {ROYAL_PRESTIGE_PRODUCTS.map((product) => {
+                              const selected = manualGoldenTicketArticle === product.value;
+                              return (
+                                <button
+                                  key={product.key}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={selected}
+                                  title={product.label}
+                                  onClick={() =>
+                                    setManualGoldenTicketArticle(selected ? '' : product.value)
+                                  }
+                                  data-preserve-surface={selected ? 'true' : undefined}
+                                  className={`group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer min-h-[60px] ${
+                                    selected
+                                      ? 'border-[#E5AE4E] bg-gradient-to-br from-[#2B170B] via-[#472811] to-[#1F1007] text-[#FFFDF9] ring-2 ring-[#E5AE4E]/45 shadow-[0_10px_22px_-10px_rgba(184,134,11,0.55)]'
+                                      : 'border-[#DFCBB3] bg-white text-[#22150E] hover:border-[#C88A2B] hover:bg-[#FAF3E8]/75'
+                                  }`}
+                                >
+                                  <span
+                                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                                      selected
+                                        ? 'border-[#F4CA73]/45 bg-white/12'
+                                        : 'border-[#EAD9C2] bg-[#FAF3E8]'
+                                    }`}
+                                  >
+                                    <RoyalProductIcon
+                                      productKey={product.key}
+                                      className="h-9 w-9 shrink-0"
+                                    />
+                                  </span>
+                                  <div className="min-w-0 flex-1 pr-4">
+                                    <p
+                                      className={`text-xs font-bold leading-snug ${
+                                        selected ? 'text-[#FFFDF9]' : 'text-[#22150E]'
+                                      }`}
+                                    >
+                                      {product.shortLabel}
+                                    </p>
+                                    <p
+                                      className={`mt-0.5 text-[10.5px] leading-snug ${
+                                        selected ? 'text-[#F4CA73]' : 'text-[#6E5341]'
+                                      }`}
+                                    >
+                                      {product.description}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`absolute right-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-full border transition-colors ${
+                                      selected
+                                        ? 'border-[#FEF08A] bg-gradient-to-br from-[#D4AF37] to-[#B8860B] text-[#1D0F06]'
+                                        : 'border-[#D4BE9F] bg-white/70'
+                                    }`}
+                                  >
+                                    {selected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </motion.div>
                     )}
