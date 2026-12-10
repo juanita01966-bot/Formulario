@@ -337,9 +337,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       <div className="h-[2.5px] w-full opacity-95" style={{ background: theme.headerStrip }} />
 
       <div className="mx-auto max-w-6xl px-3 sm:px-6 py-2.5 sm:py-3">
-        {/* Identity, Centered Rank & Controls Bar (balanced 3-column grid on md+) */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center md:gap-4">
-          {/* LEFT: Ciprian Medallion + Dashboard Operativo + Hola {greetingName} */}
+        {/* Identity + Adjacent Free Rank & Controls Bar */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-4">
+          {/* LEFT: Ciprian Medallion + Dashboard Operativo + Adjacent Free Rank + Hola {greetingName} */}
           <div className="col-start-1 row-start-1 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <motion.div
               whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
@@ -360,7 +360,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </motion.div>
 
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2.5 md:gap-3.5 flex-wrap md:flex-nowrap">
+              <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap md:flex-nowrap">
                 <h1
                   data-dsb-title="true"
                   className="font-sans text-[14px] min-[390px]:text-[15px] sm:text-lg lg:text-xl font-extrabold tracking-[-0.02em] leading-none whitespace-nowrap"
@@ -373,6 +373,11 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 >
                   Dashboard Operativo
                 </h1>
+                <RoleEmblemBadge
+                  role={userRole}
+                  size="md"
+                  className="hidden md:inline-flex shrink-0"
+                />
               </div>
               {greetingName && (
                 <p
@@ -390,32 +395,23 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </div>
           </div>
 
-          {/* CENTER (Desktop md+): Free-floating, Large, Centered Fraktur Rank */}
-          <div className="hidden md:flex md:col-start-2 md:row-start-1 md:justify-self-center items-center justify-center">
+          {/* Mobile & Small-Tablet (< md): Free Rank right below title, opposite the Theme Switcher */}
+          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0">
             <RoleEmblemBadge
               role={userRole}
-              size="xl"
-              className="hidden md:inline-flex justify-center"
+              size="sm"
+              className="inline-flex shrink-0"
             />
           </div>
 
-          {/* Mobile & Small-Tablet (< md): Centered Free-Floating Rank on its own clean row */}
-          <div className="col-span-2 row-start-2 flex justify-center py-0.5 md:hidden">
-            <RoleEmblemBadge
-              role={userRole}
-              size="lg"
-              className="inline-flex justify-center"
-            />
-          </div>
-
-          {/* RIGHT: 3-Theme Switcher + Cerrar sesión + Smart Fraud Bell (Admin only) */}
-          <div className="contents md:col-start-3 md:row-start-1 md:justify-self-end md:flex md:items-center md:gap-2.5 md:shrink-0">
+          {/* RIGHT: 2-Theme Switcher (Blanco & Negro) + Cerrar sesión + Smart Fraud Bell (Líder only) */}
+          <div className="contents md:flex md:items-center md:gap-2.5 md:shrink-0">
             {onSurfaceThemeChange && (
               <div
                 role="group"
                 aria-label="Tema de superficie del dashboard"
                 data-preserve-surface="true"
-                className={`col-span-2 row-start-3 justify-self-center md:col-auto md:row-auto md:justify-self-auto inline-flex h-7 md:h-auto items-center gap-0.5 md:gap-1 rounded-full p-0.5 md:p-1 border backdrop-blur-md transition-colors ${
+                className={`col-start-2 row-start-2 justify-self-end md:col-auto md:row-auto md:justify-self-auto inline-flex h-7 md:h-auto items-center gap-0.5 md:gap-1 rounded-full p-0.5 md:p-1 border backdrop-blur-md transition-colors ${
                   isDarkSurface
                     ? surfaceTheme === 'royal-blue'
                       ? 'bg-[#07153C]/75 border-[#BAD4F5]/18 shadow-[inset_0_1px_2px_rgba(0,0,0,0.42)]'

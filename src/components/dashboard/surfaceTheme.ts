@@ -34,20 +34,10 @@ export const SURFACE_THEMES: SurfaceThemeMeta[] = [
       'linear-gradient(135deg, #08080A 0%, #17161D 42%, #F4CA73 46.5%, #FFF8EA 48%, #15141B 51%, #09090C 100%)',
     accentColor: '#F4CA73',
   },
-  {
-    id: 'royal-blue',
-    label: 'Azul Rey',
-    shortLabel: 'Azul Rey',
-    description: 'Zafiro imperial translúcido con destellos de oro y cristal',
-    isDark: true,
-    swatchStyle:
-      'linear-gradient(135deg, #071438 0%, #0E2463 48%, #1A44A8 82%, #93C5FD 100%)',
-    accentColor: '#93C5FD',
-  },
 ];
 
 function isDashboardSurfaceTheme(value: unknown): value is DashboardSurfaceTheme {
-  return value === 'porcelain' || value === 'obsidian-marble' || value === 'royal-blue';
+  return value === 'porcelain' || value === 'obsidian-marble';
 }
 
 export function getSurfaceThemeMeta(theme: DashboardSurfaceTheme): SurfaceThemeMeta {

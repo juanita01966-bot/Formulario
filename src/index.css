@@ -4,11 +4,11 @@
   --font-serif: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-fraktur: "UnifrakturMaguntia", "UnifrakturCook", Georgia, serif;
+  --font-fraktur: "Dancing Script", "Great Vibes", Georgia, cursive;
 }
 
 :root {
-  --font-fraktur: 'UnifrakturMaguntia', 'UnifrakturCook', Georgia, serif;
+  --font-fraktur: 'Dancing Script', 'Great Vibes', Georgia, cursive;
   --autumn-cream: #faf3e8;
   --autumn-parchment: #f4e4ce;
   --autumn-card: #fffdf9;
@@ -46,13 +46,13 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-/* Regal Blackletter / Fraktur typography for Free-Floating Role & Rank Signatures */
+/* Calligraphic Script typography (𝓣𝓮𝔁𝓽𝓸) for Free-Floating Role & Rank Signatures */
 .font-role-fraktur {
   font-family: var(--font-fraktur);
-  font-weight: 400;
+  font-weight: 700;
   text-transform: none !important;
-  letter-spacing: 0.03em;
-  line-height: 1.15;
+  letter-spacing: 0.015em;
+  line-height: 1.12;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 6px rgba(34, 21, 14, 0.12);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
