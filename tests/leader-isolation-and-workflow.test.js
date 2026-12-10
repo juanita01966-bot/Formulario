@@ -696,52 +696,263 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.strictEqual(schedKev.status, 200);
     });
 
-    test('Vendedor Flow (Demo -> Ambas / Orden lock) + Own-Líder Order Verification + Own-Líder-Only Downgrade Password', async () => {
-      // 1. Vendedor marks 'demo' -> stays UNLOCKED (sellerLocked: false)
-      const toDemo = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+    test('AI Manager explicit leaderAccountId on manual lead creation (direct + vendedor + event validation, strict isolation)', async () => {
+      // 1. Invalid / non-existent leaderAccountId -> 400
+      const invalidLeaderRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Prospecto Lider Invalido',
+          phone: '555-815-9901',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+          leaderAccountId: 'non-existent-leader-id',
+        }),
+      });
+      assert.strictEqual(invalidLeaderRes.status, 400);
+
+      // 2. Mismatched leaderAccountId (AdminCiprian) with KevinyKaren's vendedor referralCode -> 400
+      const mismatchedRefRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Prospecto Ref Cruzado',
+          phone: '555-815-9902',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+          leaderAccountId: ciprianId,
+          referralCode: 'VKEV-01',
+        }),
+      });
+      assert.strictEqual(mismatchedRefRes.status, 400);
+
+      // 3. Mismatched leaderAccountId (AdminCiprian) with KevinyKaren's event -> 400
+      const mismatchedEventRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Prospecto Evento Cruzado',
+          phone: '555-815-9903',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+          leaderAccountId: ciprianId,
+          leadSourceType: 'event',
+          eventId: eventKevin.id,
+        }),
+      });
+      assert.strictEqual(mismatchedEventRes.status, 400);
+
+      // 4. AI Manager creates manual lead explicitly assigned to AdminCiprian (direct / Líder Directo)
+      const aiDirectCipRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Lucia Directo Ciprian AI',
+          phone: '555-815-1001',
+          address: '1200 Elm St, Dallas, TX',
+          acceptedTerms: true,
+          leaderAccountId: ciprianId,
+        }),
+      });
+      assert.strictEqual(aiDirectCipRes.status, 201);
+      const aiDirectCipLead = (await aiDirectCipRes.json()).lead;
+      assert.strictEqual(aiDirectCipLead.leaderAccountId, ciprianId);
+      assert.strictEqual(aiDirectCipLead.referralCode, null);
+
+      // 5. AI Manager creates manual lead explicitly assigned to AdminCiprian via AdminCiprian's vendedor + event
+      const aiVendCipRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Mateo Vendedor Ciprian AI',
+          phone: '555-815-1002',
+          address: '1300 Main St, Dallas, TX',
+          acceptedTerms: true,
+          leaderAccountId: ciprianId,
+          referralCode: 'VCIP-01',
+          leadSourceType: 'event',
+          eventId: eventCiprian.id,
+        }),
+      });
+      assert.strictEqual(aiVendCipRes.status, 201);
+      const aiVendCipLead = (await aiVendCipRes.json()).lead;
+      assert.strictEqual(aiVendCipLead.leaderAccountId, ciprianId);
+      assert.strictEqual(aiVendCipLead.referralCode, 'VCIP-01');
+      assert.strictEqual(aiVendCipLead.eventId, eventCiprian.id);
+
+      // 6. Strict isolation: AdminCiprian sees BOTH leads; KevinyKaren NEVER sees either!
+      const [cipState, kevState] = await Promise.all([
+        fetch(`${baseUrl}/api/state`, { headers: { Authorization: `Bearer ${ciprianToken}` } }).then((r) => r.json()),
+        fetch(`${baseUrl}/api/state`, { headers: { Authorization: `Bearer ${kevinToken}` } }).then((r) => r.json()),
+      ]);
+      assert.strictEqual(cipState.leads.some((l) => l.id === aiDirectCipLead.id), true);
+      assert.strictEqual(cipState.leads.some((l) => l.id === aiVendCipLead.id), true);
+      assert.strictEqual(kevState.leads.some((l) => l.id === aiDirectCipLead.id), false);
+      assert.strictEqual(kevState.leads.some((l) => l.id === aiVendCipLead.id), false);
+    });
+
+    test('Vendedor & Líder Independent Demo/Orden Checkboxes + Own-Líder OR AI Manager Uncheck Password + Reposo/Cita Switching', async () => {
+      // 1. Vendedor checks Demo (hasDemo: true) -> category='demo', unlocked
+      const checkDemo = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ category: 'demo', notes: 'Demo exitosa en cocina' }),
+        body: JSON.stringify({ hasDemo: true, notes: 'Demo exitosa en cocina' }),
       });
-      assert.strictEqual(toDemo.status, 200);
-      const demoLead = (await toDemo.json()).lead;
+      assert.strictEqual(checkDemo.status, 200);
+      const demoLead = (await checkDemo.json()).lead;
       assert.strictEqual(demoLead.category, 'demo');
       assert.strictEqual(demoLead.hasDemo, true);
       assert.strictEqual(demoLead.hasOrder, false);
       assert.strictEqual(demoLead.sellerLocked, false);
       assert.strictEqual(demoLead.orderVerificationStatus, 'none');
 
-      // 2. Vendedor downgrading demo -> cita with OTHER Líder's password (KevinyKaren) -> 403!
-      const wrongLeaderDowngrade = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+      // 2. Vendedor unchecks Demo (hasDemo: false) FREELY with ZERO password -> category='cita'
+      const uncheckDemoFree = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ category: 'cita', adminPassword: KEVIN_PASS }),
+        body: JSON.stringify({ hasDemo: false }),
       });
-      assert.strictEqual(wrongLeaderDowngrade.status, 403);
-      assert.strictEqual((await wrongLeaderDowngrade.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+      assert.strictEqual(uncheckDemoFree.status, 200);
+      const citaAgainLead = (await uncheckDemoFree.json()).lead;
+      assert.strictEqual(citaAgainLead.category, 'cita');
+      assert.strictEqual(citaAgainLead.hasDemo, false);
+      assert.strictEqual(citaAgainLead.hasOrder, false);
+      assert.strictEqual(citaAgainLead.sellerLocked, false);
 
-      // 3. Vendedor downgrading demo -> cita with OWN Líder's password (AdminCiprian) -> 200!
-      const ownLeaderDowngrade = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+      // 3. Vendedor checks Orden (hasOrder: true, orderAmount: 1500) -> category='orden', locked, pending verification
+      const checkOrder = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ category: 'cita', adminPassword: CIPRIAN_PASS }),
+        body: JSON.stringify({ hasOrder: true, orderAmount: 1500 }),
       });
-      assert.strictEqual(ownLeaderDowngrade.status, 200);
-      assert.strictEqual((await ownLeaderDowngrade.json()).lead.category, 'cita');
+      assert.strictEqual(checkOrder.status, 200);
+      const orderOnlyLead = (await checkOrder.json()).lead;
+      assert.strictEqual(orderOnlyLead.category, 'orden');
+      assert.strictEqual(orderOnlyLead.hasDemo, false);
+      assert.strictEqual(orderOnlyLead.hasOrder, true);
+      assert.strictEqual(orderOnlyLead.orderAmount, 1500);
+      assert.strictEqual(orderOnlyLead.sellerLocked, true);
+      assert.strictEqual(orderOnlyLead.orderVerificationStatus, 'pending');
 
-      // 4. Advance back to demo (unlocked), then upgrade seamlessly to 'ambas' with orderAmount -> LOCKS!
-      const backToDemo = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+      // 4. WHILE Orden is checked (sellerLocked: true), Vendedor checks Demo (hasDemo: true) WITHOUT password -> 200 ('ambas')!
+      const checkDemoWhileOrdered = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ category: 'demo' }),
+        body: JSON.stringify({ hasDemo: true }),
       });
-      assert.strictEqual(backToDemo.status, 200);
-      assert.strictEqual((await backToDemo.json()).lead.sellerLocked, false);
+      assert.strictEqual(checkDemoWhileOrdered.status, 200);
+      const ambasWhileLocked = (await checkDemoWhileOrdered.json()).lead;
+      assert.strictEqual(ambasWhileLocked.category, 'ambas');
+      assert.strictEqual(ambasWhileLocked.hasDemo, true);
+      assert.strictEqual(ambasWhileLocked.hasOrder, true);
+      assert.strictEqual(ambasWhileLocked.orderAmount, 1500);
+      assert.strictEqual(ambasWhileLocked.sellerLocked, true);
 
+      // 5. WHILE Orden is checked (sellerLocked: true), Vendedor unchecks Demo (hasDemo: false) WITHOUT password -> 200 ('orden')!
+      const uncheckDemoWhileOrdered = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasDemo: false }),
+      });
+      assert.strictEqual(uncheckDemoWhileOrdered.status, 200);
+      const backToOrderOnly = (await uncheckDemoWhileOrdered.json()).lead;
+      assert.strictEqual(backToOrderOnly.category, 'orden');
+      assert.strictEqual(backToOrderOnly.hasDemo, false);
+      assert.strictEqual(backToOrderOnly.hasOrder, true);
+      assert.strictEqual(backToOrderOnly.orderAmount, 1500);
+      assert.strictEqual(backToOrderOnly.sellerLocked, true);
+
+      // 6. Vendedor attempting to edit orderAmount/notes on locked Orden without password -> 403 ADMIN_PASSWORD_REQUIRED
+      const editLocked = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ orderAmount: 5200, notes: 'Intento post-bloqueo' }),
+      });
+      assert.strictEqual(editLocked.status, 403);
+      assert.strictEqual((await editLocked.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 7. Vendedor attempting to uncheck Orden (hasOrder: false) WITHOUT password -> 403 ADMIN_PASSWORD_REQUIRED
+      const uncheckOrderNoPwd = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasOrder: false }),
+      });
+      assert.strictEqual(uncheckOrderNoPwd.status, 403);
+      assert.strictEqual((await uncheckOrderNoPwd.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 8. Vendedor attempting to uncheck Orden with WRONG Líder's password (KevinyKaren) -> 403 ADMIN_PASSWORD_REQUIRED
+      const uncheckOrderWrongLeader = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasOrder: false, adminPassword: KEVIN_PASS }),
+      });
+      assert.strictEqual(uncheckOrderWrongLeader.status, 403);
+      assert.strictEqual((await uncheckOrderWrongLeader.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 9. Vendedor unchecking Orden with OWN Líder's password (AdminCiprian) -> 200!
+      const uncheckOrderOwnLeader = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasOrder: false, adminPassword: CIPRIAN_PASS }),
+      });
+      assert.strictEqual(uncheckOrderOwnLeader.status, 200);
+      const afterOwnUncheck = (await uncheckOrderOwnLeader.json()).lead;
+      assert.strictEqual(afterOwnUncheck.category, 'cita');
+      assert.strictEqual(afterOwnUncheck.hasOrder, false);
+      assert.strictEqual(afterOwnUncheck.orderAmount, null);
+      assert.strictEqual(afterOwnUncheck.sellerLocked, false);
+      assert.strictEqual(afterOwnUncheck.orderVerificationStatus, 'none');
+
+      // 10. Vendedor re-checks Orden (orderAmount: 2400) and unchecks Orden with AI Manager's password -> 200!
+      const recheckOrder = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasOrder: true, orderAmount: 2400 }),
+      });
+      assert.strictEqual(recheckOrder.status, 200);
+
+      const uncheckOrderAiPwd = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendCiprianToken),
+        body: JSON.stringify({ hasOrder: false, adminPassword: AI_MGR_PASS }),
+      });
+      assert.strictEqual(uncheckOrderAiPwd.status, 200);
+      const afterAiUncheck = (await uncheckOrderAiPwd.json()).lead;
+      assert.strictEqual(afterAiUncheck.category, 'cita');
+      assert.strictEqual(afterAiUncheck.hasOrder, false);
+      assert.strictEqual(afterAiUncheck.orderAmount, null);
+      assert.strictEqual(afterAiUncheck.sellerLocked, false);
+
+      // 11. Líder (AdminCiprian) switches non-ordered lead Reposo <-> Cita freely without password
+      const leaderToReposo = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
+      });
+      assert.strictEqual(leaderToReposo.status, 200);
+      const reposoLead = (await leaderToReposo.json()).lead;
+      assert.strictEqual(reposoLead.callOutcome, 'not_scheduled');
+      assert.strictEqual(reposoLead.category, 'none');
+
+      const leaderBackToCita = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-30',
+          appointmentSlot: 'tarde',
+        }),
+      });
+      assert.strictEqual(leaderBackToCita.status, 200);
+      const backCitaLead = (await leaderBackToCita.json()).lead;
+      assert.strictEqual(backCitaLead.callOutcome, 'scheduled');
+      assert.strictEqual(backCitaLead.category, 'cita');
+
+      // 12. Vendedor sets Demo + Orden ('ambas', orderAmount: 4850); moving ordered lead to Reposo by Líder requires password
       const toAmbas = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ category: 'ambas', orderAmount: 4850, notes: 'Demo + Orden cerrada' }),
+        body: JSON.stringify({ hasDemo: true, hasOrder: true, orderAmount: 4850, notes: 'Demo + Orden cerrada' }),
       });
       assert.strictEqual(toAmbas.status, 200);
       const ambasLead = (await toAmbas.json()).lead;
@@ -752,16 +963,15 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.strictEqual(ambasLead.sellerLocked, true);
       assert.strictEqual(ambasLead.orderVerificationStatus, 'pending');
 
-      // 5. Further edits by Vendedor on locked 'ambas' order are rejected (403)
-      const editLocked = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
+      const orderedToReposoBlocked = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
-        headers: authJsonHeaders(vendCiprianToken),
-        body: JSON.stringify({ orderAmount: 5200, notes: 'Intento post-bloqueo' }),
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({ callOutcome: 'not_scheduled' }),
       });
-      assert.strictEqual(editLocked.status, 403);
-      assert.strictEqual((await editLocked.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+      assert.strictEqual(orderedToReposoBlocked.status, 403);
+      assert.strictEqual((await orderedToReposoBlocked.json()).code, 'ADMIN_PASSWORD_REQUIRED');
 
-      // 6. Other Líder (KevinyKaren) attempting to verify AdminCiprian's order -> 403
+      // 13. Other Líder (KevinyKaren) attempting to verify AdminCiprian's order -> 403
       const foreignVerify = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(kevinToken),
@@ -769,7 +979,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       });
       assert.strictEqual(foreignVerify.status, 403);
 
-      // 7. Owning Líder (AdminCiprian) verifies order -> 200, orderVerificationStatus='verified'
+      // 14. Owning Líder (AdminCiprian) verifies order -> 200, orderVerificationStatus='verified'
       const ownVerify = await fetch(`${baseUrl}/api/leads/${manualEventLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(ciprianToken),
@@ -781,11 +991,11 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.ok(verifiedLead.orderVerifiedAt);
       assert.ok(verifiedLead.orderVerifiedBy);
 
-      // 8. Also test direct 'orden' lock on Kevin's lead + verify by KevinyKaren
+      // 15. Also test direct 'orden' lock on Kevin's lead + verify by KevinyKaren
       const kevOrder = await fetch(`${baseUrl}/api/leads/${manualGeneralLead.id}`, {
         method: 'PATCH',
         headers: authJsonHeaders(vendKevinToken),
-        body: JSON.stringify({ category: 'orden', orderAmount: 3200 }),
+        body: JSON.stringify({ hasOrder: true, orderAmount: 3200 }),
       });
       assert.strictEqual(kevOrder.status, 200);
       const kevOrderLead = (await kevOrder.json()).lead;

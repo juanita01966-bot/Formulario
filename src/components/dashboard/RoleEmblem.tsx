@@ -370,36 +370,36 @@ const SIZE_CLASSES: Record<
   }
 > = {
   sm: {
-    wrapper: 'px-2.5 py-0.5 sm:px-3 sm:py-1 gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl',
-    symbol: 'w-4 h-4 sm:w-5 sm:h-5',
-    avatar: 'w-5 h-5 sm:w-6 sm:h-6',
-    miniSymbol: 'w-3 h-3 sm:w-3.5 sm:h-3.5',
-    label: 'text-[11px] sm:text-xs',
-    roleLabel: 'text-[15px] sm:text-base',
-    sub: 'text-[9.5px] sm:text-[10px]',
-    subRole: 'text-[13px] sm:text-[14px]',
-    tag: 'text-[8.5px] sm:text-[9px] px-1 sm:px-1.5 py-0.5',
+    wrapper: 'gap-2',
+    symbol: 'w-6 h-6 sm:w-7 sm:h-7',
+    avatar: 'w-7 h-7 sm:w-8 sm:h-8',
+    miniSymbol: 'w-4 h-4',
+    label: 'text-xs sm:text-sm',
+    roleLabel: 'text-[17px] sm:text-[19px]',
+    sub: 'text-[10px] sm:text-[10.5px]',
+    subRole: 'text-[15px] sm:text-[16px]',
+    tag: 'text-[9px] sm:text-[10px] px-1.5 py-0.5',
   },
   md: {
-    wrapper: 'px-3 py-1.5 gap-2.5 rounded-2xl',
-    symbol: 'w-7 h-7',
-    avatar: 'w-8 h-8',
+    wrapper: 'gap-2.5',
+    symbol: 'w-8 h-8 sm:w-9 sm:h-9',
+    avatar: 'w-9 h-9',
     miniSymbol: 'w-4 h-4',
-    label: 'text-xs',
-    roleLabel: 'text-[17px] sm:text-lg',
-    sub: 'text-[10.5px]',
-    subRole: 'text-[14px]',
+    label: 'text-sm',
+    roleLabel: 'text-[20px] sm:text-[22px]',
+    sub: 'text-[11px]',
+    subRole: 'text-[16px] sm:text-[17px]',
     tag: 'text-[10px] px-2 py-0.5',
   },
   lg: {
-    wrapper: 'px-4 py-2.5 gap-3 rounded-2xl',
-    symbol: 'w-10 h-10',
+    wrapper: 'gap-2.5 sm:gap-3',
+    symbol: 'w-9 h-9 sm:w-10 sm:h-10',
     avatar: 'w-11 h-11',
     miniSymbol: 'w-5 h-5',
-    label: 'text-sm',
-    roleLabel: 'text-xl sm:text-2xl',
+    label: 'text-sm sm:text-base',
+    roleLabel: 'text-[22px] sm:text-[26px]',
     sub: 'text-xs',
-    subRole: 'text-[15px]',
+    subRole: 'text-[18px]',
     tag: 'text-[11px] px-2.5 py-0.5',
   },
 };
@@ -425,13 +425,10 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
       initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className={`inline-flex items-center backdrop-blur-xl bg-white/70 border shadow-sm transition-shadow ${s.wrapper} ${className}`}
-      style={{
-        borderColor: theme.borderTint,
-        boxShadow: `0 6px 20px -10px ${theme.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.85)`,
-      }}
+      data-dsb-role-badge={role}
+      className={`inline-flex items-center ${s.wrapper} ${className}`}
     >
-      {/* Avatar with mini emblem overlay OR standalone custom role crest */}
+      {/* Avatar with free mini emblem overlay OR standalone free-floating role crest */}
       {avatarUrl ? (
         <div className="relative shrink-0">
           <img
@@ -441,7 +438,7 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
             style={{ boxShadow: `0 0 0 2px ${theme.mid}` }}
           />
           <span
-            className="absolute -bottom-1 -right-1 rounded-full bg-white p-0.5 shadow-sm"
+            className="absolute -bottom-1 -right-1 drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
             aria-hidden="true"
           >
             <RoleSymbolSvg role={role} className={s.miniSymbol} animated={false} />
@@ -449,19 +446,22 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
         </div>
       ) : (
         <div className="relative shrink-0 flex items-center justify-center">
-          <RoleSymbolSvg role={role} className={s.symbol} />
+          <RoleSymbolSvg
+            role={role}
+            className={`${s.symbol} drop-shadow-[0_3px_8px_rgba(0,0,0,0.26)]`}
+          />
         </div>
       )}
 
       {/* Text block */}
       <div className="min-w-0 flex flex-col leading-tight">
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <span
             data-dsb-role-label={role}
-            className={`truncate ${
+            className={`${
               cleanName
-                ? `font-bold tracking-tight ${s.label}`
-                : `font-role-fraktur ${s.roleLabel}`
+                ? `truncate font-bold tracking-tight ${s.label}`
+                : `whitespace-nowrap font-role-fraktur leading-[1.12] ${s.roleLabel}`
             } ${role === 'ai_manager' ? 'text-[#8A5610]' : ''}`}
             style={role === 'ai_manager' ? undefined : { color: theme.primary }}
           >
@@ -493,12 +493,16 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
           <span className={`font-medium text-slate-600 truncate ${s.sub}`}>
             {cleanName && showCodename ? (
               <>
-                <span className={`font-role-fraktur ${s.subRole}`}>{theme.label}</span>
+                <span data-dsb-role-label={role} className={`font-role-fraktur ${s.subRole}`}>
+                  {theme.label}
+                </span>
                 {' · '}
                 {theme.codename}
               </>
             ) : cleanName ? (
-              <span className={`font-role-fraktur ${s.subRole}`}>{theme.label}</span>
+              <span data-dsb-role-label={role} className={`font-role-fraktur ${s.subRole}`}>
+                {theme.label}
+              </span>
             ) : (
               theme.codename
             )}

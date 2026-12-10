@@ -890,8 +890,8 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.strictEqual(toDemo.status, 200);
       assert.strictEqual((await toDemo.json()).lead.category, 'demo');
 
-      // 3. Backward downgrade demo -> cita WITHOUT adminPassword -> 403 ADMIN_PASSWORD_REQUIRED
-      const downNoPwd = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
+      // 3. Independent Demo checkbox: unchecking Demo (demo -> cita) succeeds freely WITHOUT password
+      const downDemoFree = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${vendedorAToken}`,
@@ -899,34 +899,10 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
         },
         body: JSON.stringify({ category: 'cita' }),
       });
-      assert.strictEqual(downNoPwd.status, 403);
-      assert.strictEqual((await downNoPwd.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+      assert.strictEqual(downDemoFree.status, 200);
+      assert.strictEqual((await downDemoFree.json()).lead.category, 'cita');
 
-      // 4. Backward downgrade demo -> cita WITH wrong adminPassword -> 403 ADMIN_PASSWORD_REQUIRED
-      const downWrongPwd = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${vendedorAToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ category: 'cita', adminPassword: 'WrongAdminPassword!' }),
-      });
-      assert.strictEqual(downWrongPwd.status, 403);
-      assert.strictEqual((await downWrongPwd.json()).code, 'ADMIN_PASSWORD_REQUIRED');
-
-      // 5. Backward downgrade demo -> cita WITH valid Admin password -> 200
-      const downOk = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${vendedorAToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ category: 'cita', adminPassword: ADMIN_DEFAULT_PASSWORD }),
-      });
-      assert.strictEqual(downOk.status, 200);
-      assert.strictEqual((await downOk.json()).lead.category, 'cita');
-
-      // 6. Advance cita -> orden without password
+      // 4. Advance cita -> orden without password
       const toOrden = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
         method: 'PATCH',
         headers: {
@@ -940,7 +916,31 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.strictEqual(ordenLead.category, 'orden');
       assert.strictEqual(ordenLead.orderAmount, 4100);
 
-      // 7. Downgrade orden -> demo WITH valid Admin password -> 200 (clears orderAmount)
+      // 5. Unchecking Orden (orden -> demo) WITHOUT adminPassword -> 403 ADMIN_PASSWORD_REQUIRED
+      const downNoPwd = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorAToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ category: 'demo' }),
+      });
+      assert.strictEqual(downNoPwd.status, 403);
+      assert.strictEqual((await downNoPwd.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 6. Unchecking Orden (orden -> demo) WITH wrong adminPassword -> 403 ADMIN_PASSWORD_REQUIRED
+      const downWrongPwd = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorAToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ category: 'demo', adminPassword: 'WrongAdminPassword!' }),
+      });
+      assert.strictEqual(downWrongPwd.status, 403);
+      assert.strictEqual((await downWrongPwd.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 7. Unchecking Orden (orden -> demo) WITH valid Admin password -> 200 (clears orderAmount)
       const ordenToDemo = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
         method: 'PATCH',
         headers: {
@@ -1016,10 +1016,9 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
           (l) =>
             l.action === 'lead_status_reverted' &&
             l.fromState === 'Demo' &&
-            l.toState === 'Cita' &&
-            l.metadata?.authorizedByAdminPassword === true
+            l.toState === 'Cita'
         ),
-        'Expected demo -> cita authorized revert log'
+        'Expected demo -> cita revert log'
       );
       assert.ok(
         leadLogs.some(

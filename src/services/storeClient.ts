@@ -1329,6 +1329,7 @@ export interface CreateLeadPayload {
   eventName?: string | null;
   appointmentDate?: string | null;
   appointmentSlot?: TimeSlot | null;
+  leaderAccountId?: string | null;
 }
 
 export async function createLead(
@@ -1400,6 +1401,7 @@ export async function createLead(
       referralCode: normalizedRefCode || null,
       referrerId: matchedReferrer ? matchedReferrer.id : null,
       referrerName: matchedReferrer ? matchedReferrer.name : null,
+      leaderAccountId: payload.leaderAccountId ?? null,
       leadSourceType: payload.leadSourceType || (payload.eventId ? 'event' : 'general'),
       eventId: payload.eventId ?? null,
       eventName: payload.eventName ?? null,

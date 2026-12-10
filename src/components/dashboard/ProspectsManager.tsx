@@ -8,16 +8,17 @@ import {
   CalendarCheck2,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Crown,
   Download,
   Eye,
   EyeOff,
   Hash,
   KeyRound,
-  Layers,
   LayoutList,
   List,
   Lock,
@@ -27,7 +28,6 @@ import {
   Package,
   PauseCircle,
   Phone,
-  PhoneCall,
   Plus,
   QrCode,
   RotateCcw,
@@ -35,6 +35,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Square,
   StickyNote,
   Sun,
   Sunrise,
@@ -86,6 +87,7 @@ export interface ManualLeadCreatePayload {
   giftId: string;
   referrerId?: string | null;
   referralCode?: string | null;
+  leaderAccountId?: string | null;
   leadSourceType?: LeadSourceType;
   eventId?: string | null;
   eventName?: string | null;
@@ -97,8 +99,12 @@ interface ProspectsManagerProps {
   leads: Lead[];
   gifts: GiftItem[];
   events?: EventItem[];
+  allEvents?: EventItem[];
   referrers?: ReferralPartner[];
+  allReferrers?: ReferralPartner[];
   accounts?: UserAccount[];
+  allAccounts?: UserAccount[];
+  selectedLeaderFilter?: string;
   userRole?: UserRole;
   currentUser?: {
     userId?: string;
@@ -117,6 +123,7 @@ interface ProspectsManagerProps {
     eventDate?: string | null;
     location?: string | null;
     description?: string | null;
+    leaderAccountId?: string | null;
   }) => Promise<EventItem | null>;
   onDeleteLead?: (id: string) => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
@@ -124,14 +131,6 @@ interface ProspectsManagerProps {
   telemarketingPendingCount?: number;
   telemarketingReposoCount?: number;
 }
-
-const CATEGORY_LABELS: Record<LeadCategory, string> = {
-  none: 'Sin clasificar',
-  cita: 'Cita',
-  demo: 'Demo',
-  orden: 'Orden',
-  ambas: 'Demo + Orden',
-};
 
 const CATEGORY_RANK: Record<LeadCategory, number> = {
   none: 0,
@@ -238,64 +237,6 @@ const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'vip', label: '🔥 VIP' },
 ];
 
-const LEADER_CATEGORIES: Array<{
-  id: Exclude<LeadCategory, 'none'>;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  activeClass: string;
-}> = [
-  {
-    id: 'cita',
-    label: 'Cita',
-    icon: Calendar,
-    activeClass: 'bg-rose-600 text-white shadow-sm',
-  },
-  {
-    id: 'demo',
-    label: 'Demo',
-    icon: Briefcase,
-    activeClass: 'bg-sky-600 text-white shadow-sm',
-  },
-  {
-    id: 'orden',
-    label: 'Orden',
-    icon: Package,
-    activeClass: 'bg-emerald-600 text-white shadow-sm',
-  },
-  {
-    id: 'ambas',
-    label: 'Ambas',
-    icon: Layers,
-    activeClass: 'bg-gradient-to-r from-sky-600 to-emerald-600 text-white shadow-sm',
-  },
-];
-
-const VENDEDOR_CATEGORIES: Array<{
-  id: 'demo' | 'orden' | 'ambas';
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  activeClass: string;
-}> = [
-  {
-    id: 'demo',
-    label: 'Demo',
-    icon: Briefcase,
-    activeClass: 'bg-sky-600 text-white shadow-sm',
-  },
-  {
-    id: 'orden',
-    label: 'Orden',
-    icon: Package,
-    activeClass: 'bg-emerald-600 text-white shadow-sm',
-  },
-  {
-    id: 'ambas',
-    label: 'Ambas',
-    icon: Layers,
-    activeClass: 'bg-gradient-to-r from-sky-600 to-emerald-600 text-white shadow-sm',
-  },
-];
-
 function formatRelativeOrDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
@@ -311,8 +252,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   leads,
   gifts,
   events = [],
+  allEvents,
   referrers = [],
+  allReferrers,
   accounts = [],
+  allAccounts,
+  selectedLeaderFilter = 'all',
   userRole = 'admin',
   currentUser = null,
   hideOriginFilter = false,
@@ -341,8 +286,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<string>('all');
   const [lockedHintId, setLockedHintId] = useState<string | null>(null);
-  const [togglingLeadId, setTogglingLeadId] = useState<string | null>(null);
-  const [updatingCategoryLeadId, setUpdatingCategoryLeadId] = useState<string | null>(null);
+  const [updatingStatusLeadId, setUpdatingStatusLeadId] = useState<string | null>(null);
   const [verifyingLeadId, setVerifyingLeadId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -357,10 +301,26 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     [gifts]
   );
 
-  const activeEvents = useMemo(
-    () => events.filter((ev) => ev.active),
-    [events]
+  const modalAccountsPool = allAccounts ?? accounts;
+  const modalReferrersPool = allReferrers ?? referrers;
+  const modalEventsPool = allEvents ?? events;
+
+  const activeLeaders = useMemo(
+    () => modalAccountsPool.filter((a) => a.role === 'admin' && a.active),
+    [modalAccountsPool]
   );
+
+  const defaultManualLeaderId = useMemo(() => {
+    if (!isAiManager) return '';
+    if (
+      selectedLeaderFilter &&
+      selectedLeaderFilter !== 'all' &&
+      activeLeaders.some((l) => l.id === selectedLeaderFilter)
+    ) {
+      return selectedLeaderFilter;
+    }
+    return activeLeaders[0]?.id || '';
+  }, [isAiManager, selectedLeaderFilter, activeLeaders]);
 
   const goldenTicketOptions = useMemo(
     () => buildGoldenTicketArticleOptions(gifts),
@@ -379,6 +339,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   // Manual Lead Modal (Líder, AI Manager & Vendedor)
   const [manualOpen, setManualOpen] = useState(false);
+  const [manualLeaderId, setManualLeaderId] = useState(defaultManualLeaderId);
   const [manualSourceType, setManualSourceType] = useState<LeadSourceType>('general');
   const [manualEventId, setManualEventId] = useState('');
   const [manualName, setManualName] = useState('');
@@ -397,6 +358,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
 
+  const selectedManualLeader = useMemo(
+    () => activeLeaders.find((l) => l.id === manualLeaderId) || null,
+    [activeLeaders, manualLeaderId]
+  );
+
+  const modalActiveEvents = useMemo(() => {
+    if (isAiManager && manualLeaderId) {
+      return modalEventsPool.filter(
+        (ev) => ev.active && ev.leaderAccountId === manualLeaderId
+      );
+    }
+    return modalEventsPool.filter((ev) => ev.active);
+  }, [modalEventsPool, isAiManager, manualLeaderId]);
+
   // Inline "+ Crear nuevo evento" sub-form (Líder & AI Manager ONLY)
   const [createEventOpen, setCreateEventOpen] = useState(false);
   const [newEventName, setNewEventName] = useState('');
@@ -405,10 +380,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [createEventError, setCreateEventError] = useState<string | null>(null);
 
-  // Order Verification / Confirmation Modal (assigning / progressing to Orden or Ambas)
-  const [confirmCategoryModal, setConfirmCategoryModal] = useState<{
+  // Order Confirmation Modal (checking Orden checkbox)
+  const [confirmOrderModal, setConfirmOrderModal] = useState<{
     lead: Lead;
-    targetCategory: 'orden' | 'ambas';
   } | null>(null);
   const [confirmOrderAmount, setConfirmOrderAmount] = useState('');
   const [confirmNotes, setConfirmNotes] = useState('');
@@ -416,11 +390,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [savingOrderAmountId, setSavingOrderAmountId] = useState<string | null>(null);
 
-  // Líder Password Modal (reverting category / reactivating promo code / downgrading)
+  // Líder / AI Manager Password & Confirmation Modal (unchecking Orden, moving Order lead to Reposo, or reactivating code)
   const [leaderRevertModal, setLeaderRevertModal] = useState<{
     lead: Lead;
-    targetCategory: LeadCategory;
-    mode: 'reactivate_code' | 'downgrade' | 'unmark_called';
+    mode: 'uncheck_order' | 'move_to_reposo' | 'reactivate_code';
+    requirePassword: boolean;
   } | null>(null);
   const [leaderPassword, setLeaderPassword] = useState('');
   const [showLeaderPassword, setShowLeaderPassword] = useState(false);
@@ -430,10 +404,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   useEffect(() => {
     const busy =
       manualOpen ||
-      Boolean(confirmCategoryModal) ||
+      Boolean(confirmOrderModal) ||
       Boolean(leaderRevertModal) ||
-      Boolean(togglingLeadId) ||
-      Boolean(updatingCategoryLeadId) ||
+      Boolean(updatingStatusLeadId) ||
       Boolean(verifyingLeadId) ||
       Boolean(savingOrderAmountId) ||
       expandedNotesId !== null;
@@ -441,10 +414,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     return () => onBusyChange?.(false);
   }, [
     manualOpen,
-    confirmCategoryModal,
+    confirmOrderModal,
     leaderRevertModal,
-    togglingLeadId,
-    updatingCategoryLeadId,
+    updatingStatusLeadId,
     verifyingLeadId,
     savingOrderAmountId,
     expandedNotesId,
@@ -586,6 +558,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     );
   }, [isVendedor, referrers, currentUser?.userId, vendedorOwnTag]);
 
+  const modalReferrerById = useMemo(() => {
+    const map = new Map<string, ReferralPartner>();
+    for (const r of modalReferrersPool) {
+      map.set(r.id, r);
+    }
+    return map;
+  }, [modalReferrersPool]);
+
+  const modalReferrerByCode = useMemo(() => {
+    const map = new Map<string, ReferralPartner>();
+    for (const r of modalReferrersPool) {
+      map.set(r.code.trim().toUpperCase(), r);
+    }
+    return map;
+  }, [modalReferrersPool]);
+
   const { manualVendedorOptions, manualEmbajadorOptions, allManualOptions } = useMemo(() => {
     const vendedoresByTag = new Map<
       string,
@@ -596,14 +584,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       { label: string; referrerId: string | null; code: string; isEmbajador: boolean }
     >();
 
+    const filterByLeaderId = isAiManager && manualLeaderId ? manualLeaderId : null;
+    const leaderVendedorIds = new Set<string>();
+    const leaderVendedorTags = new Set<string>();
+
     if (isLeader) {
-      for (const acc of accounts) {
+      for (const acc of modalAccountsPool) {
         if (acc.role !== 'vendedor' || !acc.active) continue;
+        if (filterByLeaderId && acc.leaderAccountId !== filterByLeaderId) continue;
         const code = acc.tag.trim().toUpperCase();
         if (!code) continue;
+        leaderVendedorIds.add(acc.id);
+        leaderVendedorTags.add(code);
         const linkedRef =
-          (acc.referrerId ? referrerById.get(acc.referrerId) : undefined) ||
-          referrerByCode.get(code);
+          (acc.referrerId ? modalReferrerById.get(acc.referrerId) : undefined) ||
+          modalReferrerByCode.get(code);
         vendedoresByTag.set(code, {
           label: `${acc.displayName} (${code})`,
           referrerId: linkedRef?.id ?? acc.referrerId ?? null,
@@ -613,18 +608,27 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       }
     }
 
-    for (const ref of referrers) {
+    for (const ref of modalReferrersPool) {
       if (!ref.active) continue;
       const code = ref.code.trim().toUpperCase();
       if (!code) continue;
 
       if (ref.partnerType === 'embajador') {
-        const isOwnedByCurrentVendedor =
-          !isVendedor ||
-          (currentUser?.userId && ref.ownerVendedorAccountId === currentUser.userId) ||
-          (vendedorOwnTag && (ref.ownerVendedorTag || '').trim().toUpperCase() === vendedorOwnTag) ||
-          (!ref.ownerVendedorAccountId && !ref.ownerVendedorTag && code !== vendedorOwnTag);
-        if (!isOwnedByCurrentVendedor) continue;
+        if (filterByLeaderId) {
+          const ownerTagUpper = (ref.ownerVendedorTag || '').trim().toUpperCase();
+          const belongsToLeader =
+            ref.leaderAccountId === filterByLeaderId ||
+            (Boolean(ref.ownerVendedorAccountId) &&
+              leaderVendedorIds.has(ref.ownerVendedorAccountId!)) ||
+            (Boolean(ownerTagUpper) && leaderVendedorTags.has(ownerTagUpper));
+          if (!belongsToLeader) continue;
+        } else if (isVendedor) {
+          const isOwnedByCurrentVendedor =
+            (currentUser?.userId && ref.ownerVendedorAccountId === currentUser.userId) ||
+            (vendedorOwnTag && (ref.ownerVendedorTag || '').trim().toUpperCase() === vendedorOwnTag) ||
+            (!ref.ownerVendedorAccountId && !ref.ownerVendedorTag && code !== vendedorOwnTag);
+          if (!isOwnedByCurrentVendedor) continue;
+        }
 
         const emojiPrefix = ref.emoji?.trim() ? `${ref.emoji.trim()} ` : '✨ ';
         const ownerCtx =
@@ -641,6 +645,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       }
 
       if (isLeader && !vendedoresByTag.has(code)) {
+        if (filterByLeaderId) {
+          const belongsToLeader =
+            ref.leaderAccountId === filterByLeaderId ||
+            (Boolean(ref.accountId) && leaderVendedorIds.has(ref.accountId!));
+          if (!belongsToLeader) continue;
+        }
         vendedoresByTag.set(code, {
           label: `${ref.name} (${code})`,
           referrerId: ref.id,
@@ -662,15 +672,32 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       allManualOptions: [...vList, ...eList],
     };
   }, [
-    accounts,
-    referrers,
-    referrerById,
-    referrerByCode,
+    modalAccountsPool,
+    modalReferrersPool,
+    modalReferrerById,
+    modalReferrerByCode,
+    isAiManager,
+    manualLeaderId,
     isLeader,
     isVendedor,
     currentUser?.userId,
     vendedorOwnTag,
   ]);
+
+  // Reset referrer & event selections when AI Manager switches Líder and current value no longer belongs
+  useEffect(() => {
+    if (!isAiManager) return;
+    if (manualReferrerKey && !allManualOptions.some((opt) => opt.code === manualReferrerKey)) {
+      setManualReferrerKey('');
+    }
+  }, [isAiManager, manualLeaderId, manualReferrerKey, allManualOptions]);
+
+  useEffect(() => {
+    if (!isAiManager) return;
+    if (manualEventId && !modalActiveEvents.some((ev) => ev.id === manualEventId)) {
+      setManualEventId('');
+    }
+  }, [isAiManager, manualLeaderId, manualEventId, modalActiveEvents]);
 
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -758,32 +785,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setExpandedCompactIds((prev) => ({ ...prev, [leadId]: !prev[leadId] }));
   };
 
-  const handleToggleCalled = async (lead: Lead) => {
-    if (!isLeader || togglingLeadId) return;
-    setActionError(null);
-
-    const hasStatusLock =
-      Boolean(lead.sellerLocked) ||
-      CATEGORY_RANK[lead.category] > 0 ||
-      isPromoCodeInvalidated(lead);
-    if (hasStatusLock) {
-      return;
-    }
-
-    setTogglingLeadId(lead.id);
-    try {
-      await onUpdateLead(lead.id, {
-        called: !lead.called,
-        callOutcome: !lead.called ? 'scheduled' : 'pending',
-      });
-      setLockedHintId(null);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'No se pudo actualizar el estado de llamada.');
-    } finally {
-      setTogglingLeadId(null);
-    }
-  };
-
   const handleVerifyOrder = async (lead: Lead) => {
     if (!isLeader || verifyingLeadId) return;
     setActionError(null);
@@ -798,58 +799,139 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
   };
 
-  const handleImmediateForwardAdvance = async (
-    lead: Lead,
-    targetCategory: 'cita' | 'demo'
-  ) => {
-    if (updatingCategoryLeadId) return;
+  // Stage 1: Set prospect to Cita (scheduled)
+  const handleSetStageCita = async (lead: Lead) => {
+    if (!isLeader || updatingStatusLeadId) return;
+    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+    if (outcome === 'scheduled') return;
     setActionError(null);
-    setUpdatingCategoryLeadId(lead.id);
+    setUpdatingStatusLeadId(lead.id);
     try {
       await onUpdateLead(lead.id, {
-        category: targetCategory,
-        hasDemo: targetCategory === 'demo',
-        hasOrder: false,
-        // Demo stays UNLOCKED (server derives sellerLocked for vendedor; omit restricted keys)
-        ...(isVendedor ? {} : { promoCodeInvalidated: true }),
+        callOutcome: 'scheduled',
+        called: true,
       });
-      setExpandedNotesId((cur) => (cur === lead.id ? null : cur));
-      setConfirmDeleteId((cur) => (cur === lead.id ? null : cur));
+      setLockedHintId(null);
+      showToast(`"${lead.name}" movido a Cita · Ahora puedes marcar Demo y/o Orden.`);
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'No se pudo actualizar el estado del prospecto.'
-      );
+      setActionError(err instanceof Error ? err.message : 'No se pudo cambiar a Cita.');
     } finally {
-      setUpdatingCategoryLeadId(null);
+      setUpdatingStatusLeadId(null);
     }
   };
 
-  const handleImmediateAiDowngrade = async (lead: Lead, cat: Exclude<LeadCategory, 'none'>) => {
-    if (updatingCategoryLeadId) return;
-    setActionError(null);
-    setUpdatingCategoryLeadId(lead.id);
-    try {
-      const nextHasDemo = cat === 'demo' || cat === 'ambas';
-      const nextHasOrder = cat === 'orden' || cat === 'ambas';
-      await onUpdateLead(lead.id, {
-        category: cat,
-        hasDemo: nextHasDemo,
-        hasOrder: nextHasOrder,
-        ...(!nextHasOrder ? { orderAmount: null, sellerLocked: false, orderVerificationStatus: 'none' } : {}),
+  // Stage 1: Set prospect to En Reposo (not_scheduled -> orange)
+  const handleSetStageReposo = async (lead: Lead) => {
+    if (!isLeader || updatingStatusLeadId) return;
+    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+    const hasOrder = leadHasOrder(lead);
+    if (outcome === 'not_scheduled' && !hasOrder && !leadHasDemo(lead)) return;
+
+    // If lead has an active Order, require Líder / AI Manager password (unless AI Manager)
+    if (hasOrder && !isAiManager) {
+      setActionError(null);
+      setLeaderPassword('');
+      setShowLeaderPassword(false);
+      setLeaderError(null);
+      setLeaderRevertModal({
+        lead,
+        mode: 'move_to_reposo',
+        requirePassword: true,
       });
+      return;
+    }
+
+    setActionError(null);
+    setUpdatingStatusLeadId(lead.id);
+    try {
+      await onUpdateLead(lead.id, {
+        callOutcome: 'not_scheduled',
+        ...(hasOrder ? { hasOrder: false, hasDemo: false } : {}),
+      });
+      setLockedHintId(null);
+      showToast(`"${lead.name}" movido a En Reposo.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No se pudo mover a En Reposo.');
+    } finally {
+      setUpdatingStatusLeadId(null);
+    }
+  };
+
+  // Stage 2: Independent [✓] Demo checkbox (FREE for Vendedor, Líder & AI Manager — no password!)
+  const handleToggleDemoCheckbox = async (lead: Lead) => {
+    if (updatingStatusLeadId) return;
+    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+    const isDemoChecked = leadHasDemo(lead);
+    const inCitaStage =
+      outcome === 'scheduled' ||
+      leadHasDemo(lead) ||
+      leadHasOrder(lead) ||
+      lead.category !== 'none';
+
+    if (!inCitaStage && !isAiManager) {
+      setLockedHintId(lead.id);
+      window.setTimeout(() => setLockedHintId((cur) => (cur === lead.id ? null : cur)), 2400);
+      return;
+    }
+
+    setActionError(null);
+    setUpdatingStatusLeadId(lead.id);
+    try {
+      await onUpdateLead(lead.id, { hasDemo: !isDemoChecked });
+      setLockedHintId(null);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : 'No se pudo retroceder el estado del prospecto.'
+        err instanceof Error ? err.message : 'No se pudo actualizar el estado de Demo.'
       );
     } finally {
-      setUpdatingCategoryLeadId(null);
+      setUpdatingStatusLeadId(null);
     }
+  };
+
+  // Stage 2: Independent [✓] Orden checkbox
+  const handleToggleOrderCheckbox = (lead: Lead) => {
+    if (updatingStatusLeadId) return;
+    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+    const isOrderChecked = leadHasOrder(lead);
+    const inCitaStage =
+      outcome === 'scheduled' ||
+      leadHasDemo(lead) ||
+      leadHasOrder(lead) ||
+      lead.category !== 'none';
+
+    if (!inCitaStage && !isAiManager) {
+      setLockedHintId(lead.id);
+      window.setTimeout(() => setLockedHintId((cur) => (cur === lead.id ? null : cur)), 2400);
+      return;
+    }
+
+    if (!isOrderChecked) {
+      // Unchecked -> Open Order Amount + optional note confirmation modal
+      setActionError(null);
+      setConfirmError(null);
+      setConfirmNotes(lead.notes || '');
+      setConfirmOrderAmount(String(lead.orderAmount ?? defaultTicketAmount));
+      setConfirmOrderModal({ lead });
+      return;
+    }
+
+    // Checked -> Open verification modal to uncheck Orden
+    // AI Manager can confirm directly without password; Líder & Vendedor require Líder / AI Manager password
+    setActionError(null);
+    setLeaderPassword('');
+    setShowLeaderPassword(false);
+    setLeaderError(null);
+    setLeaderRevertModal({
+      lead,
+      mode: 'uncheck_order',
+      requirePassword: !isAiManager,
+    });
   };
 
   const handleImmediateAiReactivate = async (lead: Lead) => {
-    if (updatingCategoryLeadId) return;
+    if (updatingStatusLeadId) return;
     setActionError(null);
-    setUpdatingCategoryLeadId(lead.id);
+    setUpdatingStatusLeadId(lead.id);
     try {
       await onUpdateLead(lead.id, {
         category: 'none',
@@ -865,68 +947,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         err instanceof Error ? err.message : 'No se pudo revertir el estado del prospecto.'
       );
     } finally {
-      setUpdatingCategoryLeadId(null);
+      setUpdatingStatusLeadId(null);
     }
-  };
-
-  const handleCategoryClick = (lead: Lead, cat: Exclude<LeadCategory, 'none'>) => {
-    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
-    const currentRank = CATEGORY_RANK[lead.category];
-    const targetRank = CATEGORY_RANK[cat];
-
-    // If Vendedor and locked by an already-submitted Order/Ambas, block changes directly
-    if (isVendedor && lead.sellerLocked && leadHasOrder(lead)) {
-      setLockedHintId(lead.id);
-      window.setTimeout(() => setLockedHintId((cur) => (cur === lead.id ? null : cur)), 2600);
-      return;
-    }
-
-    if (targetRank === currentRank) {
-      return;
-    }
-
-    // Backward / Downgrade
-    if (targetRank < currentRank) {
-      if (isAiManager) {
-        void handleImmediateAiDowngrade(lead, cat);
-        return;
-      }
-      if (!isLeader && !isVendedor) {
-        return;
-      }
-      setActionError(null);
-      setLeaderPassword('');
-      setShowLeaderPassword(false);
-      setLeaderError(null);
-      setLeaderRevertModal({
-        lead,
-        targetCategory: cat,
-        mode: 'downgrade',
-      });
-      return;
-    }
-
-    // Forward advance eligibility check
-    if (!isAiManager) {
-      if (outcome === 'not_scheduled' || (!lead.called && outcome !== 'scheduled' && currentRank === 0)) {
-        setLockedHintId(lead.id);
-        window.setTimeout(() => setLockedHintId((cur) => (cur === lead.id ? null : cur)), 2400);
-        return;
-      }
-    }
-
-    // Orden OR Ambas -> open Order Verification Modal
-    if (cat === 'orden' || cat === 'ambas') {
-      setActionError(null);
-      setConfirmError(null);
-      setConfirmNotes(lead.notes || '');
-      setConfirmOrderAmount(String(lead.orderAmount ?? defaultTicketAmount));
-      setConfirmCategoryModal({ lead, targetCategory: cat });
-      return;
-    }
-
-    // Cita or Demo -> immediate forward update (Demo remains unlocked!)
-    void handleImmediateForwardAdvance(lead, cat);
   };
 
   const handleOpenReactivateModal = (lead: Lead) => {
@@ -934,21 +956,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       void handleImmediateAiReactivate(lead);
       return;
     }
-    if (!isLeader && !isVendedor) return;
+    if (!isLeader) return;
     setActionError(null);
     setLeaderPassword('');
     setShowLeaderPassword(false);
     setLeaderError(null);
     setLeaderRevertModal({
       lead,
-      targetCategory: 'none',
       mode: 'reactivate_code',
+      requirePassword: true,
     });
   };
 
-  const handleConfirmCategoryAssign = async () => {
-    if (!confirmCategoryModal || confirmLoading) return;
-    const { lead, targetCategory } = confirmCategoryModal;
+  const handleConfirmOrderAssign = async () => {
+    if (!confirmOrderModal || confirmLoading) return;
+    const { lead } = confirmOrderModal;
     const trimmedAmount = confirmOrderAmount.trim();
     const parsed = trimmedAmount === '' ? defaultTicketAmount : Number(trimmedAmount);
     if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -960,21 +982,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setConfirmLoading(true);
     try {
       const trimmedNotes = confirmNotes.trim();
-      const isAmbas = targetCategory === 'ambas';
       await onUpdateLead(lead.id, {
-        category: targetCategory,
-        hasDemo: isAmbas,
         hasOrder: true,
         orderAmount: parsed,
         ...(trimmedNotes !== (lead.notes || '').trim() ? { notes: trimmedNotes } : {}),
         confirmLock: true,
-        ...(isVendedor
-          ? {}
-          : {
-              promoCodeInvalidated: true,
-              sellerLocked: true,
-              orderVerificationStatus: 'pending',
-            }),
       });
       setAmountDraft((prev) => {
         if (!(lead.id in prev)) return prev;
@@ -984,11 +996,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       });
       setExpandedNotesId((cur) => (cur === lead.id ? null : cur));
       setConfirmDeleteId((cur) => (cur === lead.id ? null : cur));
-      setConfirmCategoryModal(null);
+      setConfirmOrderModal(null);
       showToast(
-        isAmbas
-          ? `Demo + Orden registrada para "${lead.name}" · Pendiente de verificación del Líder.`
-          : `Orden registrada para "${lead.name}" · Pendiente de verificación del Líder.`
+        `Orden registrada para "${lead.name}" · Pendiente de verificación del Líder.`
       );
     } catch (err) {
       setConfirmError(
@@ -1002,40 +1012,29 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const handleSubmitLeaderRevert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!leaderRevertModal || leaderLoading) return;
-    if (!leaderPassword) {
-      setLeaderError('Ingresa la contraseña de Líder para autorizar.');
+    const { lead, mode, requirePassword } = leaderRevertModal;
+    if (requirePassword && !leaderPassword) {
+      setLeaderError('Ingresa la contraseña del Líder encargado o del AI Manager.');
       return;
     }
-    const { lead, targetCategory, mode } = leaderRevertModal;
     setLeaderError(null);
     setLeaderLoading(true);
     try {
-      if (mode === 'unmark_called') {
+      const passwordField = leaderPassword ? { adminPassword: leaderPassword } : {};
+      if (mode === 'uncheck_order') {
         await onUpdateLead(lead.id, {
-          called: false,
-          category: 'none',
-          hasDemo: false,
           hasOrder: false,
-          orderVerificationStatus: 'none',
-          promoCodeInvalidated: false,
-          sellerLocked: false,
-          orderAmount: null,
-          adminPassword: leaderPassword,
+          ...passwordField,
         });
-      } else if (mode === 'downgrade' && targetCategory !== 'none') {
-        const nextHasDemo = targetCategory === 'demo' || targetCategory === 'ambas';
-        const nextHasOrder = targetCategory === 'orden' || targetCategory === 'ambas';
+        showToast(`Orden desmarcada para "${lead.name}".`);
+      } else if (mode === 'move_to_reposo') {
         await onUpdateLead(lead.id, {
-          category: targetCategory,
-          hasDemo: nextHasDemo,
-          hasOrder: nextHasOrder,
-          ...(!nextHasOrder
-            ? isVendedor
-              ? { orderAmount: null }
-              : { orderAmount: null, sellerLocked: false, orderVerificationStatus: 'none' }
-            : {}),
-          adminPassword: leaderPassword,
+          callOutcome: 'not_scheduled',
+          hasOrder: false,
+          hasDemo: false,
+          ...passwordField,
         });
+        showToast(`"${lead.name}" movido a En Reposo.`);
       } else {
         await onUpdateLead(lead.id, {
           category: 'none',
@@ -1049,8 +1048,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 sellerLocked: false,
                 orderAmount: null,
               }),
-          adminPassword: leaderPassword,
+          ...passwordField,
         });
+        showToast(`Estado revertido y código reactivado para "${lead.name}".`);
       }
       setLeaderPassword('');
       setLeaderRevertModal(null);
@@ -1202,6 +1202,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       setCreateEventError('Ingresa un nombre válido para el evento (mínimo 2 caracteres).');
       return;
     }
+    if (isAiManager && activeLeaders.length > 0 && !manualLeaderId) {
+      setCreateEventError('Selecciona primero el Líder asignado para este evento.');
+      return;
+    }
     setCreateEventError(null);
     setCreatingEvent(true);
     try {
@@ -1209,6 +1213,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         name: cleanName,
         eventDate: newEventDate.trim() || null,
         location: newEventLocation.trim() || null,
+        ...(isAiManager && manualLeaderId ? { leaderAccountId: manualLeaderId } : {}),
       });
       if (created?.id) {
         setManualEventId(created.id);
@@ -1227,6 +1232,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   };
 
   const resetManualForm = () => {
+    setManualLeaderId(defaultManualLeaderId);
     setManualSourceType('general');
     setManualEventId('');
     setManualName('');
@@ -1253,6 +1259,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     e.preventDefault();
     if (!onCreateManualLead || manualSubmitting) return;
     setManualError(null);
+    if (isAiManager && activeLeaders.length > 0 && !manualLeaderId) {
+      setManualError('Selecciona el Líder asignado para este prospecto.');
+      return;
+    }
     if (manualName.trim().length < 2) {
       setManualError('Ingresa un nombre completo válido (mínimo 2 caracteres).');
       return;
@@ -1268,7 +1278,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
     const chosenEvent =
       manualSourceType === 'event'
-        ? events.find((ev) => ev.id === manualEventId) || null
+        ? modalEventsPool.find((ev) => ev.id === manualEventId) || null
         : null;
 
     const chosenSeller = manualReferrerKey
@@ -1324,6 +1334,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         giftId: resolvedGiftId,
         referrerId: resolvedReferrerId,
         referralCode: resolvedReferralCode,
+        ...(isAiManager && manualLeaderId ? { leaderAccountId: manualLeaderId } : {}),
         leadSourceType: manualSourceType,
         eventId: chosenEvent?.id ?? null,
         eventName: chosenEvent?.name ?? null,
@@ -1389,9 +1400,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </>
               ) : isVendedor ? (
                 <>
-                  Marca tus citas como <strong>Demo</strong> (editable), <strong>Orden</strong> o{' '}
-                  <strong>Ambas (Demo + Orden)</strong>. Las órdenes quedan bloqueadas hasta
-                  verificación de tu <span className="font-role-fraktur text-sm">Líder</span>.
+                  Marca tus citas con las casillas <strong>Demo</strong> (libre) y/o{' '}
+                  <strong>Orden</strong>. Desmarcar una orden requiere contraseña de tu{' '}
+                  <span className="font-role-fraktur text-sm">Líder</span> o AI Manager.
                 </>
               ) : (
                 <>
@@ -1605,51 +1616,59 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const hasAssignedCategory = currentRank > 0;
               const hasOrder = leadHasOrder(lead);
               const hasDemo = leadHasDemo(lead);
-              const isAmbas = lead.category === 'ambas' || (hasDemo && hasOrder);
+              const isReposo = leadOutcome === 'not_scheduled';
+              const isInCitaStage =
+                !isReposo &&
+                (leadOutcome === 'scheduled' || hasDemo || hasOrder || lead.category === 'cita');
               const isOrderVerified = lead.orderVerificationStatus === 'verified';
               const isOrderPendingVerify = hasOrder && !isOrderVerified;
               const isFinalStage = hasOrder;
-              const isSellerOrderLocked = isVendedor && Boolean(lead.sellerLocked) && hasOrder;
               const hasStatusLock =
                 Boolean(lead.sellerLocked) || hasAssignedCategory || promoInvalidated;
-              const canChangeStatusBase =
-                isAiManager ||
-                (!isSellerOrderLocked &&
-                  leadOutcome !== 'not_scheduled' &&
-                  (lead.called || leadOutcome === 'scheduled' || hasAssignedCategory));
-              const isUpdatingCategoryThis = updatingCategoryLeadId === lead.id;
+              const isUpdatingStatusThis = updatingStatusLeadId === lead.id;
               const isVerifyingThis = verifyingLeadId === lead.id;
               const isOrderAmountLocked =
                 hasOrder &&
                 lead.orderAmount !== null &&
                 lead.orderAmount !== undefined;
-              const isTogglingThis = togglingLeadId === lead.id;
               const isSavingAmountThis = savingOrderAmountId === lead.id;
               const cleanTel = lead.phone.replace(/[^\d+]/g, '');
               const whatsappUrl = `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
                 `Hola ${lead.name}, te saludo de Royal Prestige / Show de Cocina respecto a tu obsequio "${lead.giftName || 'regalo especial'}" (Número de orden ${lead.claimCode}).`
               )}`;
               const isCompactCollapsed = viewMode === 'compact' && !expandedCompactIds[lead.id];
-              const categoryButtons = isVendedor ? VENDEDOR_CATEGORIES : LEADER_CATEGORIES;
 
               if (isCompactCollapsed) {
                 return (
                   <div
                     key={lead.id}
                     data-dsb-card={
-                      isFinalStage ? 'locked' : lead.called || hasAssignedCategory ? 'default' : 'pending'
+                      isReposo
+                        ? 'default'
+                        : isFinalStage
+                          ? 'locked'
+                          : isInCitaStage
+                            ? 'default'
+                            : 'pending'
                     }
-                    className={`min-w-0 max-w-full rounded-2xl border px-3 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
-                      leadOutcome === 'not_scheduled' && !hasAssignedCategory
-                        ? 'border-orange-500/65 bg-gradient-to-r from-orange-50/75 to-amber-50/60'
+                    className={`relative overflow-hidden min-w-0 max-w-full rounded-2xl border px-3 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
+                      isReposo
+                        ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/60'
                         : isFinalStage
                           ? 'border-stone-300/80 bg-stone-50/70'
-                          : lead.called || hasAssignedCategory
+                          : isInCitaStage
                             ? 'border-white/75 bg-white/72 shadow-[0_4px_14px_-10px_rgba(15,23,42,0.14)] hover:bg-white/88'
                             : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 hover:bg-white/90'
                     }`}
                   >
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
+                    {isReposo && (
+                      <span
+                        aria-hidden="true"
+                        data-preserve-surface="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
+                      />
+                    )}
+                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
                       {/* Clickable Compact Summary Info */}
                       <button
                         type="button"
@@ -1659,16 +1678,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       >
                         <span
                           className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                            isAmbas
-                              ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
-                              : hasOrder
-                                ? 'bg-emerald-500'
-                                : hasDemo
-                                  ? 'bg-sky-500'
-                                  : lead.category === 'cita' || leadOutcome === 'scheduled'
-                                    ? 'bg-rose-500'
-                                    : leadOutcome === 'not_scheduled'
-                                      ? 'bg-orange-500'
+                            isReposo
+                              ? 'bg-orange-500'
+                              : hasOrder && hasDemo
+                                ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
+                                : hasOrder
+                                  ? 'bg-emerald-500'
+                                  : hasDemo
+                                    ? 'bg-sky-500'
+                                    : isInCitaStage
+                                      ? 'bg-rose-500'
                                       : 'bg-amber-400'
                           }`}
                         />
@@ -1722,6 +1741,33 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             </span>
                           </span>
                         )}
+                        {isReposo && (
+                          <span
+                            data-preserve-surface="true"
+                            className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                          >
+                            <PauseCircle className="h-2.5 w-2.5 shrink-0" />
+                            En Reposo
+                          </span>
+                        )}
+                        {!isReposo && hasDemo && (
+                          <span
+                            data-preserve-surface="true"
+                            className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                          >
+                            <Briefcase className="h-2.5 w-2.5 shrink-0" />
+                            Demo
+                          </span>
+                        )}
+                        {!isReposo && hasOrder && (
+                          <span
+                            data-preserve-surface="true"
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                          >
+                            <Package className="h-2.5 w-2.5 shrink-0" />
+                            Orden
+                          </span>
+                        )}
                         {hasOrder && lead.orderAmount != null && (
                           <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums shrink-0">
                             ${Number(lead.orderAmount).toLocaleString('en-US')}
@@ -1733,7 +1779,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             className="inline-flex items-center gap-1 rounded-full bg-amber-500/90 border border-amber-300/60 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
                           >
                             <Lock className="h-2.5 w-2.5 shrink-0" />
-                            {isAmbas ? 'Demo + Orden · Por verificar' : 'Pend. verificación'}
+                            Por verificar
                           </span>
                         )}
                         {hasOrder && isOrderVerified && (
@@ -1745,17 +1791,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             Verificada
                           </span>
                         )}
-                        {lead.category === 'none' && leadOutcome === 'not_scheduled' && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
-                          >
-                            Reposo
-                          </span>
-                        )}
                       </button>
 
-                      {/* Right: Quick Status Pills + Verify Button (Líder) + Expand Chevron */}
+                      {/* Right: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden Checkboxes) + Verify + Expand */}
                       <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 shrink-0">
                         {isLeader && isOrderPendingVerify && (
                           <button
@@ -1770,106 +1808,115 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </button>
                         )}
 
-                        {isSellerOrderLocked ? (
-                          <span
-                            data-preserve-surface="true"
-                            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold ${
-                              isOrderVerified
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-amber-500/90 text-white'
-                            }`}
-                          >
-                            {isOrderVerified ? (
-                              <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
-                            ) : (
-                              <Lock className="h-3 w-3 shrink-0" />
-                            )}
-                            <span>
-                              {isOrderVerified
-                                ? isAmbas
-                                  ? 'Demo + Orden Verificada'
-                                  : 'Orden Verificada'
-                                : isAmbas
-                                  ? 'Demo + Orden · Pend. verificación'
-                                  : 'Orden · Pend. verificación'}
-                            </span>
-                          </span>
-                        ) : (
+                        {/* Stage 1: Cita vs En Reposo (Líder & AI Manager) */}
+                        {isLeader && (
                           <div
-                            data-dsb-segmented={canChangeStatusBase ? 'active' : 'disabled'}
-                            className={`grid ${
-                              isVendedor ? 'grid-cols-3' : 'grid-cols-4'
-                            } flex-1 md:flex-none md:inline-flex items-center rounded-xl p-0.5 border transition-opacity ${
-                              canChangeStatusBase
-                                ? 'bg-[#FAF3E8] border-[#E3D0B8]'
-                                : 'bg-stone-100 border-stone-200 opacity-65'
-                            }`}
+                            role="group"
+                            aria-label="Etapa Cita o En Reposo"
+                            className="inline-flex items-center rounded-xl p-0.5 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80"
                           >
-                            {categoryButtons.map((cat) => {
-                              const Icon = cat.icon;
-                              const targetRank = CATEGORY_RANK[cat.id];
-                              const isSelected = targetRank === currentRank;
-                              const isForward = targetRank > currentRank;
-                              const isBackward = targetRank < currentRank;
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              aria-pressed={isInCitaStage}
+                              data-preserve-surface={isInCitaStage ? 'true' : undefined}
+                              onClick={() => handleSetStageCita(lead)}
+                              title="Marcar en etapa Cita"
+                              className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                isInCitaStage
+                                  ? 'bg-rose-600 text-white shadow-xs'
+                                  : 'text-[#594133] hover:bg-white/80'
+                              }`}
+                            >
+                              <CalendarCheck2 className="h-3 w-3 shrink-0" />
+                              <span>Cita</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              aria-pressed={isReposo}
+                              data-preserve-surface={isReposo ? 'true' : undefined}
+                              onClick={() => handleSetStageReposo(lead)}
+                              title={
+                                hasOrder && !isAiManager
+                                  ? 'Mover a En Reposo (requiere contraseña de Líder o AI Manager)'
+                                  : 'Mover a En Reposo'
+                              }
+                              className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                isReposo
+                                  ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
+                                  : 'text-[#6E5341] hover:bg-orange-50 hover:text-orange-700'
+                              }`}
+                            >
+                              <PauseCircle className="h-3 w-3 shrink-0" />
+                              <span>Reposo</span>
+                            </button>
+                          </div>
+                        )}
 
-                              const btnDisabled =
-                                isUpdatingCategoryThis ||
-                                (isSelected
-                                  ? true
-                                  : isBackward
-                                    ? !(isLeader || isVendedor)
-                                    : false);
-                              const isLockedForward = isForward && !canChangeStatusBase;
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
+                        {(isInCitaStage || isVendedor) && (
+                          <div
+                            role="group"
+                            aria-label="Casillas de Demo y Orden"
+                            className="inline-flex items-center gap-1.5"
+                          >
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={hasDemo}
+                              disabled={isUpdatingStatusThis}
+                              data-preserve-surface={hasDemo ? 'true' : undefined}
+                              onClick={() => handleToggleDemoCheckbox(lead)}
+                              title={
+                                hasDemo
+                                  ? 'Desmarcar Demo (libre, sin contraseña)'
+                                  : 'Marcar Demo (libre, sin contraseña)'
+                              }
+                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                hasDemo
+                                  ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/75'
+                              }`}
+                            >
+                              {hasDemo ? (
+                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              )}
+                              <span>Demo</span>
+                            </button>
 
-                              const btnTitle = isSelected
-                                ? `Estado actual: ${cat.label}`
-                                : isBackward
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={hasOrder}
+                              disabled={isUpdatingStatusThis}
+                              data-preserve-surface={hasOrder ? 'true' : undefined}
+                              onClick={() => handleToggleOrderCheckbox(lead)}
+                              title={
+                                hasOrder
                                   ? isAiManager
-                                    ? `Retroceder a ${cat.label} (1 clic · AI Manager)`
-                                    : `Retroceder a ${cat.label} (requiere contraseña de Líder)`
-                                  : canChangeStatusBase
-                                    ? `Marcar ${cat.label}`
-                                    : leadOutcome === 'not_scheduled'
-                                      ? 'En Reposo · No disponible'
-                                      : 'Expande y marca llamada primero';
-
-                              return (
-                                <button
-                                  key={cat.id}
-                                  type="button"
-                                  disabled={btnDisabled}
-                                  aria-disabled={isLockedForward ? true : undefined}
-                                  aria-current={isSelected ? 'step' : undefined}
-                                  data-preserve-surface={isSelected ? 'true' : undefined}
-                                  onClick={() => handleCategoryClick(lead, cat.id)}
-                                  title={btnTitle}
-                                  className={`min-w-0 inline-flex min-h-[34px] sm:min-h-[30px] items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all ${
-                                    isSelected
-                                      ? `${cat.activeClass} cursor-default`
-                                      : isBackward
-                                        ? isLeader || isVendedor
-                                          ? 'text-[#6E5341] hover:bg-amber-50 hover:text-[#8C3318] cursor-pointer disabled:opacity-55'
-                                          : 'text-stone-400 opacity-55 cursor-not-allowed'
-                                        : btnDisabled || isLockedForward
-                                          ? 'text-stone-400 opacity-60 cursor-not-allowed'
-                                          : isForward && canChangeStatusBase
-                                            ? 'text-[#594133] hover:bg-white/75 cursor-pointer'
-                                            : 'text-stone-500 hover:bg-white/40 cursor-pointer'
-                                  }`}
-                                >
-                                  {isSelected ? (
-                                    <Icon className="h-3 w-3 shrink-0" />
-                                  ) : isBackward && !isAiManager ? (
-                                    <Lock className="h-2.5 w-2.5 shrink-0 opacity-75" />
-                                  ) : !canChangeStatusBase && isForward ? (
-                                    <Lock className="h-2.5 w-2.5 opacity-70 shrink-0" />
-                                  ) : (
-                                    <Icon className="h-3 w-3 shrink-0" />
-                                  )}
-                                  <span className="truncate">{cat.label}</span>
-                                </button>
-                              );
-                            })}
+                                    ? 'Desmarcar Orden (confirmación AI Manager)'
+                                    : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                  : 'Marcar Orden (ingresar monto)'
+                              }
+                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                hasOrder
+                                  ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/75'
+                              }`}
+                            >
+                              {hasOrder ? (
+                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              )}
+                              <span>Orden</span>
+                              {hasOrder && !isAiManager && (
+                                <Lock className="h-2.5 w-2.5 shrink-0 opacity-85" />
+                              )}
+                            </button>
                           </div>
                         )}
 
@@ -1891,11 +1938,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               exit={{ opacity: 0 }}
                               className="absolute right-0 -bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-lg whitespace-nowrap"
                             >
-                              {isSellerOrderLocked
-                                ? 'Orden bloqueada · Pendiente de verificación de tu Líder'
-                                : leadOutcome === 'not_scheduled'
-                                  ? 'En Reposo · No disponible'
-                                  : 'Expande y marca “Ya se llamó” primero'}
+                              Primero selecciona “Cita” para marcar Demo u Orden
                             </motion.div>
                           )}
                         </AnimatePresence>
@@ -1910,18 +1953,32 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <div
                   key={lead.id}
                   data-dsb-card={
-                    isFinalStage ? 'locked' : lead.called || hasAssignedCategory ? 'default' : 'pending'
+                    isReposo
+                      ? 'default'
+                      : isFinalStage
+                        ? 'locked'
+                        : isInCitaStage
+                          ? 'default'
+                          : 'pending'
                   }
-                  className={`min-w-0 max-w-full rounded-2xl border p-3 sm:p-4 backdrop-blur-md transition-all duration-200 ${
-                    leadOutcome === 'not_scheduled' && !hasAssignedCategory
-                      ? 'border-orange-500/70 bg-gradient-to-r from-orange-50/70 to-amber-50/55'
+                  className={`relative overflow-hidden min-w-0 max-w-full rounded-2xl border p-3 sm:p-4 backdrop-blur-md transition-all duration-200 ${
+                    isReposo
+                      ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/55'
                       : isFinalStage
                         ? 'border-stone-300/80 bg-stone-50/70'
-                        : lead.called || hasAssignedCategory
+                        : isInCitaStage
                           ? 'border-white/75 bg-white/72 shadow-[0_6px_20px_-14px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/85'
                           : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 shadow-[0_6px_20px_-14px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/88'
                   }`}
                 >
+                  {isReposo && (
+                    <span
+                      aria-hidden="true"
+                      data-preserve-surface="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
+                    />
+                  )}
+                  <div className="relative z-10">
                   {viewMode === 'compact' && (
                     <div className="mb-2.5 pb-2 border-b border-slate-900/10 flex items-center justify-between gap-2">
                       <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B5D4A]">
@@ -1972,62 +2029,62 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <span className="min-w-0 break-all">Orden {lead.claimCode}</span>
                           </span>
 
-                          {/* Stage / Order Verification Status Badge */}
-                          {hasOrder ? (
-                            isOrderVerified ? (
-                              <span
-                                data-preserve-surface="true"
-                                title={
-                                  lead.orderVerifiedBy
-                                    ? `Verificada por ${lead.orderVerifiedBy}`
-                                    : 'Orden verificada por Líder'
-                                }
-                                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 border border-emerald-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                              >
-                                <BadgeCheck className="h-3 w-3 shrink-0" />
-                                <span>
-                                  {isAmbas ? 'Demo + Orden · Verificada' : 'Orden Verificada'}
-                                </span>
-                              </span>
-                            ) : (
-                              <span
-                                data-preserve-surface="true"
-                                className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                              >
-                                <Lock className="h-2.5 w-2.5 shrink-0" />
-                                <span>
-                                  {isAmbas
-                                    ? 'Demo + Orden · Pendiente de verificación'
-                                    : 'Orden · Pendiente de verificación'}
-                                </span>
-                              </span>
-                            )
-                          ) : hasDemo ? (
+                          {/* Stage / Order Verification Status Badges */}
+                          {isReposo ? (
                             <span
                               data-preserve-surface="true"
-                              className="inline-flex items-center gap-1 rounded-full bg-sky-600/90 border border-sky-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white"
-                            >
-                              <Briefcase className="h-2.5 w-2.5 shrink-0" />
-                              <span>Demo completada · Editable</span>
-                            </span>
-                          ) : lead.category === 'cita' || leadOutcome === 'scheduled' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                              <CalendarCheck2 className="h-2.5 w-2.5 shrink-0" />
-                              <span>Cita agendada · Disponible</span>
-                            </span>
-                          ) : leadOutcome === 'not_scheduled' ? (
-                            <span
-                              data-preserve-surface="true"
-                              className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-0.5 text-[10px] font-bold text-white"
+                              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                             >
                               <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                              <span>En Reposo · Ya se llamó</span>
+                              <span>En Reposo</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
-                              <Clock className="h-2.5 w-2.5 shrink-0" />
-                              <span>Pendiente de Telemarketing</span>
-                            </span>
+                            <>
+                              {hasDemo && (
+                                <span
+                                  data-preserve-surface="true"
+                                  className="inline-flex items-center gap-1 rounded-full bg-sky-600 border border-sky-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                >
+                                  <Briefcase className="h-2.5 w-2.5 shrink-0" />
+                                  <span>Demo</span>
+                                </span>
+                              )}
+                              {hasOrder &&
+                                (isOrderVerified ? (
+                                  <span
+                                    data-preserve-surface="true"
+                                    title={
+                                      lead.orderVerifiedBy
+                                        ? `Verificada por ${lead.orderVerifiedBy}`
+                                        : 'Orden verificada por Líder'
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-600 border border-emerald-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                  >
+                                    <BadgeCheck className="h-3 w-3 shrink-0" />
+                                    <span>Orden · Verificada</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    data-preserve-surface="true"
+                                    className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                  >
+                                    <Lock className="h-2.5 w-2.5 shrink-0" />
+                                    <span>Orden · Pendiente de verificación</span>
+                                  </span>
+                                ))}
+                              {!hasDemo && !hasOrder && isInCitaStage && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  <CalendarCheck2 className="h-2.5 w-2.5 shrink-0" />
+                                  <span>Cita agendada · Disponible</span>
+                                </span>
+                              )}
+                              {!hasDemo && !hasOrder && !isInCitaStage && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
+                                  <Clock className="h-2.5 w-2.5 shrink-0" />
+                                  <span>Pendiente de Telemarketing</span>
+                                </span>
+                              )}
+                            </>
                           )}
 
                           {referralSource && (
@@ -2147,7 +2204,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             </button>
                           )}
 
-                          {((isLeader && hasStatusLock) || (isVendedor && hasAssignedCategory)) && (
+                          {isLeader && hasStatusLock && (
                             <button
                               type="button"
                               onClick={() => handleOpenReactivateModal(lead)}
@@ -2155,7 +2212,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             >
                               <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                               <span className="break-words text-left">
-                                {isLeader ? 'Revertir / Reactivar código' : 'Revertir estado'}
+                                Revertir / Reactivar código
                               </span>
                             </button>
                           )}
@@ -2208,7 +2265,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </div>
                     </div>
 
-                    {/* Right Column: Verify Order (Líder) + Called Check (Líder) + Status Selector */}
+                    {/* Right Column: Verify Order (Líder) + Stage 1 (Cita vs En Reposo) + Stage 2 (Demo & Orden Checkboxes) */}
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0 w-full lg:w-auto pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#DFCBB3]/45">
                       {/* Líder / AI Manager Order Verification CTA */}
                       {isLeader && isOrderPendingVerify && (
@@ -2224,176 +2281,131 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </button>
                       )}
 
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                      <div className="relative flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                        {/* Stage 1: Cita vs En Reposo (Líder & AI Manager) */}
                         {isLeader && (
-                          <button
-                            type="button"
-                            disabled={isTogglingThis || hasStatusLock}
-                            data-dsb-disabled-control={hasStatusLock ? 'true' : undefined}
-                            onClick={() => handleToggleCalled(lead)}
-                            title={
-                              hasStatusLock
-                                ? 'Llamada bloqueada mientras tenga un estado asignado. Usa Revertir con contraseña de Líder para desmarcar.'
-                                : lead.called
-                                  ? 'Desmarcar llamada'
-                                  : 'Marcar como llamado / agendado'
-                            }
-                            className={`inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold border transition-all ${
-                              showLockHint ? 'ring-4 ring-[#B84A27]/30' : ''
-                            } ${
-                              hasStatusLock
-                                ? 'bg-stone-200/85 border-stone-300 text-stone-500 cursor-not-allowed'
-                                : lead.called
-                                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm cursor-pointer disabled:opacity-65'
-                                  : 'bg-[#FAF3E8] border-[#D8B994] text-[#594133] hover:bg-amber-100/70 cursor-pointer disabled:opacity-65'
-                            }`}
+                          <div
+                            role="group"
+                            aria-label="Etapa Cita o En Reposo"
+                            className="grid grid-cols-2 sm:inline-flex items-center rounded-xl p-1 border border-[#DFCBB3]/85 bg-[#FAF3E8]/85 w-full sm:w-auto"
                           >
-                            {hasStatusLock ? (
-                              <Lock className="h-3.5 w-3.5 shrink-0 text-stone-500" />
-                            ) : (
-                              <span
-                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                  lead.called
-                                    ? 'border-white bg-white/20 text-white'
-                                    : 'border-[#B89D86] bg-white'
-                                }`}
-                              >
-                                {lead.called && <Check className="h-3 w-3 stroke-[3]" />}
-                              </span>
-                            )}
-                            <PhoneCall className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              {isTogglingThis
-                                ? 'Guardando...'
-                                : lead.called
-                                  ? 'Ya se llamó'
-                                  : 'Marcar llamado'}
-                            </span>
-                          </button>
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              aria-pressed={isInCitaStage}
+                              data-preserve-surface={isInCitaStage ? 'true' : undefined}
+                              onClick={() => handleSetStageCita(lead)}
+                              title="Marcar en etapa Cita"
+                              className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                isInCitaStage
+                                  ? 'bg-rose-600 text-white shadow-xs'
+                                  : 'text-[#594133] hover:bg-white/80'
+                              }`}
+                            >
+                              <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>Cita</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              aria-pressed={isReposo}
+                              data-preserve-surface={isReposo ? 'true' : undefined}
+                              onClick={() => handleSetStageReposo(lead)}
+                              title={
+                                hasOrder && !isAiManager
+                                  ? 'Mover a En Reposo (requiere contraseña del Líder o AI Manager)'
+                                  : 'Mover a En Reposo'
+                              }
+                              className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                isReposo
+                                  ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
+                                  : 'text-[#6E5341] hover:bg-orange-50 hover:text-orange-700'
+                              }`}
+                            >
+                              <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span>En Reposo</span>
+                            </button>
+                          </div>
                         )}
 
-                        {/* Status Segmented Control (Vendedor: Demo | Orden | Ambas, Líder: Cita | Demo | Orden | Ambas) */}
-                        <div className="relative w-full sm:w-auto min-w-0">
-                          {isSellerOrderLocked ? (
-                            <div
-                              data-preserve-surface="true"
-                              className={`inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-xs ${
-                                isOrderVerified
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-white'
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
+                        {(isInCitaStage || isVendedor) && (
+                          <div
+                            role="group"
+                            aria-label="Casillas independientes de Demo y Orden"
+                            className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto"
+                          >
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={hasDemo}
+                              disabled={isUpdatingStatusThis}
+                              data-preserve-surface={hasDemo ? 'true' : undefined}
+                              onClick={() => handleToggleDemoCheckbox(lead)}
+                              title={
+                                hasDemo
+                                  ? 'Desmarcar Demo (libre, sin contraseña)'
+                                  : 'Marcar Demo (libre, sin contraseña)'
+                              }
+                              className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                hasDemo
+                                  ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/75'
                               }`}
                             >
-                              {isOrderVerified ? (
-                                <BadgeCheck className="h-4 w-4 shrink-0" />
+                              {hasDemo ? (
+                                <CheckSquare className="h-4 w-4 shrink-0" />
                               ) : (
-                                <Lock className="h-3.5 w-3.5 shrink-0" />
+                                <Square className="h-4 w-4 shrink-0 opacity-75" />
                               )}
-                              <span>
-                                {isOrderVerified
-                                  ? isAmbas
-                                    ? 'Demo + Orden · Verificada'
-                                    : 'Orden Verificada'
-                                  : isAmbas
-                                    ? 'Demo + Orden · Pendiente de verificación'
-                                    : 'Orden · Pendiente de verificación'}
-                              </span>
-                            </div>
-                          ) : (
-                            <div
-                              data-dsb-segmented={canChangeStatusBase ? 'active' : 'disabled'}
-                              className={`grid ${
-                                isVendedor ? 'grid-cols-3' : 'grid-cols-4'
-                              } w-full sm:w-auto sm:inline-flex items-center rounded-xl p-1 border transition-opacity ${
-                                canChangeStatusBase
-                                  ? 'bg-[#FAF3E8] border-[#E3D0B8]'
-                                  : 'bg-stone-100 border-stone-200 opacity-60'
+                              <span>Demo</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={hasOrder}
+                              disabled={isUpdatingStatusThis}
+                              data-preserve-surface={hasOrder ? 'true' : undefined}
+                              onClick={() => handleToggleOrderCheckbox(lead)}
+                              title={
+                                hasOrder
+                                  ? isAiManager
+                                    ? 'Desmarcar Orden (confirmación AI Manager)'
+                                    : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                  : 'Marcar Orden (ingresar monto)'
+                              }
+                              className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                hasOrder
+                                  ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/75'
                               }`}
                             >
-                              {categoryButtons.map((cat) => {
-                                const Icon = cat.icon;
-                                const targetRank = CATEGORY_RANK[cat.id];
-                                const isSelected = targetRank === currentRank;
-                                const isForward = targetRank > currentRank;
-                                const isBackward = targetRank < currentRank;
+                              {hasOrder ? (
+                                <CheckSquare className="h-4 w-4 shrink-0" />
+                              ) : (
+                                <Square className="h-4 w-4 shrink-0 opacity-75" />
+                              )}
+                              <span>Orden</span>
+                              {hasOrder && !isAiManager && (
+                                <Lock className="h-3 w-3 shrink-0 opacity-85" />
+                              )}
+                            </button>
+                          </div>
+                        )}
 
-                                const btnDisabled =
-                                  isUpdatingCategoryThis ||
-                                  (isSelected
-                                    ? true
-                                    : isBackward
-                                      ? !(isLeader || isVendedor)
-                                      : false);
-                                const isLockedForward = isForward && !canChangeStatusBase;
-
-                                const btnTitle = isSelected
-                                  ? `Estado actual: ${cat.label}`
-                                  : isBackward
-                                    ? isAiManager
-                                      ? `Retroceder a ${cat.label} (1 clic · AI Manager)`
-                                      : `Retroceder a ${cat.label} (requiere contraseña de Líder)`
-                                    : canChangeStatusBase
-                                      ? `Marcar ${cat.label}`
-                                      : leadOutcome === 'not_scheduled'
-                                        ? 'En Reposo · No disponible para clasificación'
-                                        : 'Marca primero el check de llamada para clasificar';
-
-                                return (
-                                  <button
-                                    key={cat.id}
-                                    type="button"
-                                    disabled={btnDisabled}
-                                    aria-disabled={isLockedForward ? true : undefined}
-                                    aria-current={isSelected ? 'step' : undefined}
-                                    data-preserve-surface={isSelected ? 'true' : undefined}
-                                    onClick={() => handleCategoryClick(lead, cat.id)}
-                                    title={btnTitle}
-                                    className={`relative min-w-0 inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 text-[11.5px] sm:text-xs font-semibold transition-all ${
-                                      isSelected
-                                        ? `${cat.activeClass} cursor-default`
-                                        : isBackward
-                                          ? isLeader || isVendedor
-                                            ? 'text-[#6E5341] hover:bg-amber-50 hover:text-[#8C3318] cursor-pointer disabled:opacity-55'
-                                            : 'text-stone-400 opacity-55 cursor-not-allowed'
-                                          : btnDisabled || isLockedForward
-                                            ? 'text-stone-400 opacity-60 cursor-not-allowed'
-                                            : isForward && canChangeStatusBase
-                                              ? 'text-[#594133] hover:bg-white/70 cursor-pointer'
-                                              : 'text-stone-500 hover:bg-white/40 cursor-pointer'
-                                    }`}
-                                  >
-                                    {isSelected ? (
-                                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                                    ) : isBackward && !isAiManager ? (
-                                      <Lock className="h-3 w-3 shrink-0 opacity-75" />
-                                    ) : !canChangeStatusBase && isForward ? (
-                                      <Lock className="h-3 w-3 opacity-70 shrink-0" />
-                                    ) : (
-                                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                                    )}
-                                    <span className="truncate">{cat.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
+                        <AnimatePresence>
+                          {showLockHint && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0 }}
+                              className="mt-1.5 sm:mt-0 sm:absolute sm:right-0 sm:-bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1.5 sm:py-1 text-[10px] font-semibold text-amber-200 shadow-lg text-center sm:whitespace-nowrap"
+                            >
+                              Primero selecciona “Cita” para marcar Demo u Orden
+                            </motion.div>
                           )}
-
-                          <AnimatePresence>
-                            {showLockHint && (
-                              <motion.div
-                                initial={{ opacity: 0, y: 4 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0 }}
-                                className="mt-1.5 sm:mt-0 sm:absolute sm:right-0 sm:-bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1.5 sm:py-1 text-[10px] font-semibold text-amber-200 shadow-lg text-center sm:whitespace-nowrap"
-                              >
-                                {isSellerOrderLocked
-                                  ? 'Orden bloqueada · En espera de verificación de tu Líder'
-                                  : leadOutcome === 'not_scheduled'
-                                    ? 'Prospecto en Reposo · No disponible para clasificación'
-                                    : 'Primero marca el check “Ya se llamó”'}
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-                        </div>
+                        </AnimatePresence>
                       </div>
                     </div>
                   </div>
@@ -2509,6 +2521,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </motion.div>
                     )}
                   </AnimatePresence>
+                  </div>
                 </div>
               );
             })
@@ -2568,18 +2581,18 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         )}
       </section>
 
-      {/* Modal 1: Order / Ambas (Demo + Orden) Confirmation & Leader Verification Lock */}
+      {/* Modal 1: Order Confirmation & Leader Verification Lock */}
       <AnimatePresence>
-        {confirmCategoryModal && (
+        {confirmOrderModal && (
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="confirm-category-title"
+            aria-labelledby="confirm-order-title"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs sm:backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
-            onClick={() => !confirmLoading && setConfirmCategoryModal(null)}
+            onClick={() => !confirmLoading && setConfirmOrderModal(null)}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -2598,19 +2611,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       Confirmación de Orden · Verificación de Líder
                     </span>
                     <h3
-                      id="confirm-category-title"
+                      id="confirm-order-title"
                       className="font-serif text-base sm:text-xl font-bold text-[#22150E] leading-snug"
                     >
-                      {confirmCategoryModal.targetCategory === 'ambas'
-                        ? '¿Confirmar Demo + Orden?'
-                        : '¿Confirmar cierre de Orden?'}
+                      ¿Confirmar cierre de Orden?
                     </h3>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={confirmLoading}
-                  onClick={() => setConfirmCategoryModal(null)}
+                  onClick={() => setConfirmOrderModal(null)}
                   aria-label="Cerrar confirmación"
                   className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF3E8] cursor-pointer"
                 >
@@ -2622,20 +2633,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[#6E5341] shrink-0">Prospecto:</span>
                   <strong className="text-[#22150E] text-right min-w-0 break-words">
-                    {confirmCategoryModal.lead.name}
+                    {confirmOrderModal.lead.name}
                   </strong>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#6E5341] shrink-0">Número de orden / cupón:</span>
                   <span className="rounded-md bg-white border border-[#E6C99E] px-2 py-0.5 font-mono font-bold text-[#8C4A19] break-all">
-                    {confirmCategoryModal.lead.claimCode}
+                    {confirmOrderModal.lead.claimCode}
                   </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#6E5341] shrink-0">Clasificación a registrar:</span>
-                  <strong className="text-[#8C3318] text-right">
-                    {CATEGORY_LABELS[confirmCategoryModal.targetCategory]}
-                  </strong>
                 </div>
               </div>
 
@@ -2664,21 +2669,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <span className="text-xs font-semibold text-[#7B5D4A] shrink-0">USD</span>
                 </div>
                 <p className="text-[11px] text-[#7B5D4A] leading-relaxed">
-                  {confirmCategoryModal.targetCategory === 'ambas'
-                    ? 'Se contabilizará tanto en Demos como en Órdenes y actualizará el volumen de ventas.'
-                    : 'Actualiza el Ticket Promedio y el volumen de ventas de tu equipo.'}
+                  Actualiza el Ticket Promedio y el volumen de ventas de tu equipo. La casilla Demo
+                  permanece independiente y libre.
                 </p>
               </div>
 
               <div className="space-y-1.5">
                 <label
-                  htmlFor="confirm-category-notes"
+                  htmlFor="confirm-order-notes"
                   className="block text-xs font-semibold text-[#594133]"
                 >
                   Nota opcional
                 </label>
                 <textarea
-                  id="confirm-category-notes"
+                  id="confirm-order-notes"
                   rows={2}
                   disabled={confirmLoading}
                   value={confirmNotes}
@@ -2694,9 +2698,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <span>Bloqueo para verificación del Líder</span>
                 </p>
                 <p className="leading-relaxed">
-                  <strong>Al confirmar una Orden, se bloqueará para verificación del Líder.</strong>{' '}
-                  El prospecto quedará con estado <em>Pendiente de verificación</em> y solo podrá
-                  modificarse o revertirse con contraseña de Líder.
+                  <strong>Al confirmar una Orden, quedará pendiente de verificación del Líder.</strong>{' '}
+                  Para desmarcar la Orden después se requerirá la contraseña del Líder encargado o del
+                  AI Manager.
                 </p>
               </div>
 
@@ -2711,7 +2715,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <button
                   type="button"
                   disabled={confirmLoading}
-                  onClick={() => setConfirmCategoryModal(null)}
+                  onClick={() => setConfirmOrderModal(null)}
                   className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#6E5341] hover:bg-[#FAF3E8] cursor-pointer"
                 >
                   Cancelar
@@ -2720,17 +2724,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   disabled={confirmLoading}
                   data-preserve-surface="true"
-                  onClick={handleConfirmCategoryAssign}
+                  onClick={handleConfirmOrderAssign}
                   className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#22150E] to-[#8C3318] px-4 sm:px-5 py-2 text-xs font-bold text-[#FFFDF9] text-center shadow hover:brightness-110 transition-all cursor-pointer disabled:opacity-60"
                 >
                   <Check className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {confirmLoading
-                      ? 'Confirmando...'
-                      : confirmCategoryModal.targetCategory === 'ambas'
-                        ? 'Confirmar Demo + Orden'
-                        : 'Confirmar Orden'}
-                  </span>
+                  <span>{confirmLoading ? 'Confirmando...' : 'Confirmar Orden'}</span>
                 </button>
               </div>
             </motion.div>
@@ -2738,7 +2736,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Modal 2: Líder Password Required to Revert / Reactivate Code or Downgrade Category */}
+      {/* Modal 2: Líder / AI Manager Authorization Modal (Uncheck Orden, Move to Reposo, Reactivate) */}
       <AnimatePresence>
         {leaderRevertModal && (
           <motion.div
@@ -2770,15 +2768,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-[11px] font-bold tracking-[0.08em] text-[#F4CA73] block">
-                      Autorización de <span className="font-role-fraktur text-sm font-normal">Líder</span>
+                      {leaderRevertModal.requirePassword ? (
+                        <>
+                          Autorización de{' '}
+                          <span className="font-role-fraktur text-sm font-normal">Líder</span> o AI
+                          Manager
+                        </>
+                      ) : (
+                        <>
+                          Confirmación{' '}
+                          <span className="font-role-fraktur text-sm font-normal">AI Manager</span>
+                        </>
+                      )}
                     </span>
                     <h3
                       id="leader-revert-title"
                       className="font-serif text-base sm:text-xl font-bold text-white leading-snug"
                     >
-                      {leaderRevertModal.mode === 'downgrade'
-                        ? `Retroceder estado a ${CATEGORY_LABELS[leaderRevertModal.targetCategory]}`
-                        : 'Revertir y reactivar código'}
+                      {leaderRevertModal.mode === 'uncheck_order'
+                        ? 'Desmarcar Orden'
+                        : leaderRevertModal.mode === 'move_to_reposo'
+                          ? 'Mover a En Reposo'
+                          : 'Revertir y reactivar código'}
                     </h3>
                   </div>
                 </div>
@@ -2787,7 +2798,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   disabled={leaderLoading}
                   onClick={() => setLeaderRevertModal(null)}
-                  aria-label="Cerrar modal de líder"
+                  aria-label="Cerrar modal de autorización"
                   className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#C8B29A] hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                 >
                   <X className="h-5 w-5" />
@@ -2808,49 +2819,53 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </span>
                 </div>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="shrink-0">Acción:</span>
+                  <span className="shrink-0">Detalle:</span>
                   <strong className="text-white text-right min-w-0 break-words">
-                    {leaderRevertModal.mode === 'unmark_called'
-                      ? 'Quitar llamado, clasificación y reactivar código'
-                      : leaderRevertModal.mode === 'downgrade'
-                        ? `${CATEGORY_LABELS[leaderRevertModal.lead.category]} → ${CATEGORY_LABELS[leaderRevertModal.targetCategory]} requiere contraseña de Líder`
+                    {leaderRevertModal.mode === 'uncheck_order'
+                      ? leaderRevertModal.requirePassword
+                        ? 'Se requiere la contraseña del Líder encargado o del AI Manager'
+                        : 'Se desmarcará la Orden (la casilla Demo permanece sin cambios)'
+                      : leaderRevertModal.mode === 'move_to_reposo'
+                        ? 'Mover a En Reposo con Orden activa requiere contraseña del Líder encargado o del AI Manager'
                         : 'Quitar clasificación y reactivar código'}
                   </strong>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="dsb-leader-revert-password"
-                  className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]"
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  Contraseña del Líder
-                </label>
-                <div className="relative">
-                  <input
-                    id="dsb-leader-revert-password"
-                    type={showLeaderPassword ? 'text' : 'password'}
-                    autoFocus
-                    disabled={leaderLoading}
-                    value={leaderPassword}
-                    onChange={(e) => {
-                      setLeaderPassword(e.target.value);
-                      setLeaderError(null);
-                    }}
-                    placeholder="Ingresa la contraseña de acceso de Líder"
-                    className="w-full min-h-[44px] rounded-xl border border-[#F4CA73]/40 bg-[#110804] pl-3.5 pr-12 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLeaderPassword((prev) => !prev)}
-                    aria-label={showLeaderPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-lg text-white/55 hover:text-[#F4CA73] cursor-pointer"
+              {leaderRevertModal.requirePassword && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="dsb-leader-revert-password"
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]"
                   >
-                    {showLeaderPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                    <Lock className="h-3.5 w-3.5" />
+                    Contraseña del Líder encargado o AI Manager
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="dsb-leader-revert-password"
+                      type={showLeaderPassword ? 'text' : 'password'}
+                      autoFocus
+                      disabled={leaderLoading}
+                      value={leaderPassword}
+                      onChange={(e) => {
+                        setLeaderPassword(e.target.value);
+                        setLeaderError(null);
+                      }}
+                      placeholder="Ingresa la contraseña de Líder o AI Manager"
+                      className="w-full min-h-[44px] rounded-xl border border-[#F4CA73]/40 bg-[#110804] pl-3.5 pr-12 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLeaderPassword((prev) => !prev)}
+                      aria-label={showLeaderPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-lg text-white/55 hover:text-[#F4CA73] cursor-pointer"
+                    >
+                      {showLeaderPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {leaderError && (
                 <div className="flex items-start gap-2 rounded-xl border border-rose-400/40 bg-rose-950/65 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
@@ -2875,7 +2890,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F4CA73] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                  <span>{leaderLoading ? 'Verificando...' : 'Autorizar cambio'}</span>
+                  <span>
+                    {leaderLoading
+                      ? 'Procesando...'
+                      : leaderRevertModal.mode === 'uncheck_order'
+                        ? 'Confirmar y desmarcar Orden'
+                        : 'Autorizar cambio'}
+                  </span>
                 </button>
               </div>
             </motion.form>
@@ -2928,6 +2949,43 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </button>
               </div>
 
+              {/* 0. AI Manager: Prominent Cascading Líder asignado selector */}
+              {isAiManager && (
+                <div className="rounded-2xl border border-[#C88A2B]/50 bg-[#FAF3E8]/85 p-3 space-y-1.5">
+                  <label
+                    htmlFor="manual-leader-select"
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
+                  >
+                    <Crown className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
+                    <span>Líder asignado *</span>
+                  </label>
+                  <select
+                    id="manual-leader-select"
+                    value={manualLeaderId}
+                    onChange={(e) => {
+                      setManualLeaderId(e.target.value);
+                      setManualError(null);
+                    }}
+                    className="w-full min-h-[42px] rounded-xl border border-[#C88A2B]/55 bg-white px-3 py-2 text-base sm:text-xs font-bold text-[#22150E] focus:border-[#B84A27] focus:outline-none"
+                  >
+                    {activeLeaders.length === 0 ? (
+                      <option value="">Sin líderes activos disponibles</option>
+                    ) : (
+                      activeLeaders.map((leader) => (
+                        <option key={leader.id} value={leader.id}>
+                          {leader.displayName || leader.username}
+                          {leader.tag ? ` (${leader.tag})` : ''}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <p className="text-[11px] text-[#6E5341] leading-snug">
+                    Filtra automáticamente los Vendedores, Embajadores y Eventos activos de este
+                    Líder.
+                  </p>
+                </div>
+              )}
+
               {/* 1. Source Selector: Prospecto General vs De un Evento */}
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-[#594133]">
@@ -2953,8 +3011,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     type="button"
                     onClick={() => {
                       setManualSourceType('event');
-                      if (!manualEventId && activeEvents.length > 0) {
-                        setManualEventId(activeEvents[0].id);
+                      if (!manualEventId && modalActiveEvents.length > 0) {
+                        setManualEventId(modalActiveEvents[0].id);
                       }
                       setManualError(null);
                     }}
@@ -2985,7 +3043,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             htmlFor="manual-event-select"
                             className="text-xs font-bold text-[#4E382B]"
                           >
-                            Evento activo
+                            {isAiManager && selectedManualLeader
+                              ? `Evento activo (${selectedManualLeader.displayName || selectedManualLeader.username})`
+                              : 'Evento activo'}
                           </label>
                           {isLeader && onCreateEvent && (
                             <button
@@ -3002,7 +3062,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           )}
                         </div>
 
-                        {activeEvents.length > 0 ? (
+                        {modalActiveEvents.length > 0 ? (
                           <select
                             id="manual-event-select"
                             value={manualEventId}
@@ -3013,7 +3073,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-xs font-semibold text-[#22150E] focus:border-[#B84A27] focus:outline-none"
                           >
                             <option value="">Selecciona un evento...</option>
-                            {activeEvents.map((ev) => (
+                            {modalActiveEvents.map((ev) => (
                               <option key={ev.id} value={ev.id}>
                                 🎪 {ev.name}
                                 {ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}
@@ -3024,7 +3084,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         ) : (
                           <p className="text-xs text-[#6E5341] leading-relaxed">
                             {isLeader
-                              ? 'Aún no hay eventos activos creados. Usa "+ Crear nuevo evento" aquí arriba para agregar el primero.'
+                              ? isAiManager && selectedManualLeader
+                                ? `Aún no hay eventos activos para ${selectedManualLeader.displayName || selectedManualLeader.username}. Usa "+ Crear nuevo evento" aquí arriba para agregar el primero.`
+                                : 'Aún no hay eventos activos creados. Usa "+ Crear nuevo evento" aquí arriba para agregar el primero.'
                               : 'Aún no hay eventos activos creados por tu Líder. Pídele a tu Líder que registre el evento o guarda como Prospecto General.'}
                           </p>
                         )}
@@ -3189,7 +3251,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </>
                     ) : (
                       <>
-                        <option value="">Orgánico / Sin vendedor asignado</option>
+                        <option value="">
+                          {isAiManager && selectedManualLeader
+                            ? `Líder Directo (${selectedManualLeader.displayName || selectedManualLeader.username})`
+                            : 'Orgánico / Sin vendedor asignado'}
+                        </option>
                         {manualEmbajadorOptions.length > 0 ? (
                           <>
                             {manualVendedorOptions.length > 0 && (

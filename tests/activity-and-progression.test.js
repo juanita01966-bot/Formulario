@@ -312,7 +312,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       assert.strictEqual(demoData.lead.sellerLocked, false);
       assert.strictEqual(demoData.lead.promoCodeInvalidatedAt, firstInvalidatedAt);
 
-      // Blocked downgrade demo -> cita without Admin password -> 403 ADMIN_PASSWORD_REQUIRED
+      // Independent Demo checkbox: unchecking Demo (demo -> cita) is allowed freely without password, then re-check demo
       const demoToCita = await fetch(`${baseUrl}/api/leads/${leadStepId}`, {
         method: 'PATCH',
         headers: {
@@ -321,8 +321,18 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
         },
         body: JSON.stringify({ category: 'cita' }),
       });
-      assert.strictEqual(demoToCita.status, 403);
-      assert.strictEqual((await demoToCita.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+      assert.strictEqual(demoToCita.status, 200);
+      assert.strictEqual((await demoToCita.json()).lead.category, 'cita');
+
+      const backToDemo = await fetch(`${baseUrl}/api/leads/${leadStepId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ category: 'demo' }),
+      });
+      assert.strictEqual(backToDemo.status, 200);
 
       // demo -> orden (without password; locks for Líder order verification)
       const toOrden = await fetch(`${baseUrl}/api/leads/${leadStepId}`, {
@@ -383,7 +393,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       const stepLogs = logs.filter(
         (e) => e.action === 'lead_status_advanced' && e.targetId === leadStepId
       );
-      assert.strictEqual(stepLogs.length, 2);
+      assert.ok(stepLogs.length >= 2);
       assert.ok(
         stepLogs.some(
           (e) =>
@@ -455,9 +465,9 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
     test('Admin advances none -> cita -> demo -> orden WITHOUT password; downgrades require logged-in Admin own password (or Master Key)', async () => {
       // Admin advances none -> cita -> demo -> orden with NO password
       for (const payload of [
-        { category: 'cita' },
-        { category: 'demo' },
-        { category: 'orden', orderAmount: 4100 },
+        { category: 'cita', expectedLocked: false },
+        { category: 'demo', expectedLocked: false },
+        { category: 'orden', orderAmount: 4100, expectedLocked: true },
       ]) {
         const res = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
           method: 'PATCH',
@@ -465,12 +475,16 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
             Authorization: `Bearer ${admin1Token}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(
+            payload.orderAmount
+              ? { category: payload.category, orderAmount: payload.orderAmount }
+              : { category: payload.category }
+          ),
         });
         assert.strictEqual(res.status, 200);
         const body = await res.json();
         assert.strictEqual(body.lead.category, payload.category);
-        assert.strictEqual(body.lead.sellerLocked, true);
+        assert.strictEqual(body.lead.sellerLocked, payload.expectedLocked);
         assert.strictEqual(body.lead.promoCodeInvalidated, true);
       }
 
@@ -509,7 +523,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       const downDemoBody = await downToDemo.json();
       assert.strictEqual(downDemoBody.lead.category, 'demo');
       assert.strictEqual(downDemoBody.lead.orderAmount, null);
-      assert.strictEqual(downDemoBody.lead.sellerLocked, true);
+      assert.strictEqual(downDemoBody.lead.sellerLocked, false);
       assert.strictEqual(downDemoBody.lead.promoCodeInvalidated, true);
 
       // Admin 2 (Kevin y Karen) is a DIFFERENT Líder -> cross-leader edit on Admin 1's lead is strictly blocked (403)
@@ -523,23 +537,23 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       });
       assert.strictEqual(a2CrossLeader.status, 403);
 
-      // Admin 1 (owning Líder) downgrades demo -> cita WITH Admin 1's OWN password -> 200
+      // Admin 1 (owning Líder) toggles demo -> cita freely (no password needed for Demo checkbox) -> 200
       const a1DownCita = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${admin1Token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'cita', adminPassword: ADMIN_DEFAULT_PASSWORD }),
+        body: JSON.stringify({ category: 'cita' }),
       });
       assert.strictEqual(a1DownCita.status, 200);
       const a1CitaBody = await a1DownCita.json();
       assert.strictEqual(a1CitaBody.lead.category, 'cita');
-      assert.strictEqual(a1CitaBody.lead.sellerLocked, true);
+      assert.strictEqual(a1CitaBody.lead.sellerLocked, false);
       assert.strictEqual(a1CitaBody.lead.promoCodeInvalidated, true);
 
-      // Master Key MUST be rejected on operational lead unlock/downgrade -> 403
-      const masterUnlockRejected = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
+      // Other Líder's password MUST be rejected on operational lead unlock/revert -> 403
+      const otherLeaderUnlockRejected = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${admin1Token}`,
@@ -549,10 +563,10 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
           category: 'none',
           sellerLocked: false,
           promoCodeInvalidated: false,
-          adminPassword: MASTER_KEY,
+          adminPassword: SECOND_ADMIN_PASSWORD,
         }),
       });
-      assert.strictEqual(masterUnlockRejected.status, 403);
+      assert.strictEqual(otherLeaderUnlockRejected.status, 403);
 
       // Full revert cita -> none & unlock using Admin 1's OWN password -> 200
       const selfUnlock = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {

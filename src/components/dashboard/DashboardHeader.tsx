@@ -360,7 +360,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </motion.div>
 
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2 md:gap-2.5 flex-wrap md:flex-nowrap">
+              <div className="flex items-center gap-2.5 md:gap-3.5 flex-wrap md:flex-nowrap">
                 <h1
                   data-dsb-title="true"
                   className="font-sans text-[14px] min-[390px]:text-[15px] sm:text-lg lg:text-xl font-extrabold tracking-[-0.02em] leading-none whitespace-nowrap"
@@ -375,7 +375,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 </h1>
                 <RoleEmblemBadge
                   role={userRole}
-                  size="sm"
+                  size="lg"
                   className="hidden md:inline-flex shrink-0"
                 />
               </div>
@@ -395,11 +395,11 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </div>
           </div>
 
-          {/* Mobile & Small-Tablet Role Badge paired cleanly opposite the Theme Switcher (never truncated) */}
+          {/* Mobile & Small-Tablet Free Rank Signature paired cleanly opposite the Theme Switcher */}
           <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0">
             <RoleEmblemBadge
               role={userRole}
-              size="sm"
+              size="md"
               className="inline-flex shrink-0"
             />
           </div>

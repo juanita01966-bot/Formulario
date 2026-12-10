@@ -4779,18 +4779,27 @@ function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null) {
   return resolveDefaultLegacyLeaderId(accounts);
 }
 
-async function verifyLeaderOrAiManagerPassword(candidate, leaderAccountId, accounts = []) {
+function deriveLeadCategoryFromFlags(callOutcome, hasDemo, hasOrder) {
+  if (callOutcome !== 'scheduled') return 'none';
+  if (hasDemo && hasOrder) return 'ambas';
+  if (hasOrder) return 'orden';
+  if (hasDemo) return 'demo';
+  return 'cita';
+}
+
+async function verifyLeaderOrAiManagerPassword(candidate, targetLeaderId, accounts = []) {
   if (typeof candidate !== 'string' || !candidate) return false;
   const list = Array.isArray(accounts) && accounts.length > 0 ? accounts : await fetchAllAuthAccounts();
-  // Strictly verify ONLY the vendedor's own active Líder ('admin') login password — NEVER another Líder or Master Key
-  const allowedAccounts = list.filter(
-    (a) =>
-      a &&
-      a.active !== false &&
-      a.role === 'admin' &&
-      leaderAccountId &&
-      String(a.id) === String(leaderAccountId)
-  );
+  // Verify the owning active Líder ('admin') login password OR ANY active 'ai_manager' account's login password.
+  // NEVER accept another unrelated Líder's password.
+  const allowedAccounts = list.filter((a) => {
+    if (!a || a.active === false) return false;
+    if (a.role === 'ai_manager') return true;
+    if (a.role === 'admin' && targetLeaderId && String(a.id) === String(targetLeaderId)) {
+      return true;
+    }
+    return false;
+  });
   for (const acc of allowedAccounts) {
     if (await verifyStoredSecret(candidate, acc.passwordHash, acc.passwordSalt)) {
       return true;
@@ -7789,20 +7798,54 @@ app.post('/api/leads', async (req, res) => {
           resolvedOwnerVendedorAccountId = matchedVendedor.id;
         }
       } else if (session && session.role === 'ai_manager') {
+        const cleanRequestedLeaderId =
+          typeof requestedLeaderId === 'string' && requestedLeaderId.trim()
+            ? requestedLeaderId.trim()
+            : '';
+        let explicitLeaderAcc = null;
+        if (cleanRequestedLeaderId) {
+          explicitLeaderAcc =
+            accounts.find(
+              (a) =>
+                a &&
+                a.id === cleanRequestedLeaderId &&
+                a.role === 'admin' &&
+                a.active !== false
+            ) || null;
+          if (!explicitLeaderAcc) {
+            return res.status(400).json({
+              error: 'El Líder seleccionado no existe o está inactivo.',
+            });
+          }
+        }
+
         if (matchedPartner) {
-          resolvedLeaderAccountId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
+          const partnerLeaderId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
+          if (explicitLeaderAcc && partnerLeaderId && partnerLeaderId !== explicitLeaderAcc.id) {
+            return res.status(400).json({
+              error: 'El canal o embajador seleccionado no pertenece al Líder indicado.',
+            });
+          }
+          resolvedLeaderAccountId = explicitLeaderAcc
+            ? explicitLeaderAcc.id
+            : partnerLeaderId || resolveDefaultLegacyLeaderId(accounts);
           resolvedOwnerVendedorAccountId =
             matchedPartner.partnerType === 'embajador'
               ? matchedPartner.ownerVendedorAccountId ?? null
               : matchedPartner.accountId ?? null;
         } else if (matchedVendedor) {
-          resolvedLeaderAccountId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
+          const vendLeaderId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
+          if (explicitLeaderAcc && vendLeaderId && vendLeaderId !== explicitLeaderAcc.id) {
+            return res.status(400).json({
+              error: 'El vendedor seleccionado no pertenece al Líder indicado.',
+            });
+          }
+          resolvedLeaderAccountId = explicitLeaderAcc
+            ? explicitLeaderAcc.id
+            : vendLeaderId || resolveDefaultLegacyLeaderId(accounts);
           resolvedOwnerVendedorAccountId = matchedVendedor.id;
-        } else if (typeof requestedLeaderId === 'string' && requestedLeaderId.trim()) {
-          const leaderAcc = accounts.find(
-            (a) => a.id === requestedLeaderId.trim() && a.role === 'admin'
-          );
-          resolvedLeaderAccountId = leaderAcc ? leaderAcc.id : resolveDefaultLegacyLeaderId(accounts);
+        } else if (explicitLeaderAcc) {
+          resolvedLeaderAccountId = explicitLeaderAcc.id;
         } else {
           resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
         }
@@ -7845,15 +7888,31 @@ app.post('/api/leads', async (req, res) => {
           if (matchedEvent.active === false) {
             return res.status(400).json({ error: 'El evento seleccionado está inactivo.' });
           }
+          const eventLeaderId = getEffectiveEventLeaderId(matchedEvent, accounts);
           if (session.role !== 'ai_manager') {
-            const eventLeaderId = getEffectiveEventLeaderId(matchedEvent, accounts);
             if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
               return res.status(403).json({
                 error: 'Acceso denegado. El evento seleccionado pertenece a otro Líder.',
               });
             }
-          } else if (!matchedPartner && !matchedVendedor && matchedEvent.leaderAccountId) {
-            resolvedLeaderAccountId = matchedEvent.leaderAccountId;
+          } else {
+            const hasExplicitLeader =
+              typeof requestedLeaderId === 'string' && requestedLeaderId.trim().length > 0;
+            if (hasExplicitLeader) {
+              if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
+                return res.status(400).json({
+                  error: 'El evento seleccionado no pertenece al Líder indicado.',
+                });
+              }
+            } else if (matchedPartner || matchedVendedor) {
+              if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
+                return res.status(400).json({
+                  error: 'El evento seleccionado no pertenece al Líder del canal seleccionado.',
+                });
+              }
+            } else if (matchedEvent.leaderAccountId) {
+              resolvedLeaderAccountId = matchedEvent.leaderAccountId;
+            }
           }
           resolvedSourceType = 'event';
           resolvedEventId = matchedEvent.id;
@@ -8623,45 +8682,83 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const hasCategoryUpdate =
-          updates.category !== undefined ||
-          updates.hasDemo !== undefined ||
-          updates.hasOrder !== undefined;
         if (updates.category !== undefined && !VALID_CATEGORIES.has(updates.category)) {
           return res.status(400).json({
             error: 'Debes elegir un estatus válido: none, cita, demo, orden o ambas.',
           });
         }
-
-        let targetCategory = current.category;
-        if (updates.category !== undefined) {
-          targetCategory = updates.category;
-        } else if (updates.hasDemo === true && updates.hasOrder === true) {
-          targetCategory = 'ambas';
-        } else if (updates.hasOrder === true) {
-          targetCategory = current.hasDemo ? 'ambas' : 'orden';
-        } else if (updates.hasDemo === true && !current.hasOrder) {
-          targetCategory = 'demo';
+        if (updates.hasDemo !== undefined && typeof updates.hasDemo !== 'boolean') {
+          return res.status(400).json({
+            error: 'El campo hasDemo debe ser booleano (true o false).',
+          });
+        }
+        if (updates.hasOrder !== undefined && typeof updates.hasOrder !== 'boolean') {
+          return res.status(400).json({
+            error: 'El campo hasOrder debe ser booleano (true o false).',
+          });
         }
 
-        const currentRank = CATEGORY_RANK[current.category] ?? 0;
-        const targetRank = CATEGORY_RANK[targetCategory] ?? 0;
+        const currentHasDemo = Boolean(
+          current.hasDemo || current.category === 'demo' || current.category === 'ambas'
+        );
+        const currentHasOrder = Boolean(
+          current.hasOrder || current.category === 'orden' || current.category === 'ambas'
+        );
+
+        let nextHasDemo = currentHasDemo;
+        let nextHasOrder = currentHasOrder;
+        let targetCategory = current.category;
+
+        if (updates.hasDemo !== undefined || updates.hasOrder !== undefined) {
+          nextHasDemo = typeof updates.hasDemo === 'boolean' ? updates.hasDemo : currentHasDemo;
+          nextHasOrder = typeof updates.hasOrder === 'boolean' ? updates.hasOrder : currentHasOrder;
+          targetCategory = deriveLeadCategoryFromFlags(
+            current.callOutcome,
+            nextHasDemo,
+            nextHasOrder
+          );
+        } else if (updates.category !== undefined) {
+          if (updates.category === 'none') {
+            nextHasDemo = false;
+            nextHasOrder = false;
+            targetCategory = 'none';
+          } else {
+            nextHasDemo = updates.category === 'demo' || updates.category === 'ambas';
+            nextHasOrder = updates.category === 'orden' || updates.category === 'ambas';
+            targetCategory = deriveLeadCategoryFromFlags(
+              current.callOutcome,
+              nextHasDemo,
+              nextHasOrder
+            );
+          }
+        }
+
         const vendActor = buildActorFromSession(session, 'vendedor', 'Vendedor');
         const vendedorAcc = accounts.find((a) => a && a.id === session.userId) || null;
         const vendedorOwnLeaderId = vendedorAcc
           ? getEffectiveAccountLeaderId(vendedorAcc, accounts)
           : currentLeadLeaderId;
 
-        const isOrderAlreadyLocked =
-          Boolean(current.sellerLocked) &&
-          (current.hasOrder || current.category === 'orden' || current.category === 'ambas');
+        const isOrderAlreadyLocked = Boolean(current.sellerLocked) && currentHasOrder;
+        const isUncheckingOrder = currentHasOrder && !nextHasOrder;
+        const isCheckingOrder = !currentHasOrder && nextHasOrder;
+        const isRevertingToNone = targetCategory === 'none' && current.category !== 'none';
+        const isEditingLockedOrderFields =
+          isOrderAlreadyLocked &&
+          !isUncheckingOrder &&
+          (updates.orderAmount !== undefined ||
+            typeof updates.notes === 'string' ||
+            (updates.category !== undefined &&
+              updates.category === current.category &&
+              updates.hasDemo === undefined &&
+              updates.hasOrder === undefined));
+
+        // hasDemo can ALWAYS be toggled true/false freely WITHOUT password — even when hasOrder === true (sellerLocked === true).
+        // Password (owning Líder OR active AI Manager) is ONLY required for unchecking Orden, reverting to none, or editing a locked Orden's amount/notes.
         const requiresLeaderPassword =
-          targetRank < currentRank ||
-          (isOrderAlreadyLocked &&
-            (hasCategoryUpdate || updates.orderAmount !== undefined || typeof updates.notes === 'string'));
+          isUncheckingOrder || isRevertingToNone || isEditingLockedOrderFields;
 
         if (requiresLeaderPassword) {
-          // Downgrade / revert or editing a locked Order requires ONLY this vendedor's own Líder password (or AI Manager)
           const candidateAdminPassword =
             typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
           const leaderPasswordValid =
@@ -8677,10 +8774,12 @@ app.patch('/api/leads/:id', async (req, res) => {
                 code: 'rbac_unauthorized_attempt',
                 severity: 'high',
                 category: 'access',
-                title: isOrderAlreadyLocked
-                  ? 'Vendedor intentó editar orden bloqueada sin contraseña de su Líder'
-                  : 'Vendedor intentó revertir estatus sin contraseña de su Líder',
-                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de su Líder.`,
+                title: isUncheckingOrder
+                  ? 'Vendedor intentó desmarcar Orden sin contraseña de Líder o AI Manager'
+                  : isOrderAlreadyLocked
+                    ? 'Vendedor intentó editar orden bloqueada sin contraseña de su Líder'
+                    : 'Vendedor intentó revertir estatus sin contraseña de su Líder',
+                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de su Líder o del AI Manager.`,
                 actorRole: 'vendedor',
                 actorName: session.displayName || session.user,
                 actorTag: session.tag || null,
@@ -8700,44 +8799,37 @@ app.patch('/api/leads/:id', async (req, res) => {
               { store: USE_SUPABASE ? undefined : store }
             );
             return res.status(403).json({
-              error: isOrderAlreadyLocked
-                ? 'Esta orden está bloqueada pendiente de verificación. Se requiere la contraseña de tu Líder para modificarla.'
-                : 'Se requiere la contraseña de tu Líder para retroceder o revertir el estatus del prospecto.',
+              error: isUncheckingOrder
+                ? 'Se requiere la contraseña del Líder encargado o del AI Manager para desmarcar la Orden.'
+                : isOrderAlreadyLocked
+                  ? 'Esta orden está bloqueada pendiente de verificación. Se requiere la contraseña del Líder encargado o del AI Manager para modificarla.'
+                  : 'Se requiere la contraseña del Líder encargado o del AI Manager para revertir el estatus del prospecto.',
               code: 'ADMIN_PASSWORD_REQUIRED',
             });
           }
 
           next.category = targetCategory;
+          next.hasDemo = nextHasDemo;
+          next.hasOrder = nextHasOrder;
           if (typeof updates.notes === 'string') {
             next.notes = updates.notes;
           }
-          if (targetCategory === 'none') {
+          if (!nextHasOrder) {
             next.orderAmount = null;
-            next.hasDemo = false;
-            next.hasOrder = false;
             next.orderVerificationStatus = 'none';
             next.orderVerifiedAt = null;
             next.orderVerifiedBy = null;
-            next.promoCodeInvalidated = false;
-            next.promoCodeInvalidatedAt = null;
             next.sellerLocked = false;
             next.sellerConfirmedAt = null;
             next.sellerConfirmedBy = null;
-          } else if (targetCategory === 'cita' || targetCategory === 'demo') {
-            next.orderAmount = null;
-            next.hasDemo = targetCategory === 'demo';
-            next.hasOrder = false;
-            next.orderVerificationStatus = 'none';
-            next.orderVerifiedAt = null;
-            next.orderVerifiedBy = null;
-            next.promoCodeInvalidated = true;
-            next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
-            next.sellerLocked = false;
-            next.sellerConfirmedAt = null;
-            next.sellerConfirmedBy = null;
+            if (targetCategory === 'none') {
+              next.promoCodeInvalidated = false;
+              next.promoCodeInvalidatedAt = null;
+            } else {
+              next.promoCodeInvalidated = true;
+              next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+            }
           } else {
-            next.hasDemo = targetCategory === 'ambas';
-            next.hasOrder = true;
             if (updates.orderAmount !== undefined) {
               const parsedAmount = Number(updates.orderAmount);
               if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
@@ -8758,7 +8850,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             category: 'status',
             ...vendActor,
             leaderAccountId: currentLeadLeaderId,
-            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} revirtió a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState} con autorización de Líder.`,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} revirtió a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState} con autorización.`,
             fromState: vendFromState,
             toState: vendToState,
             targetType: 'lead',
@@ -8767,6 +8859,8 @@ app.patch('/api/leads/:id', async (req, res) => {
             metadata: {
               fromCategory: current.category,
               toCategory: next.category,
+              hasDemo: next.hasDemo,
+              hasOrder: next.hasOrder,
               authorizedByAdminPassword: true,
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
@@ -8778,7 +8872,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               severity: 'medium',
               category: 'audit',
               title: 'Retroceso de estatus autorizado en vista de vendedor',
-              description: `${session.displayName || session.user} revirtió "${next.name}" (${next.claimCode}) de ${current.category} a ${next.category} mediante clave de su Líder.`,
+              description: `${session.displayName || session.user} revirtió "${next.name}" (${next.claimCode}) de ${current.category} a ${next.category} mediante clave autorizada.`,
               actorRole: 'vendedor',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
@@ -8796,7 +8890,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               },
             },
           });
-        } else if (targetRank > currentRank) {
+        } else if (isCheckingOrder) {
           if (updates.confirmLock === false) {
             return res.status(400).json({
               error: 'Debes confirmar el avance del estatus del prospecto.',
@@ -8808,57 +8902,48 @@ app.patch('/api/leads/:id', async (req, res) => {
               ? Number(updates.orderAmount)
               : null;
 
-          const isOrderCategory = targetCategory === 'orden' || targetCategory === 'ambas';
-          if (isOrderCategory) {
-            if (
-              updates.orderAmount !== undefined &&
-              updates.orderAmount !== null &&
-              updates.orderAmount !== '' &&
-              (!Number.isFinite(rawSubmittedOrderAmount) || rawSubmittedOrderAmount <= 0)
-            ) {
+          if (updates.hasOrder === true) {
+            const candidateAmt =
+              rawSubmittedOrderAmount !== null
+                ? rawSubmittedOrderAmount
+                : current.orderAmount != null
+                  ? Number(current.orderAmount)
+                  : null;
+            if (candidateAmt === null || !Number.isFinite(candidateAmt) || candidateAmt <= 0) {
               return res.status(400).json({
                 error: 'Debes ingresar un monto de orden válido mayor a 0.',
               });
             }
-            const parsedAmount =
-              rawSubmittedOrderAmount !== null &&
-              Number.isFinite(rawSubmittedOrderAmount) &&
-              rawSubmittedOrderAmount > 0
-                ? rawSubmittedOrderAmount
-                : store.settings.defaultTicketAmount;
-            next.orderAmount = parsedAmount;
-            next.hasOrder = true;
-            next.hasDemo = targetCategory === 'ambas';
-            next.orderVerificationStatus = 'pending';
-            next.orderVerifiedAt = null;
-            next.orderVerifiedBy = null;
-            next.sellerLocked = true;
-            next.sellerConfirmedAt = nowIso;
-            next.sellerConfirmedBy = session.user;
-          } else if (targetCategory === 'demo') {
-            next.orderAmount = null;
-            next.hasDemo = true;
-            next.hasOrder = false;
-            next.orderVerificationStatus = 'none';
-            next.orderVerifiedAt = null;
-            next.orderVerifiedBy = null;
-            // Demo does NOT lock the prospect — Vendedor can still upgrade to Orden or Ambas
-            next.sellerLocked = false;
-            next.sellerConfirmedAt = null;
-            next.sellerConfirmedBy = null;
-          } else {
-            next.orderAmount = null;
-            next.hasDemo = false;
-            next.hasOrder = false;
-            next.orderVerificationStatus = 'none';
-            next.orderVerifiedAt = null;
-            next.orderVerifiedBy = null;
-            next.sellerLocked = false;
-            next.sellerConfirmedAt = null;
-            next.sellerConfirmedBy = null;
+          } else if (
+            updates.orderAmount !== undefined &&
+            updates.orderAmount !== null &&
+            updates.orderAmount !== '' &&
+            (!Number.isFinite(rawSubmittedOrderAmount) || rawSubmittedOrderAmount <= 0)
+          ) {
+            return res.status(400).json({
+              error: 'Debes ingresar un monto de orden válido mayor a 0.',
+            });
           }
 
+          const parsedAmount =
+            rawSubmittedOrderAmount !== null &&
+            Number.isFinite(rawSubmittedOrderAmount) &&
+            rawSubmittedOrderAmount > 0
+              ? rawSubmittedOrderAmount
+              : current.orderAmount != null && Number(current.orderAmount) > 0
+                ? Number(current.orderAmount)
+                : store.settings.defaultTicketAmount;
+
+          next.orderAmount = parsedAmount;
+          next.hasOrder = true;
+          next.hasDemo = nextHasDemo;
           next.category = targetCategory;
+          next.orderVerificationStatus = 'pending';
+          next.orderVerifiedAt = null;
+          next.orderVerifiedBy = null;
+          next.sellerLocked = true;
+          next.sellerConfirmedAt = nowIso;
+          next.sellerConfirmedBy = session.user;
           if (typeof updates.notes === 'string') {
             next.notes = updates.notes;
           }
@@ -8872,7 +8957,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             category: 'status',
             ...vendActor,
             leaderAccountId: currentLeadLeaderId,
-            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} avanzó a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState}${isOrderCategory && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} avanzó a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState}${next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
             fromState: vendFromState,
             toState: vendToState,
             targetType: 'lead',
@@ -8890,45 +8975,42 @@ app.patch('/api/leads/:id', async (req, res) => {
             },
           };
 
-          // Fraud Rule: vendedor_fast_close (< 10 min after scheduledAt or createdAt for demo/orden/ambas)
-          if (targetCategory === 'demo' || targetCategory === 'orden' || targetCategory === 'ambas') {
-            const refTimestampStr = current.scheduledAt || current.createdAt;
-            const refMs = refTimestampStr ? Date.parse(refTimestampStr) : NaN;
-            if (Number.isFinite(refMs)) {
-              const elapsedMs = nowMs - refMs;
-              if (elapsedMs < 10 * 60 * 1000) {
-                const elapsedSecs = Math.max(0, Math.round(elapsedMs / 1000));
-                postMutationAlerts.push({
-                  alert: {
-                    code: 'vendedor_fast_close',
-                    severity: 'critical',
-                    category: 'vendedor',
-                    title: `Cierre sospechosamente rápido de ${targetCategory.toUpperCase()} (< 10 min)`,
-                    description: `${session.displayName || session.user} (${session.tag || 'sin tag'}) confirmó "${targetCategory}" para "${next.name}" (${next.claimCode}) apenas ${elapsedSecs}s después de ser agendado.`,
-                    actorRole: 'vendedor',
-                    actorName: session.displayName || session.user,
-                    actorTag: session.tag || null,
-                    leaderAccountId: currentLeadLeaderId,
-                    leadId: next.id,
-                    leadName: next.name,
-                    claimCode: next.claimCode,
-                    phoneMasked: maskPhone(next.phone),
-                    referralCode: next.referralCode,
-                    ipMasked,
-                    metadata: {
-                      category: next.category,
-                      elapsedSeconds: elapsedSecs,
-                      orderAmount: next.orderAmount ?? null,
-                    },
+          // Fraud Rule: vendedor_fast_close (< 10 min after scheduledAt or createdAt)
+          const refTimestampStr = current.scheduledAt || current.createdAt;
+          const refMs = refTimestampStr ? Date.parse(refTimestampStr) : NaN;
+          if (Number.isFinite(refMs)) {
+            const elapsedMs = nowMs - refMs;
+            if (elapsedMs < 10 * 60 * 1000) {
+              const elapsedSecs = Math.max(0, Math.round(elapsedMs / 1000));
+              postMutationAlerts.push({
+                alert: {
+                  code: 'vendedor_fast_close',
+                  severity: 'critical',
+                  category: 'vendedor',
+                  title: `Cierre sospechosamente rápido de ${targetCategory.toUpperCase()} (< 10 min)`,
+                  description: `${session.displayName || session.user} (${session.tag || 'sin tag'}) confirmó "${targetCategory}" para "${next.name}" (${next.claimCode}) apenas ${elapsedSecs}s después de ser agendado.`,
+                  actorRole: 'vendedor',
+                  actorName: session.displayName || session.user,
+                  actorTag: session.tag || null,
+                  leaderAccountId: currentLeadLeaderId,
+                  leadId: next.id,
+                  leadName: next.name,
+                  claimCode: next.claimCode,
+                  phoneMasked: maskPhone(next.phone),
+                  referralCode: next.referralCode,
+                  ipMasked,
+                  metadata: {
+                    category: next.category,
+                    elapsedSeconds: elapsedSecs,
+                    orderAmount: next.orderAmount ?? null,
                   },
-                });
-              }
+                },
+              });
             }
           }
 
-          // Fraud Rule: vendedor_order_burst (>= 2 orden/ambas or >= 3 classifications in 15m, OR orden with orderAmount < 100)
+          // Fraud Rule: vendedor_order_burst
           const isLowOrderAmount =
-            isOrderCategory &&
             rawSubmittedOrderAmount !== null &&
             Number.isFinite(rawSubmittedOrderAmount) &&
             rawSubmittedOrderAmount < 100;
@@ -8983,8 +9065,141 @@ app.patch('/api/leads/:id', async (req, res) => {
               },
             });
           }
+        } else if (nextHasDemo !== currentHasDemo || targetCategory !== current.category) {
+          // Independent Demo checkbox toggle (freely allowed true OR false WITHOUT password, even if hasOrder === true / sellerLocked === true)
+          if (updates.confirmLock === false && nextHasDemo && !currentHasDemo) {
+            return res.status(400).json({
+              error: 'Debes confirmar el avance del estatus del prospecto.',
+            });
+          }
+          next.hasDemo = nextHasDemo;
+          next.hasOrder = currentHasOrder;
+          next.category = targetCategory;
+          next.promoCodeInvalidated = true;
+          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+          if (!currentHasOrder) {
+            next.orderAmount = null;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+          }
+          if (typeof updates.notes === 'string' && !isOrderAlreadyLocked) {
+            next.notes = updates.notes;
+          }
+
+          const vendFromState = formatLeadCategoryLabel(current.category);
+          const vendToState = formatLeadCategoryLabel(next.category);
+          const isDemoChecked = nextHasDemo && !currentHasDemo;
+          postMutationActivity = {
+            action: isDemoChecked ? 'lead_status_advanced' : 'lead_status_reverted',
+            category: 'status',
+            ...vendActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary: isDemoChecked
+              ? `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} avanzó a "${next.name}" (${next.claimCode}) de ${vendFromState} a ${vendToState}.`
+              : `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} desmarcó Demo en "${next.name}" (${next.claimCode}): ${vendFromState} -> ${vendToState}.`,
+            fromState: vendFromState,
+            toState: vendToState,
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              fromCategory: current.category,
+              toCategory: next.category,
+              hasDemo: next.hasDemo,
+              hasOrder: next.hasOrder,
+              orderAmount: next.orderAmount ?? null,
+              referralCode: next.referralCode ?? null,
+              claimCode: next.claimCode,
+            },
+          };
+
+          if (isDemoChecked) {
+            const refTimestampStr = current.scheduledAt || current.createdAt;
+            const refMs = refTimestampStr ? Date.parse(refTimestampStr) : NaN;
+            if (Number.isFinite(refMs)) {
+              const elapsedMs = nowMs - refMs;
+              if (elapsedMs < 10 * 60 * 1000) {
+                const elapsedSecs = Math.max(0, Math.round(elapsedMs / 1000));
+                postMutationAlerts.push({
+                  alert: {
+                    code: 'vendedor_fast_close',
+                    severity: 'critical',
+                    category: 'vendedor',
+                    title: `Cierre sospechosamente rápido de ${targetCategory.toUpperCase()} (< 10 min)`,
+                    description: `${session.displayName || session.user} (${session.tag || 'sin tag'}) confirmó "${targetCategory}" para "${next.name}" (${next.claimCode}) apenas ${elapsedSecs}s después de ser agendado.`,
+                    actorRole: 'vendedor',
+                    actorName: session.displayName || session.user,
+                    actorTag: session.tag || null,
+                    leaderAccountId: currentLeadLeaderId,
+                    leadId: next.id,
+                    leadName: next.name,
+                    claimCode: next.claimCode,
+                    phoneMasked: maskPhone(next.phone),
+                    referralCode: next.referralCode,
+                    ipMasked,
+                    metadata: {
+                      category: next.category,
+                      elapsedSeconds: elapsedSecs,
+                      orderAmount: next.orderAmount ?? null,
+                    },
+                  },
+                });
+              }
+            }
+
+            const sellerEntries = recordSlidingWindowEntry(
+              vendedorActivityTracker,
+              session.userId,
+              { ts: nowMs, category: next.category, leadId: next.id },
+              15 * 60 * 1000,
+              nowMs
+            );
+            const ordersIn15m = sellerEntries.filter(
+              (e) => e.category === 'orden' || e.category === 'ambas'
+            ).length;
+            const classificationsIn15m = sellerEntries.length;
+            if (ordersIn15m >= 2 || classificationsIn15m >= 3) {
+              const reasonParts = [];
+              if (ordersIn15m >= 2) {
+                reasonParts.push(`${ordersIn15m} órdenes cerradas en 15 min`);
+              }
+              if (classificationsIn15m >= 3) {
+                reasonParts.push(`${classificationsIn15m} clasificaciones confirmadas en 15 min`);
+              }
+              postMutationAlerts.push({
+                alert: {
+                  code: 'vendedor_order_burst',
+                  severity: 'high',
+                  category: 'vendedor',
+                  title: 'Ráfaga anómala de cierres de vendedor (15 min)',
+                  description: `${session.displayName || session.user} (${session.tag || 'sin tag'}) activó alerta en "${next.name}" (${next.claimCode}): ${reasonParts.join('; ')}.`,
+                  actorRole: 'vendedor',
+                  actorName: session.displayName || session.user,
+                  actorTag: session.tag || null,
+                  leaderAccountId: currentLeadLeaderId,
+                  leadId: next.id,
+                  leadName: next.name,
+                  claimCode: next.claimCode,
+                  phoneMasked: maskPhone(next.phone),
+                  referralCode: next.referralCode,
+                  ipMasked,
+                  metadata: {
+                    category: next.category,
+                    ordersIn15m,
+                    classificationsIn15m,
+                    submittedOrderAmount: null,
+                    lowAmountFlag: false,
+                  },
+                },
+              });
+            }
+          }
         } else {
-          // targetRank === currentRank (and not order-locked): allow editing notes cleanly
+          // No status change and not order-locked: allow editing notes cleanly
           if (typeof updates.notes === 'string') {
             next.notes = updates.notes;
           }
@@ -9036,76 +9251,91 @@ app.patch('/api/leads/:id', async (req, res) => {
             error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
           });
         }
+        if (updates.hasDemo !== undefined && typeof updates.hasDemo !== 'boolean') {
+          return res.status(400).json({
+            error: 'El campo hasDemo debe ser booleano (true o false).',
+          });
+        }
+        if (updates.hasOrder !== undefined && typeof updates.hasOrder !== 'boolean') {
+          return res.status(400).json({
+            error: 'El campo hasOrder debe ser booleano (true o false).',
+          });
+        }
+
         const currentCategory = current.category;
+        const currentHasDemo = Boolean(
+          current.hasDemo || currentCategory === 'demo' || currentCategory === 'ambas'
+        );
+        const currentHasOrder = Boolean(
+          current.hasOrder || currentCategory === 'orden' || currentCategory === 'ambas'
+        );
         const currentInvalidated = Boolean(current.promoCodeInvalidated);
         const currentLocked = Boolean(current.sellerLocked);
 
+        const hasFlagUpdate = updates.hasDemo !== undefined || updates.hasOrder !== undefined;
         const hasCategoryUpdate =
           typeof updates.category === 'string' && VALID_CATEGORIES.has(updates.category);
-        const requestedCategory = hasCategoryUpdate ? updates.category : currentCategory;
         const explicitUninvalidate = updates.promoCodeInvalidated === false;
         const explicitUnlock = updates.sellerLocked === false;
         const explicitCalledFalse = updates.called === false || updates.callOutcome === 'pending';
         const isNotScheduledRevert = updates.callOutcome === 'not_scheduled';
-        const effectiveTargetCategory =
-          explicitUninvalidate || explicitUnlock || explicitCalledFalse || isNotScheduledRevert
-            ? 'none'
-            : requestedCategory;
 
-        const isExistingProtected =
-          currentCategory !== 'none' || currentInvalidated || currentLocked;
-        const isCategoryDowngradeOrRevert =
-          CATEGORY_RANK[effectiveTargetCategory] < CATEGORY_RANK[currentCategory];
-        const isForwardCategoryAdvance =
-          hasCategoryUpdate &&
-          CATEGORY_RANK[effectiveTargetCategory] > CATEGORY_RANK[currentCategory] &&
-          !explicitUninvalidate &&
-          !explicitUnlock &&
-          !explicitCalledFalse &&
-          !isNotScheduledRevert;
-        const requiresAdminPassword =
-          !isAiManager &&
-          isExistingProtected &&
-          !isForwardCategoryAdvance &&
-          (isCategoryDowngradeOrRevert ||
-            explicitUninvalidate ||
+        const projectedCallOutcome =
+          typeof updates.callOutcome === 'string' && VALID_CALL_OUTCOMES.has(updates.callOutcome)
+            ? updates.callOutcome
+            : typeof updates.called === 'boolean'
+              ? updates.called
+                ? current.callOutcome === 'pending'
+                  ? 'scheduled'
+                  : current.callOutcome
+                : 'pending'
+              : current.callOutcome;
+
+        let targetHasDemo = currentHasDemo;
+        let targetHasOrder = currentHasOrder;
+        if (projectedCallOutcome !== 'scheduled') {
+          targetHasDemo = false;
+          targetHasOrder = false;
+        } else if (hasFlagUpdate) {
+          targetHasDemo = typeof updates.hasDemo === 'boolean' ? updates.hasDemo : currentHasDemo;
+          targetHasOrder = typeof updates.hasOrder === 'boolean' ? updates.hasOrder : currentHasOrder;
+        } else if (hasCategoryUpdate) {
+          targetHasDemo = updates.category === 'demo' || updates.category === 'ambas';
+          targetHasOrder = updates.category === 'orden' || updates.category === 'ambas';
+        } else if (explicitUninvalidate || (!isAiManager && explicitUnlock)) {
+          targetHasDemo = false;
+          targetHasOrder = false;
+        }
+
+        const isUncheckingOrder = currentHasOrder && !targetHasOrder;
+        const isRevertingOrderAmount =
+          currentHasOrder &&
+          targetHasOrder &&
+          updates.orderAmount !== undefined &&
+          (updates.orderAmount === null ||
+            Number(updates.orderAmount) < Number(current.orderAmount || 0));
+        const isClearingProtection =
+          (currentCategory !== 'none' || currentInvalidated || currentLocked) &&
+          (explicitUninvalidate ||
             explicitUnlock ||
             explicitCalledFalse ||
-            isNotScheduledRevert);
+            updates.category === 'none');
+        const requiresAdminPassword =
+          !isAiManager &&
+          (isUncheckingOrder || isRevertingOrderAmount || isClearingProtection);
 
         if (requiresAdminPassword) {
           const candidatePassword =
             typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
-          if (!candidatePassword) {
-            return res.status(403).json({
-              error:
-                'Se requiere tu contraseña de administrador para revertir, desbloquear o degradar la categoría del prospecto.',
-              code: 'ADMIN_PASSWORD_REQUIRED',
-            });
-          }
-          const loggedInAdmin =
-            accounts.find(
-              (a) => a.id === session.userId && a.role === 'admin' && a.active !== false
-            ) ||
-            accounts.find(
-              (a) =>
-                a.role === 'admin' &&
-                a.active !== false &&
-                a.username.toLowerCase() === String(session.username || session.user || '').toLowerCase()
-            ) ||
-            null;
-          let passwordOk = false;
-          if (loggedInAdmin) {
-            passwordOk = await verifyStoredSecret(
-              candidatePassword,
-              loggedInAdmin.passwordHash,
-              loggedInAdmin.passwordSalt
-            );
-          }
+          const targetLeaderId = currentLeadLeaderId || session.userId;
+          const passwordOk =
+            candidatePassword.length > 0 &&
+            (await verifyLeaderOrAiManagerPassword(candidatePassword, targetLeaderId, accounts));
           if (!passwordOk) {
             return res.status(403).json({
-              error:
-                'Contraseña de administrador incorrecta. No se modificó la categoría ni el bloqueo del prospecto.',
+              error: isUncheckingOrder
+                ? 'Se requiere la contraseña del Líder encargado o del AI Manager para desmarcar la Orden.'
+                : 'Se requiere la contraseña del Líder encargado o del AI Manager para revertir o desbloquear este prospecto.',
               code: 'ADMIN_PASSWORD_REQUIRED',
             });
           }
@@ -9282,6 +9512,11 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.calledAt = updates.calledAt || current.calledAt || nowIso;
             next.calledBy = current.calledBy || session.user;
             next.scheduledAt = updates.scheduledAt || current.scheduledAt || nowIso;
+            if (!hasFlagUpdate && !hasCategoryUpdate && next.category === 'none') {
+              next.category = deriveLeadCategoryFromFlags('scheduled', next.hasDemo, next.hasOrder);
+              next.promoCodeInvalidated = true;
+              next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+            }
           } else if (updates.callOutcome === 'not_scheduled') {
             next.called = true;
             next.calledAt = updates.calledAt || current.calledAt || nowIso;
@@ -9289,20 +9524,18 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.scheduledAt = null;
             next.appointmentDate = null;
             next.appointmentSlot = null;
-            if (current.sellerLocked || current.category !== 'none') {
-              next.category = 'none';
-              next.orderAmount = null;
-              next.hasDemo = false;
-              next.hasOrder = false;
-              next.orderVerificationStatus = 'none';
-              next.orderVerifiedAt = null;
-              next.orderVerifiedBy = null;
-              next.promoCodeInvalidated = false;
-              next.promoCodeInvalidatedAt = null;
-              next.sellerLocked = false;
-              next.sellerConfirmedAt = null;
-              next.sellerConfirmedBy = null;
-            }
+            next.category = 'none';
+            next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.promoCodeInvalidated = false;
+            next.promoCodeInvalidatedAt = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
           }
         } else if (typeof updates.called === 'boolean') {
           next.called = updates.called;
@@ -9312,6 +9545,11 @@ app.patch('/api/leads/:id', async (req, res) => {
               next.callOutcome = 'scheduled';
               next.scheduledAt = next.calledAt;
               next.calledBy = current.calledBy || session.user;
+              if (!hasFlagUpdate && !hasCategoryUpdate && next.category === 'none') {
+                next.category = deriveLeadCategoryFromFlags('scheduled', next.hasDemo, next.hasOrder);
+                next.promoCodeInvalidated = true;
+                next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+              }
             }
           } else {
             next.callOutcome = 'pending';
@@ -9334,7 +9572,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
         }
 
-        if (isAiManager && updates.sellerLocked === false && updates.category === undefined && updates.promoCodeInvalidated === undefined) {
+        if (isAiManager && updates.sellerLocked === false && updates.category === undefined && !hasFlagUpdate && updates.promoCodeInvalidated === undefined) {
           next.sellerLocked = false;
           next.sellerConfirmedAt = null;
           next.sellerConfirmedBy = null;
@@ -9355,6 +9593,113 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.sellerLocked = false;
           next.sellerConfirmedAt = null;
           next.sellerConfirmedBy = null;
+        } else if (hasFlagUpdate && next.callOutcome !== 'not_scheduled' && next.callOutcome !== 'pending') {
+          if (next.callOutcome !== 'scheduled') {
+            if (isAiManager) {
+              next.called = true;
+              next.callOutcome = 'scheduled';
+              next.calledAt = next.calledAt || nowIso;
+              next.calledBy = next.calledBy || session.user;
+              next.scheduledAt = next.scheduledAt || nowIso;
+            } else {
+              return res.status(400).json({
+                error: 'El prospecto debe estar agendado (Cita) para marcar Demo u Orden.',
+              });
+            }
+          }
+
+          next.hasDemo = targetHasDemo;
+          next.promoCodeInvalidated = true;
+          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+
+          if (!currentHasOrder && targetHasOrder) {
+            const rawAmt =
+              updates.orderAmount !== undefined &&
+              updates.orderAmount !== null &&
+              updates.orderAmount !== ''
+                ? Number(updates.orderAmount)
+                : null;
+            const effectiveAmt =
+              rawAmt !== null && Number.isFinite(rawAmt) && rawAmt > 0
+                ? rawAmt
+                : current.orderAmount != null && Number(current.orderAmount) > 0
+                  ? Number(current.orderAmount)
+                  : null;
+            if (!effectiveAmt || effectiveAmt <= 0) {
+              return res.status(400).json({
+                error: 'Debes ingresar un monto de orden válido mayor a 0.',
+              });
+            }
+            next.hasOrder = true;
+            next.orderAmount = effectiveAmt;
+            next.sellerLocked = true;
+            next.sellerConfirmedAt = nowIso;
+            next.sellerConfirmedBy = session.user;
+            next.orderVerificationStatus = 'verified';
+            next.orderVerifiedAt = nowIso;
+            next.orderVerifiedBy = session.displayName || session.user;
+          } else if (currentHasOrder && !targetHasOrder) {
+            next.hasOrder = false;
+            next.orderAmount = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+          } else if (targetHasOrder && updates.orderAmount !== undefined) {
+            const parsedAmount = Number(updates.orderAmount);
+            if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
+              next.orderAmount = parsedAmount;
+            }
+          }
+
+          next.category = deriveLeadCategoryFromFlags(
+            next.callOutcome,
+            next.hasDemo,
+            next.hasOrder
+          );
+        } else if (hasFlagUpdate && (next.callOutcome === 'pending' || next.callOutcome === 'not_scheduled')) {
+          if (isAiManager && (updates.hasDemo === true || updates.hasOrder === true)) {
+            next.called = true;
+            next.callOutcome = 'scheduled';
+            next.calledAt = next.calledAt || nowIso;
+            next.calledBy = next.calledBy || session.user;
+            next.scheduledAt = next.scheduledAt || nowIso;
+            next.hasDemo = Boolean(updates.hasDemo);
+            next.promoCodeInvalidated = true;
+            next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+            if (updates.hasOrder === true) {
+              const rawAmt =
+                updates.orderAmount !== undefined &&
+                updates.orderAmount !== null &&
+                updates.orderAmount !== ''
+                  ? Number(updates.orderAmount)
+                  : null;
+              if (!rawAmt || !Number.isFinite(rawAmt) || rawAmt <= 0) {
+                return res.status(400).json({
+                  error: 'Debes ingresar un monto de orden válido mayor a 0.',
+                });
+              }
+              next.hasOrder = true;
+              next.orderAmount = rawAmt;
+              next.sellerLocked = true;
+              next.sellerConfirmedAt = nowIso;
+              next.sellerConfirmedBy = session.user;
+              next.orderVerificationStatus = 'verified';
+              next.orderVerifiedAt = nowIso;
+              next.orderVerifiedBy = session.displayName || session.user;
+            }
+            next.category = deriveLeadCategoryFromFlags(
+              next.callOutcome,
+              next.hasDemo,
+              next.hasOrder
+            );
+          } else if (updates.hasDemo === true || updates.hasOrder === true) {
+            return res.status(400).json({
+              error: 'El prospecto debe estar agendado (Cita) para marcar Demo u Orden.',
+            });
+          }
         } else if (typeof updates.category === 'string' && VALID_CATEGORIES.has(updates.category)) {
           if (updates.category !== 'none' && !next.called) {
             if (isAiManager) {
@@ -9369,20 +9714,30 @@ app.patch('/api/leads/:id', async (req, res) => {
                 .json({ error: 'Debes marcar al prospecto como llamado antes de clasificarlo.' });
             }
           }
-          next.category = updates.category;
-          next.promoCodeInvalidated = true;
-          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
           const isOrderCat = updates.category === 'orden' || updates.category === 'ambas';
           next.hasDemo = updates.category === 'demo' || updates.category === 'ambas';
           next.hasOrder = isOrderCat;
+          next.category = deriveLeadCategoryFromFlags(
+            next.callOutcome === 'scheduled' ? 'scheduled' : 'scheduled',
+            next.hasDemo,
+            next.hasOrder
+          );
+          if (next.callOutcome !== 'scheduled') {
+            next.callOutcome = 'scheduled';
+            next.called = true;
+            next.calledAt = next.calledAt || nowIso;
+            next.scheduledAt = next.scheduledAt || nowIso;
+          }
+          next.promoCodeInvalidated = true;
+          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
           if (isAiManager && typeof updates.sellerLocked === 'boolean') {
             next.sellerLocked = updates.sellerLocked;
             next.sellerConfirmedAt = updates.sellerLocked ? nowIso : null;
             next.sellerConfirmedBy = updates.sellerLocked ? session.user : null;
           } else {
-            next.sellerLocked = isOrderCat ? true : updates.category !== 'none';
-            next.sellerConfirmedAt = nowIso;
-            next.sellerConfirmedBy = session.user;
+            next.sellerLocked = isOrderCat;
+            next.sellerConfirmedAt = isOrderCat ? nowIso : null;
+            next.sellerConfirmedBy = isOrderCat ? session.user : null;
           }
           if (isOrderCat) {
             const parsedAmount =
@@ -9392,8 +9747,10 @@ app.patch('/api/leads/:id', async (req, res) => {
                 ? updates.orderAmount
                 : next.orderAmount ?? store.settings.defaultTicketAmount;
             next.orderAmount = parsedAmount;
-            if (next.orderVerificationStatus === 'none') {
-              next.orderVerificationStatus = 'pending';
+            if (next.orderVerificationStatus !== 'verified') {
+              next.orderVerificationStatus = 'verified';
+              next.orderVerifiedAt = nowIso;
+              next.orderVerifiedBy = session.displayName || session.user;
             }
           } else {
             next.orderAmount = null;

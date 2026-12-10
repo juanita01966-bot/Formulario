@@ -629,11 +629,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         />
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div
-              className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl shadow-md border border-white/25"
-              style={{ background: adminTheme.heroGradient }}
-            >
-              <RoleSymbolSvg role={userRole} className="h-6 w-6 sm:h-7 sm:w-7" animated={false} />
+            <div className="flex shrink-0 items-center justify-center">
+              <RoleSymbolSvg
+                role={userRole}
+                className="h-10 w-10 sm:h-11 sm:w-11 drop-shadow-[0_3px_8px_rgba(0,0,0,0.24)]"
+                animated={false}
+              />
             </div>
             <div className="min-w-0">
               <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#8B0018]">
@@ -800,23 +801,24 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           ring={acc.active ? 'gold' : 'subtle'}
                         />
                         <span
-                          className="absolute -bottom-1 -right-1 rounded-full bg-white p-0.5 shadow-sm"
+                          className="absolute -bottom-1 -right-1 drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
                           aria-hidden="true"
                         >
-                          <RoleSymbolSvg role="vendedor" className="h-4 w-4" animated={false} />
+                          <RoleSymbolSvg role="vendedor" className="h-5 w-5" animated={false} />
                         </span>
                       </div>
                     ) : (
-                      <div
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border shadow-xs backdrop-blur-md bg-white/80"
-                        style={{ borderColor: accTheme.borderTint }}
-                      >
-                        <RoleSymbolSvg role={acc.role} className="h-7 w-7" animated={false} />
+                      <div className="flex shrink-0 items-center justify-center">
+                        <RoleSymbolSvg
+                          role={acc.role}
+                          className="h-9 w-9 sm:h-10 sm:w-10 drop-shadow-[0_3px_8px_rgba(0,0,0,0.24)]"
+                          animated={false}
+                        />
                       </div>
                     )}
 
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                         <h3 className="text-[14.5px] font-bold text-[#22150E] break-words">
                           {acc.displayName}
                         </h3>
@@ -833,16 +835,21 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           const leaderInfo = resolveAccountLeaderLabel(acc);
                           return (
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                              className={`inline-flex items-baseline gap-1 text-xs font-bold ${
                                 leaderInfo.isGlobal
-                                  ? 'border-sky-300/80 bg-sky-50 text-sky-900'
+                                  ? 'text-[#0B4F6C]'
                                   : leaderInfo.isUnassigned
-                                    ? 'border-amber-300/80 bg-amber-50 text-amber-900'
-                                    : 'border-[#8B0018]/25 bg-rose-50/90 text-[#8B0018]'
+                                    ? 'text-[#8A5610]'
+                                    : 'text-[#8B0018]'
                               }`}
                             >
-                              <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
-                              <span>{leaderInfo.label}</span>
+                              <span
+                                data-dsb-role-label="admin"
+                                className="font-role-fraktur text-[16px] leading-none"
+                              >
+                                Líder
+                              </span>
+                              <span>: {leaderInfo.label}</span>
                             </span>
                           );
                         })()}
@@ -973,8 +980,14 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         )}
                       </>
                     ) : (
-                      <span className="rounded-xl border border-[#E6D5BF] bg-[#FAF3E8]/80 px-3 py-1.5 text-[11px] font-semibold text-[#7B5D4A]">
-                        Tu cuenta de <span className="font-role-fraktur text-[13.5px]">Líder</span>
+                      <span className="inline-flex items-baseline gap-1.5 text-xs font-semibold text-[#7B5D4A]">
+                        Tu cuenta de{' '}
+                        <span
+                          data-dsb-role-label="admin"
+                          className="font-role-fraktur text-[18px] leading-none text-[#8B0018]"
+                        >
+                          Líder
+                        </span>
                       </span>
                     )}
                   </div>
@@ -1108,11 +1121,15 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           : 'bg-white/60 hover:bg-white/85 opacity-85 hover:opacity-100'
                       }`}
                     >
-                      <RoleSymbolSvg role={roleOption} className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" animated={selected} />
+                      <RoleSymbolSvg
+                        role={roleOption}
+                        className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)]"
+                        animated={selected}
+                      />
                       <div className="min-w-0 flex-1">
                         <span
                           data-dsb-role-label={roleOption}
-                          className="block font-role-fraktur text-[16px] leading-tight truncate"
+                          className="block font-role-fraktur text-[19px] leading-tight truncate"
                           style={{ color: optTheme.primary }}
                         >
                           {roleOption === 'admin'
@@ -1231,7 +1248,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     <span>
                       Esta cuenta se vinculará automáticamente a tu equipo de{' '}
-                      <span className="font-role-fraktur text-[14px]">Líder</span> (
+                      <span data-dsb-role-label="admin" className="font-role-fraktur text-[16px]">
+                        Líder
+                      </span>{' '}
+                      (
                       {currentDisplayName || currentAdminAccount?.displayName || adminLabel}).
                     </span>
                   </div>

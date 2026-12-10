@@ -170,7 +170,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     <>
       <section
         aria-label="Prospectos en reposo (Ya se llamó · Seguimiento)"
-        className="dsb-glass rounded-[18px] sm:rounded-[20px] overflow-hidden border border-orange-500/55 shadow-[0_12px_28px_-18px_rgba(234,88,12,0.22)]"
+        className="dsb-glass rounded-[18px] sm:rounded-[20px] overflow-hidden border border-orange-500/70 shadow-[0_12px_28px_-18px_rgba(234,88,12,0.22)]"
         style={{
           boxShadow: `0 12px 28px -18px ${roleTheme.glowRgba}, inset 0 1px 0 rgba(251,146,60,0.28)`,
         }}
@@ -263,7 +263,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.2 }}
-                          className="relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl border-2 border-orange-500/65 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors"
+                          className="relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl border-2 border-orange-500/70 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors"
                         >
                           {/* Subtle warm orange wash that works in all 3 DSB themes */}
                           <span

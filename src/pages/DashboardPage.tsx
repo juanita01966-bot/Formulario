@@ -911,12 +911,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     eventDate?: string | null;
     location?: string | null;
     description?: string | null;
+    leaderAccountId?: string | null;
   }): Promise<EventItem | null> => {
+    const resolvedLeaderId =
+      payload.leaderAccountId ??
+      (userRole === 'ai_manager' && leaderFilter !== 'all' ? leaderFilter : undefined);
     const res = await createEvent({
       ...payload,
-      ...(userRole === 'ai_manager' && leaderFilter !== 'all'
-        ? { leaderAccountId: leaderFilter }
-        : {}),
+      ...(resolvedLeaderId ? { leaderAccountId: resolvedLeaderId } : {}),
     });
     onStateChange(res.state);
     return res.event ?? null;
@@ -934,6 +936,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       giftVisualKey: chosen?.visualKey || null,
       referrerId: payload.referrerId || null,
       referralCode: payload.referralCode || null,
+      ...(payload.leaderAccountId ? { leaderAccountId: payload.leaderAccountId } : {}),
       leadSourceType: payload.leadSourceType ?? 'general',
       eventId: payload.eventId ?? null,
       eventName: payload.eventName ?? null,
@@ -2145,8 +2148,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     leads={filteredLeads}
                     gifts={appState.gifts}
                     events={leaderScopedEvents}
+                    allEvents={appState.events ?? []}
                     referrers={leaderScopedReferrers}
+                    allReferrers={appState.referrers ?? []}
                     accounts={leaderScopedAccounts}
+                    allAccounts={accounts}
+                    selectedLeaderFilter={leaderFilter}
                     userRole={userRole}
                     currentUser={currentUser}
                     hideOriginFilter

@@ -461,7 +461,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       });
       assert.strictEqual(delEmbOk.status, 200, `${actorLabel} DELETE /api/embajadores/:id with own password`);
 
-      // E) PATCH /api/leads/:id status downgrade (demo -> cita)
+      // E) PATCH /api/leads/:id Orden uncheck (orden -> cita) requires own Líder OR AI Manager password (rejects other Líder)
       const phoneDigits = suffix === 'ciprian' ? '555-710-1001' : '555-710-2002';
       const leadPayload = {
         name: `Lead Downgrade ${suffix}`,
@@ -480,34 +480,34 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       assert.strictEqual(leadCreate.status, 201);
       const leadId = (await leadCreate.json()).lead.id;
 
-      // Advance none -> demo without password
-      const advDemo = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+      // Advance none -> orden without password
+      const advOrder = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: authHeaders,
-        body: JSON.stringify({ callOutcome: 'scheduled', category: 'demo' }),
+        body: JSON.stringify({ callOutcome: 'scheduled', hasOrder: true, orderAmount: 2500 }),
       });
-      assert.strictEqual(advDemo.status, 200);
+      assert.strictEqual(advOrder.status, 200);
 
-      const downMaster = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+      const downNoPwd = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: authHeaders,
-        body: JSON.stringify({ category: 'cita', adminPassword: SPECIAL_SECURITY_KEY }),
+        body: JSON.stringify({ hasOrder: false }),
       });
-      assertUnauthorized(downMaster.status, `${actorLabel} PATCH /api/leads/:id downgrade with SPECIAL_SECURITY_KEY`);
+      assertUnauthorized(downNoPwd.status, `${actorLabel} PATCH /api/leads/:id uncheck Orden without password`);
 
       const downOther = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: authHeaders,
-        body: JSON.stringify({ category: 'cita', adminPassword: otherAdminPassword }),
+        body: JSON.stringify({ hasOrder: false, adminPassword: otherAdminPassword }),
       });
-      assertUnauthorized(downOther.status, `${actorLabel} PATCH /api/leads/:id downgrade with other admin password`);
+      assertUnauthorized(downOther.status, `${actorLabel} PATCH /api/leads/:id uncheck Orden with other admin password`);
 
       const downOk = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: authHeaders,
-        body: JSON.stringify({ category: 'cita', adminPassword: ownPassword }),
+        body: JSON.stringify({ hasOrder: false, adminPassword: ownPassword }),
       });
-      assert.strictEqual(downOk.status, 200, `${actorLabel} PATCH /api/leads/:id downgrade with own password`);
+      assert.strictEqual(downOk.status, 200, `${actorLabel} PATCH /api/leads/:id uncheck Orden with own password`);
       assert.strictEqual((await downOk.json()).lead.category, 'cita');
 
       // F) POST /api/admin/reset-all
@@ -554,8 +554,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
     });
   });
 
-  describe('3. Vendedor Downgrade Rule (Own Líder Login Password ONLY — NEVER Another Líder or PoloNorte121966@)', () => {
-    test('Vendedor downgrading demo -> cita succeeds ONLY with own Líder (AdminCiprian) login password, and fails (403 ADMIN_PASSWORD_REQUIRED) with KevinyKaren password or PoloNorte121966@', async () => {
+  describe('3. Vendedor Orden Uncheck Rule (Own Líder OR Active AI Manager Login Password — NEVER Another Líder)', () => {
+    test('Vendedor unchecking Orden succeeds with own Líder (AdminCiprian) OR AI Manager password, and fails (403 ADMIN_PASSWORD_REQUIRED) without password or with KevinyKaren password', async () => {
       const createLead = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -577,7 +577,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
           Authorization: `Bearer ${vendedorToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'demo' }),
+        body: JSON.stringify({ hasDemo: true }),
       });
       assert.strictEqual(advBlocked.status, 409);
 
@@ -592,64 +592,64 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       });
       assert.strictEqual(markScheduled.status, 200);
 
-      // Vendedor advances none -> demo without password
+      // Vendedor checks Orden without password -> locks
       const adv = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${vendedorToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'demo' }),
+        body: JSON.stringify({ hasOrder: true, orderAmount: 1900 }),
       });
       assert.strictEqual(adv.status, 200);
-      assert.strictEqual((await adv.json()).lead.category, 'demo');
+      assert.strictEqual((await adv.json()).lead.category, 'orden');
 
-      // Downgrade with PoloNorte121966@ -> 403 ADMIN_PASSWORD_REQUIRED
-      const withSpecialKey = await fetch(`${baseUrl}/api/leads/${leadId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${vendedorToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ category: 'cita', adminPassword: SPECIAL_SECURITY_KEY }),
-      });
-      assert.strictEqual(withSpecialKey.status, 403);
-      assert.strictEqual((await withSpecialKey.json()).code, 'ADMIN_PASSWORD_REQUIRED');
-
-      // Downgrade with AdminCiprian's login password -> 200
-      const withCiprianPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${vendedorToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ category: 'cita', adminPassword: ADMIN_CIPRIAN_PASS }),
-      });
-      assert.strictEqual(withCiprianPass.status, 200);
-      assert.strictEqual((await withCiprianPass.json()).lead.category, 'cita');
-
-      // Advance back cita -> demo without password
-      const reAdv = await fetch(`${baseUrl}/api/leads/${leadId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${vendedorToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ category: 'demo' }),
-      });
-      assert.strictEqual(reAdv.status, 200);
-
-      // Downgrade with KevinyKaren's login password (NOT this vendedor's own Líder) -> 403 ADMIN_PASSWORD_REQUIRED
+      // Uncheck Orden with KevinyKaren's login password (NOT this vendedor's own Líder) -> 403 ADMIN_PASSWORD_REQUIRED
       const withKevinPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${vendedorToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ category: 'cita', adminPassword: KEVIN_KAREN_PASS }),
+        body: JSON.stringify({ hasOrder: false, adminPassword: KEVIN_KAREN_PASS }),
       });
       assert.strictEqual(withKevinPass.status, 403);
       assert.strictEqual((await withKevinPass.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // Uncheck Orden with AdminCiprian's login password -> 200
+      const withCiprianPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hasOrder: false, adminPassword: ADMIN_CIPRIAN_PASS }),
+      });
+      assert.strictEqual(withCiprianPass.status, 200);
+      assert.strictEqual((await withCiprianPass.json()).lead.category, 'cita');
+
+      // Re-check Orden without password
+      const reAdv = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hasOrder: true, orderAmount: 2200 }),
+      });
+      assert.strictEqual(reAdv.status, 200);
+
+      // Uncheck Orden with active AI Manager's login password -> 200
+      const withAiPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${vendedorToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hasOrder: false, adminPassword: SPECIAL_SECURITY_KEY }),
+      });
+      assert.strictEqual(withAiPass.status, 200);
+      assert.strictEqual((await withAiPass.json()).lead.category, 'cita');
     });
   });
 

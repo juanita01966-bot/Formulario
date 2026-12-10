@@ -166,22 +166,22 @@ function getRoleBadgeMeta(role: UserRole): { label: string; className: string } 
     case 'ai_manager':
       return {
         label: 'AI Manager',
-        className: 'bg-[#C8962E]/16 text-[#8A5610] border-[#C8962E]/40',
+        className: 'text-[#8A5610]',
       };
     case 'admin':
       return {
         label: 'Líder',
-        className: 'bg-rose-500/12 text-[#8B0018] border-rose-500/30',
+        className: 'text-[#8B0018]',
       };
     case 'telemarketing':
       return {
         label: 'Telemarketing',
-        className: 'bg-cyan-500/12 text-[#0B4F6C] border-cyan-500/30',
+        className: 'text-[#0B4F6C]',
       };
     default:
       return {
         label: 'Vendedor',
-        className: 'bg-emerald-500/12 text-[#2B3A24] border-emerald-600/30',
+        className: 'text-[#2B3A24]',
       };
   }
 }
@@ -1098,7 +1098,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="shrink-0">
-                <RoleSymbolSvg role="ai_manager" className="w-10 h-10 sm:w-11 sm:h-11" />
+                <RoleSymbolSvg
+                  role="ai_manager"
+                  className="w-11 h-11 sm:w-12 sm:h-12 drop-shadow-[0_3px_10px_rgba(200,150,46,0.34)]"
+                />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1479,13 +1482,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         <div className="space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-sm font-bold text-[#22150E] truncate">
                                   {admin.displayName}
                                 </span>
                                 <span
                                   data-dsb-role-label="admin"
-                                  className="rounded-md border border-rose-500/30 bg-rose-500/12 px-2 py-0.5 font-role-fraktur text-[13.5px] text-[#8B0018]"
+                                  className="inline-flex items-center gap-1 font-role-fraktur text-[18px] leading-none text-[#8B0018]"
                                 >
                                   Líder
                                 </span>
@@ -1658,15 +1661,20 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         className="dsb-glass-subtle flex flex-col gap-2.5 rounded-2xl border border-white/15 px-3.5 py-3"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center gap-3 min-w-0">
                             <span
                               data-dsb-role-label={acc.role}
-                              className={`rounded-lg border px-2.5 py-0.5 font-role-fraktur text-[13.5px] shrink-0 ${roleBadge.className}`}
+                              className={`inline-flex items-center gap-1.5 font-role-fraktur text-[18px] leading-none shrink-0 ${roleBadge.className}`}
                             >
+                              <RoleSymbolSvg
+                                role={acc.role}
+                                className="w-5 h-5 shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]"
+                                animated={false}
+                              />
                               {roleBadge.label}
                             </span>
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs sm:text-sm font-bold text-[#22150E] truncate">
                                   {acc.displayName}
                                 </span>
@@ -1677,16 +1685,21 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                   {acc.tag}
                                 </span>
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+                                  className={`inline-flex items-baseline gap-1 text-[11.5px] font-bold ${
                                     currentLeaderInfo.isGlobal
-                                      ? 'border-sky-400/35 bg-sky-500/10 text-[#0B4F6C]'
+                                      ? 'text-[#0B4F6C]'
                                       : currentLeaderInfo.isUnassigned
-                                        ? 'border-amber-400/40 bg-amber-500/12 text-[#8A5610]'
-                                        : 'border-rose-500/25 bg-rose-500/10 text-[#8B0018]'
+                                        ? 'text-[#8A5610]'
+                                        : 'text-[#8B0018]'
                                   }`}
                                 >
-                                  <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
-                                  {currentLeaderInfo.label}
+                                  <span
+                                    data-dsb-role-label="admin"
+                                    className="font-role-fraktur text-[16px] leading-none"
+                                  >
+                                    Líder
+                                  </span>
+                                  <span>: {currentLeaderInfo.label}</span>
                                 </span>
                               </div>
                             </div>
@@ -2035,15 +2048,15 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             ring="gold"
                           />
                           <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-sm font-bold text-[#22150E] break-words">
                                 {embajador.name}
                               </span>
                               <span
                                 data-dsb-role-label="embajador"
-                                className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-amber-50 px-2 py-0.5 font-role-fraktur text-[13px] text-[#8A5610]"
+                                className="inline-flex items-center gap-1 font-role-fraktur text-[18px] leading-none text-[#8A5610]"
                               >
-                                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                <Sparkles className="h-3.5 w-3.5 shrink-0" />
                                 Embajador
                               </span>
                               <span className="inline-flex items-center gap-1 rounded-md border border-[#C8962E]/35 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
@@ -2079,9 +2092,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 return (
                                   <>
                                     {embLeaderName && (
-                                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold text-[#8B0018]">
-                                        <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
-                                        {embLeaderName}
+                                      <span className="inline-flex items-baseline gap-1 text-xs font-bold text-[#8B0018]">
+                                        <span
+                                          data-dsb-role-label="admin"
+                                          className="font-role-fraktur text-[16px] leading-none"
+                                        >
+                                          Líder
+                                        </span>
+                                        <span>: {embLeaderName}</span>
                                         {!owner.isDirect && <span className="opacity-65">→</span>}
                                       </span>
                                     )}
@@ -2408,13 +2426,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           {/* Identity Card */}
           <div className="lg:col-span-5 dsb-glass rounded-[22px] p-5 space-y-4">
             <div className="flex items-center gap-3.5">
-              <RoleSymbolSvg role="ai_manager" className="w-14 h-14 shrink-0" />
+              <RoleSymbolSvg
+                role="ai_manager"
+                className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 drop-shadow-[0_4px_12px_rgba(200,150,46,0.38)]"
+              />
               <div className="min-w-0">
                 <span
                   data-dsb-role-label="ai_manager"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-3 py-0.5 font-role-fraktur text-[15px] text-[#8A5610]"
+                  className="inline-flex items-center gap-1.5 font-role-fraktur text-[24px] sm:text-[26px] leading-none text-[#8A5610]"
                 >
-                  <Sparkles className="h-3 w-3" />
+                  <Sparkles className="h-4 w-4 shrink-0" />
                   AI Manager
                 </span>
                 <h3 className="mt-1 font-serif text-lg font-bold text-[#22150E] truncate">
