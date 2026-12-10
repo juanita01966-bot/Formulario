@@ -2872,6 +2872,36 @@ export async function verifyDsbSession(): Promise<AuthSessionInfo> {
   }
 }
 
+export async function updateMyAvatar(
+  avatarUrl: string | null
+): Promise<{ ok: boolean; user: UserAccount }> {
+  const res = await requestJson<{
+    ok?: boolean;
+    user: UserAccount;
+  }>('/api/auth/me/avatar', {
+    method: 'PATCH',
+    body: JSON.stringify({ avatarUrl }),
+  });
+
+  const token = getDsbSessionToken();
+  const existing = getStoredSessionUser();
+  if (token && res.user) {
+    saveSessionStorage(token, {
+      userId: res.user.id || existing?.userId || '',
+      username: res.user.username || existing?.username || '',
+      displayName: res.user.displayName || existing?.displayName || res.user.username || '',
+      role: res.user.role || existing?.role || 'admin',
+      tag: res.user.tag || existing?.tag || '',
+      avatarUrl: res.user.avatarUrl ?? null,
+    });
+  }
+
+  return {
+    ok: Boolean(res.ok ?? true),
+    user: res.user,
+  };
+}
+
 export function logoutDsbSession(): void {
   stateMutationEpoch += 1;
   latestCommittedState = null;

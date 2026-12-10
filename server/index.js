@@ -747,6 +747,18 @@ const MAX_VISIT_LOG_ENTRIES = 20000;
 const MAX_AVATAR_URL_LENGTH = 2048;
 const MAX_AVATAR_DATA_URL_LENGTH = 550000;
 const AVATAR_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\r\n]+)$/i;
+const AVATAR_SVG_DATA_URL_RE = /^data:image\/svg\+xml;base64,([A-Za-z0-9+/=\r\n]+)$/i;
+const UNSAFE_SVG_PATTERNS = [
+  /<script\b/i,
+  /javascript\s*:/i,
+  /vbscript\s*:/i,
+  /\bon[a-z]+\s*=/i,
+  /<foreignObject\b/i,
+  /<iframe\b/i,
+  /<object\b/i,
+  /<embed\b/i,
+  /data\s*:\s*text\/html/i,
+];
 
 function sanitizeAvatarUrl(raw) {
   if (raw === undefined || raw === null) {
@@ -755,7 +767,7 @@ function sanitizeAvatarUrl(raw) {
   if (typeof raw !== 'string') {
     return {
       ok: false,
-      error: 'La foto de perfil debe ser una URL válida o una imagen JPG, PNG o WebP.',
+      error: 'La foto de perfil debe ser una URL válida o una imagen JPG, PNG, WebP o avatar SVG seguro.',
     };
   }
   const trimmed = raw.trim();
@@ -770,12 +782,56 @@ function sanitizeAvatarUrl(raw) {
         error: 'La imagen de perfil es demasiado pesada. Comprímela a menos de 400 KB.',
       };
     }
+
+    const svgMatch = trimmed.match(AVATAR_SVG_DATA_URL_RE);
+    if (svgMatch) {
+      const base64Body = svgMatch[1].replace(/[\r\n]+/g, '');
+      if (base64Body.length < 24) {
+        return {
+          ok: false,
+          error: 'El avatar SVG está vacío o es inválido.',
+        };
+      }
+      let decodedSvg = '';
+      try {
+        const buf = Buffer.from(base64Body, 'base64');
+        if (!buf.length) {
+          return { ok: false, error: 'El avatar SVG está vacío o dañado.' };
+        }
+        decodedSvg = buf.toString('utf8').trim();
+      } catch {
+        return { ok: false, error: 'El avatar SVG en base64 no es válido.' };
+      }
+
+      const normalizedSvg = decodedSvg.replace(/^<\?xml[\s\S]*?\?>\s*/i, '').trim();
+      if (
+        !/^<svg\b[^>]*>[\s\S]+<\/svg>$/i.test(normalizedSvg) ||
+        /^<svg\b[^>]*>\s*<\/svg>$/i.test(normalizedSvg)
+      ) {
+        return {
+          ok: false,
+          error: 'El avatar SVG debe contener un gráfico SVG válido y no vacío.',
+        };
+      }
+
+      for (const pattern of UNSAFE_SVG_PATTERNS) {
+        if (pattern.test(normalizedSvg)) {
+          return {
+            ok: false,
+            error: 'El avatar SVG contiene contenido inseguro o no permitido.',
+          };
+        }
+      }
+
+      return { ok: true, value: `data:image/svg+xml;base64,${base64Body}` };
+    }
+
     const match = trimmed.match(AVATAR_DATA_URL_RE);
     if (!match) {
       return {
         ok: false,
         error:
-          'Formato de imagen no permitido. Solo se aceptan imágenes JPG, PNG o WebP (no SVG).',
+          'Formato de imagen no permitido. Solo se aceptan imágenes JPG, PNG, WebP o avatares SVG seguros.',
       };
     }
     const mime = match[1].toLowerCase() === 'jpg' ? 'jpeg' : match[1].toLowerCase();
@@ -1966,6 +2022,14 @@ function encodeAccountLegacyMeta(account) {
         : 1,
     c: typeof account.createdAt === 'string' && account.createdAt ? account.createdAt : undefined,
     l: typeof account.leaderAccountId === 'string' && account.leaderAccountId ? account.leaderAccountId : undefined,
+    ...(account.avatarUrl !== undefined
+      ? {
+          av:
+            typeof account.avatarUrl === 'string' && account.avatarUrl.trim()
+              ? account.avatarUrl.trim()
+              : null,
+        }
+      : {}),
     ...(typeof account.passwordVaultEnc === 'string' &&
     account.passwordVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
       ? { pv: account.passwordVaultEnc.trim() }
@@ -1991,6 +2055,11 @@ function decodeAccountLegacyMeta(raw) {
       ...(typeof parsed.l === 'string' && parsed.l.trim()
         ? { leaderAccountId: parsed.l.trim() }
         : {}),
+      ...(parsed.av === null
+        ? { avatarUrl: null }
+        : typeof parsed.av === 'string' && parsed.av.trim()
+          ? { avatarUrl: parsed.av.trim() }
+          : {}),
       ...(typeof parsed.pv === 'string' && parsed.pv.trim().startsWith(VAULT_ENC_PREFIX)
         ? { passwordVaultEnc: parsed.pv.trim() }
         : {}),
@@ -2018,9 +2087,11 @@ function mapAuthAccountRow(row) {
         ? row.avatarUrl
         : memMeta?.avatarUrl !== undefined
           ? memMeta.avatarUrl
-          : memoryAccountAvatars.get(lookupId) ??
-            (rawId ? memoryAccountAvatars.get(rawId) : null) ??
-            null;
+          : legacyMeta?.avatarUrl !== undefined
+            ? legacyMeta.avatarUrl
+            : memoryAccountAvatars.get(lookupId) ??
+              (rawId ? memoryAccountAvatars.get(rawId) : null) ??
+              null;
 
   const resolvedDisplayName =
     (typeof row.display_name === 'string' && row.display_name.trim()) ||
@@ -2203,6 +2274,7 @@ function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
 const DSB_AUTH_META_COLUMNS = [
   'display_name',
   'tag',
+  'avatar_url',
   'active',
   'token_version',
   'created_at',
@@ -6088,6 +6160,100 @@ app.get('/api/auth/session', async (req, res) => {
     role: session.role,
     tag: session.tag,
     avatarUrl: session.avatarUrl ?? null,
+  });
+});
+
+// Self-service profile photo / custom SVG avatar update — strictly Líder (admin) and AI Manager only
+app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+
+  const session = req.dsbSession;
+  if (!isElevatedAdminRole(session.role)) {
+    await recordSecurityAlert({
+      code: 'rbac_unauthorized_attempt',
+      severity: 'high',
+      category: 'access',
+      title: 'Intento bloqueado de editar avatar de perfil sin permisos',
+      description: `${session.displayName || session.user} (${session.role}) intentó editar su foto/avatar de perfil vía PATCH /api/auth/me/avatar.`,
+      actorRole: session.role,
+      actorName: session.displayName || session.user,
+      actorTag: session.tag || null,
+      leaderAccountId: session.leaderAccountId || null,
+      ipMasked: maskIp(getClientIp(req)),
+      metadata: {
+        method: req.method,
+        path: String(req.originalUrl || req.path || '').slice(0, 160),
+        reason: 'self_avatar_edit_denied',
+      },
+    });
+    return res.status(403).json({
+      error: 'Solo los Líderes y AI Manager pueden editar fotos o avatares de perfil.',
+    });
+  }
+
+  const { avatarUrl } = req.body || {};
+  if (avatarUrl === undefined) {
+    return res.status(400).json({
+      error: 'Debes proporcionar avatarUrl (imagen válida, avatar SVG seguro o null para eliminar).',
+    });
+  }
+
+  const avatarCheck = sanitizeAvatarUrl(avatarUrl);
+  if (!avatarCheck.ok) {
+    return res.status(400).json({ error: avatarCheck.error });
+  }
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [accounts, store] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
+      const current = accounts.find((a) => a.id === session.userId);
+      if (!current || !current.active) {
+        return res.status(404).json({ error: 'Cuenta no encontrada o inactiva.' });
+      }
+
+      const nextAccount = {
+        ...current,
+        avatarUrl: avatarCheck.value,
+        updatedAt: new Date().toISOString(),
+      };
+      await persistUpdatedAuthAccount(nextAccount);
+
+      const actor = buildActorFromSession(session, session.role, 'Líder');
+      await recordActivityLog(
+        {
+          action: 'account_updated',
+          category: 'accounts',
+          ...actor,
+          leaderAccountId: session.role === 'admin' ? session.userId : null,
+          summary: `${actor.actorName} ${
+            avatarCheck.value ? 'actualizó su foto o avatar de perfil' : 'eliminó su foto de perfil'
+          }.`,
+          targetType: 'account',
+          targetId: nextAccount.id,
+          targetLabel: `${nextAccount.displayName} (@${nextAccount.username})`,
+          metadata: {
+            role: nextAccount.role,
+            avatarAction: avatarCheck.value ? 'updated' : 'cleared',
+          },
+        },
+        { store: USE_SUPABASE ? undefined : store }
+      );
+
+      const updatedAccounts = await fetchAllAuthAccounts();
+      const sanitizedUser = sanitizeAccountForClient(
+        nextAccount,
+        store.referrers || [],
+        updatedAccounts
+      );
+
+      return res.json({
+        ok: true,
+        user: sanitizedUser,
+      });
+    } catch (err) {
+      logServerError('PATCH /api/auth/me/avatar', err);
+      return res.status(503).json({ error: 'No se pudo actualizar la foto de perfil.' });
+    }
   });
 });
 

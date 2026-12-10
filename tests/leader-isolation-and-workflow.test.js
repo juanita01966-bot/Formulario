@@ -1231,4 +1231,153 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.strictEqual(kevFinal.leads.some((l) => l.id === movedLead.id), false);
     });
   });
+
+  describe('5. Profile Photo & Custom SVG Avatar Persistence + Strict Hierarchical RBAC', () => {
+    const samplePng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+    const encodeSvg = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+    const safeSvgAvatar = encodeSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><circle cx="64" cy="64" r="60" fill="#1F1711"/><circle cx="64" cy="50" r="20" fill="#C88A2B"/><path d="M28 106c6-20 22-30 36-30s30 10 36 30" fill="#C88A2B"/></svg>'
+    );
+
+    test('Líder & AI Manager update own avatar (raster PNG + safe SVG + clear) via PATCH /api/auth/me/avatar and GET /api/auth/session reflects it', async () => {
+      // 1. Líder (AdminCiprian) sets raster PNG avatar
+      const cipPngRes = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({ avatarUrl: samplePng }),
+      });
+      assert.strictEqual(cipPngRes.status, 200);
+      const cipPngBody = await cipPngRes.json();
+      assert.strictEqual(cipPngBody.ok, true);
+      assert.strictEqual(cipPngBody.user.id, ciprianId);
+      assert.strictEqual(cipPngBody.user.avatarUrl, samplePng);
+
+      const cipSessPng = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${ciprianToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(cipSessPng.avatarUrl, samplePng);
+
+      // 2. Líder (AdminCiprian) switches to safe custom SVG avatar
+      const cipSvgRes = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({ avatarUrl: safeSvgAvatar }),
+      });
+      assert.strictEqual(cipSvgRes.status, 200);
+      const cipSvgBody = await cipSvgRes.json();
+      assert.strictEqual(cipSvgBody.ok, true);
+      assert.strictEqual(cipSvgBody.user.avatarUrl, safeSvgAvatar);
+
+      const cipSessSvg = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${ciprianToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(cipSessSvg.avatarUrl, safeSvgAvatar);
+
+      // 3. AI Manager sets safe SVG avatar, then raster PNG, then verifies GET /api/auth/session
+      const aiSvgRes = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({ avatarUrl: safeSvgAvatar }),
+      });
+      assert.strictEqual(aiSvgRes.status, 200);
+      const aiSvgBody = await aiSvgRes.json();
+      assert.strictEqual(aiSvgBody.ok, true);
+      assert.strictEqual(aiSvgBody.user.role, 'ai_manager');
+      assert.strictEqual(aiSvgBody.user.avatarUrl, safeSvgAvatar);
+
+      const aiSessSvg = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${aiToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(aiSessSvg.avatarUrl, safeSvgAvatar);
+
+      // 4. Clearing avatar with null persists null
+      const aiClearRes = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({ avatarUrl: null }),
+      });
+      assert.strictEqual(aiClearRes.status, 200);
+      assert.strictEqual((await aiClearRes.json()).user.avatarUrl, null);
+
+      const aiSessCleared = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${aiToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(aiSessCleared.avatarUrl, null);
+    });
+
+    test('Malicious SVG payloads (<script>, onload=, javascript:, <foreignObject>, <iframe>, <object>, <embed>) are rejected with 400', async () => {
+      const maliciousSvgs = [
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="10" cy="10" r="5"/></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="10" cy="10" r="5" onload="alert(1)"/></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><circle cx="10" cy="10" r="5"/></a></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="50" height="50"><div>xss</div></foreignObject></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><iframe src="https://evil.example"></iframe></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><object data="https://evil.example"></object></svg>'),
+        encodeSvg('<svg xmlns="http://www.w3.org/2000/svg"><embed src="https://evil.example"/></svg>'),
+      ];
+
+      for (const badSvg of maliciousSvgs) {
+        const res = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+          method: 'PATCH',
+          headers: authJsonHeaders(ciprianToken),
+          body: JSON.stringify({ avatarUrl: badSvg }),
+        });
+        assert.strictEqual(res.status, 400, 'Expected 400 for malicious SVG on /api/auth/me/avatar');
+      }
+    });
+
+    test('Vendedor & Telemarketing receive 403 on PATCH /api/auth/me/avatar', async () => {
+      for (const [label, token] of [
+        ['Vendedor', vendKevinToken],
+        ['Telemarketing', teleKevinToken],
+      ]) {
+        const res = await fetch(`${baseUrl}/api/auth/me/avatar`, {
+          method: 'PATCH',
+          headers: authJsonHeaders(token),
+          body: JSON.stringify({ avatarUrl: safeSvgAvatar }),
+        });
+        assert.strictEqual(res.status, 403, `Expected 403 for ${label} on PATCH /api/auth/me/avatar`);
+        const body = await res.json();
+        assert.strictEqual(
+          body.error,
+          'Solo los Líderes y AI Manager pueden editar fotos o avatares de perfil.'
+        );
+      }
+    });
+
+    test('Líder updates own Vendedor avatarUrl (safe SVG) via PATCH /api/accounts/:id; another Líder gets 403', async () => {
+      // KevinyKaren (owner Líder of vendKevin) succeeds with safe SVG
+      const ownLeaderRes = await fetch(`${baseUrl}/api/accounts/${vendKevin.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ adminPassword: KEVIN_PASS, avatarUrl: safeSvgAvatar }),
+      });
+      assert.strictEqual(ownLeaderRes.status, 200);
+      const ownLeaderBody = await ownLeaderRes.json();
+      assert.strictEqual(ownLeaderBody.account.avatarUrl, safeSvgAvatar);
+
+      // Verify vendKevin's GET /api/auth/session reflects the updated avatarUrl
+      const vendSess = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${vendKevinToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(vendSess.avatarUrl, safeSvgAvatar);
+
+      // AdminCiprian (another Líder) trying to edit vendKevin -> 403
+      const foreignLeaderRes = await fetch(`${baseUrl}/api/accounts/${vendKevin.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(ciprianToken),
+        body: JSON.stringify({ adminPassword: CIPRIAN_PASS, avatarUrl: samplePng }),
+      });
+      assert.strictEqual(foreignLeaderRes.status, 403);
+
+      // Vendedor trying to edit own account via PATCH /api/accounts/:id -> 403
+      const vendSelfRes = await fetch(`${baseUrl}/api/accounts/${vendKevin.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({ avatarUrl: samplePng }),
+      });
+      assert.strictEqual(vendSelfRes.status, 403);
+    });
+  });
 });

@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { AlertTriangle, Check, Link2, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, ChevronUp, Link2, Sparkles, Trash2, Upload } from 'lucide-react';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import {
   compressAvatarFile,
   normalizeAvatarLink,
   validateAvatarUrlInput,
 } from '../../utils/avatarImageUtils';
+import { AvatarStudioBuilder } from './AvatarStudioBuilder';
 
 interface AvatarPickerFieldProps {
   name?: string;
@@ -26,8 +27,10 @@ export const AvatarPickerField: React.FC<AvatarPickerFieldProps> = ({
   const [uploading, setUploading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [driveConverted, setDriveConverted] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
 
   const isLocalDataUrl = value.startsWith('data:image/');
+  const isCustomSvgAvatar = value.startsWith('data:image/svg+xml;base64,');
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -118,10 +121,29 @@ export const AvatarPickerField: React.FC<AvatarPickerFieldProps> = ({
               {uploading ? 'Comprimiendo...' : 'Subir desde dispositivo'}
             </button>
 
+            <button
+              type="button"
+              disabled={disabled || uploading}
+              onClick={() => setStudioOpen((prev) => !prev)}
+              aria-expanded={studioOpen}
+              className={`inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                studioOpen
+                  ? 'border-[#C88A2B] bg-[#FDF6E2] text-[#5A3B08]'
+                  : 'border-[#DFCBB3] bg-white text-[#4E382B] hover:bg-[#F5E9D6]'
+              }`}
+            >
+              {studioOpen ? (
+                <ChevronUp className="h-3.5 w-3.5 text-[#9A6B16] shrink-0" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-[#C88A2B] shrink-0" />
+              )}
+              {studioOpen ? 'Ocultar creador' : 'Crear avatar'}
+            </button>
+
             {isLocalDataUrl && (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
                 <Check className="h-3 w-3 text-emerald-600 shrink-0" />
-                Foto cargada y optimizada
+                {isCustomSvgAvatar ? 'Avatar personalizado listo' : 'Foto cargada y optimizada'}
               </span>
             )}
           </div>
@@ -152,11 +174,25 @@ export const AvatarPickerField: React.FC<AvatarPickerFieldProps> = ({
             </p>
           ) : (
             <p className="text-[10.5px] text-[#7B5D4A]">
-              JPG, PNG o WebP (se recorta automáticamente a cuadrado 320×320 para máxima nitidez).
+              JPG, PNG o WebP (se recorta automáticamente a cuadrado 320×320 para máxima nitidez), o crea un avatar personalizado.
             </p>
           )}
         </div>
       </div>
+
+      {studioOpen && !disabled && (
+        <div className="pt-2 border-t border-[#E6D5BF]/80">
+          <AvatarStudioBuilder
+            compact
+            onApply={(avatarDataUrl) => {
+              setLocalError(null);
+              setDriveConverted(false);
+              onChange(avatarDataUrl);
+              setStudioOpen(false);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 };

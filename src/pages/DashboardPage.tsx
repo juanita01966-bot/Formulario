@@ -57,6 +57,7 @@ import {
   updateGift,
   updateGiftProbabilities,
   updateLead,
+  updateMyAvatar,
   updateReferralPartner,
   updateSecurityAlertStatus,
   updateSettings,
@@ -1045,7 +1046,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleUpdateAccount = async (id: string, payload: UpdateAccountPayload) => {
     const res = await updateAccount(id, payload);
     setAccountsFallback(res.accounts);
+    if (currentUser?.userId && currentUser.userId === id) {
+      const updatedSelf = res.accounts.find((acc) => acc.id === id);
+      if (updatedSelf && updatedSelf.avatarUrl !== undefined) {
+        setCurrentUser((prev) =>
+          prev ? { ...prev, avatarUrl: updatedSelf.avatarUrl ?? null } : prev
+        );
+      }
+    }
     onStateChange(res.state);
+  };
+
+  const handleUpdateMyAvatar = async (nextAvatarUrl: string | null) => {
+    const res = await updateMyAvatar(nextAvatarUrl);
+    const resolvedAvatarUrl = res.user?.avatarUrl ?? nextAvatarUrl;
+    setCurrentUser((prev) => (prev ? { ...prev, avatarUrl: resolvedAvatarUrl } : prev));
+    if (res.user) {
+      setAccountsFallback((prev) =>
+        prev.map((acc) =>
+          acc.id === res.user.id ? { ...acc, avatarUrl: resolvedAvatarUrl } : acc
+        )
+      );
+    }
+    try {
+      const fresh = await fetchAppState();
+      onStateChange(fresh.state);
+      if (Array.isArray(fresh.state.accounts) && fresh.state.accounts.length > 0) {
+        setAccountsFallback(fresh.state.accounts);
+      }
+    } catch {
+      // Periodic sync will reconcile if refresh fails
+    }
   };
 
   const handleUpdateAccountPassword = async (
@@ -1803,6 +1834,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           activeTab={activeTab}
           userRole={userRole}
           currentUser={headerUser}
+          avatarUrl={headerUser?.avatarUrl ?? currentUser?.avatarUrl ?? null}
+          onUpdateAvatar={isElevated ? handleUpdateMyAvatar : undefined}
           surfaceTheme={surfaceTheme}
           securityAlerts={appState.securityAlerts ?? []}
           openSecurityAlertsCount={openSecurityAlertsCount}

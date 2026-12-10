@@ -3,6 +3,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
   Bell,
+  Camera,
   LogOut,
   ShieldAlert,
   ShieldCheck,
@@ -16,6 +17,7 @@ import type {
 import { getRoleTheme } from './roleTheme';
 import { RoleEmblemBadge } from './RoleEmblem';
 import { DashboardNavDock } from './DashboardNavDock';
+import { ProfileAvatarModal } from './ProfileAvatarModal';
 import {
   DEFAULT_SURFACE_THEME,
   SURFACE_THEMES,
@@ -47,6 +49,8 @@ export interface DashboardHeaderProps {
   activeTab?: DashboardTab;
   userRole?: UserRole;
   currentUser?: DashboardSessionUser | null;
+  avatarUrl?: string | null;
+  onUpdateAvatar?: (avatarUrl: string | null) => Promise<void>;
   surfaceTheme?: DashboardSurfaceTheme;
   openSecurityAlertsCount?: number;
   criticalSecurityAlertsCount?: number;
@@ -225,11 +229,23 @@ function formatAlertActorTag(alert: SecurityAlert): string {
   return parts.length > 0 ? parts.join(' · ') : 'Sistema';
 }
 
+function getInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return 'US';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
+
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   leads,
   activeTab,
   userRole = 'admin',
   currentUser,
+  avatarUrl,
+  onUpdateAvatar,
   surfaceTheme = DEFAULT_SURFACE_THEME,
   securityAlerts,
   onSurfaceThemeChange,
@@ -241,12 +257,17 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 }) => {
   const [bellOpen, setBellOpen] = useState(false);
   const [bellHovered, setBellHovered] = useState(false);
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const bellContainerRef = useRef<HTMLDivElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
   const theme = getRoleTheme(userRole);
   const isDarkSurface = surfaceTheme !== 'porcelain';
   const greetingName = (currentUser?.displayName || currentUser?.username || '').trim();
+  const effectiveAvatarUrl = (avatarUrl !== undefined ? avatarUrl : currentUser?.avatarUrl) ?? null;
+  const userInitials = useMemo(() => getInitials(greetingName), [greetingName]);
+  const canEditOwnAvatar =
+    (userRole === 'admin' || userRole === 'ai_manager') && Boolean(onUpdateAvatar);
   const pendingLeads = useMemo(
     () =>
       leads.filter(
@@ -339,25 +360,98 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       <div className="mx-auto max-w-6xl px-3 sm:px-6 py-2.5 sm:py-3">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-4">
-          {/* LEFT: Ciprian Medallion + Dashboard Operativo + Adjacent Free Rank + Hola {greetingName} */}
+          {/* LEFT: User Profile Avatar Medallion + Dashboard Operativo + Adjacent Free Rank + Hola {greetingName} */}
           <div className="col-start-1 row-start-1 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <motion.div
-              whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
-              transition={{ duration: 0.3 }}
-              className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md"
-              style={{
-                background: theme.headerStrip,
-                boxShadow: isDarkSurface
-                  ? '0 6px 16px -6px rgba(0,0,0,0.65)'
-                  : `0 6px 16px -6px ${theme.glowRgba}`,
-              }}
-            >
-              <img
-                src="/images/logo%20ciprian.png"
-                alt="Dashboard Operativo"
-                className="h-full w-full rounded-full object-cover bg-white"
-              />
-            </motion.div>
+            {canEditOwnAvatar ? (
+              <motion.button
+                type="button"
+                whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => setIsAvatarModalOpen(true)}
+                title="Cambiar foto de perfil o avatar"
+                aria-label="Cambiar foto de perfil o avatar"
+                className="group relative flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                style={{
+                  background: theme.headerStrip,
+                  boxShadow: isDarkSurface
+                    ? '0 6px 16px -6px rgba(0,0,0,0.65)'
+                    : `0 6px 16px -6px ${theme.glowRgba}`,
+                }}
+              >
+                <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+                  {effectiveAvatarUrl ? (
+                    <img
+                      src={effectiveAvatarUrl}
+                      alt={greetingName || 'Perfil'}
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <span
+                      data-preserve-surface="true"
+                      className="flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider text-[#F7DC88] select-none"
+                      style={{
+                        background:
+                          userRole === 'ai_manager'
+                            ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
+                            : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
+                      }}
+                    >
+                      {userInitials}
+                    </span>
+                  )}
+                  <span
+                    aria-hidden="true"
+                    data-preserve-surface="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-black/45 text-[#FFF8E7] opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  >
+                    <Camera className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  data-preserve-surface="true"
+                  className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-4 w-4 sm:h-[18px] sm:w-[18px] items-center justify-center rounded-full bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#9A7222] text-[#17120A] ring-1.5 ring-[#121015] shadow-sm"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </span>
+              </motion.button>
+            ) : (
+              <div
+                className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none"
+                style={{
+                  background: theme.headerStrip,
+                  boxShadow: isDarkSurface
+                    ? '0 6px 16px -6px rgba(0,0,0,0.65)'
+                    : `0 6px 16px -6px ${theme.glowRgba}`,
+                }}
+              >
+                {effectiveAvatarUrl ? (
+                  <img
+                    src={effectiveAvatarUrl}
+                    alt={greetingName || 'Perfil'}
+                    className="h-full w-full rounded-full object-cover"
+                  />
+                ) : (
+                  <span
+                    data-preserve-surface="true"
+                    className="flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider text-[#F7DC88] select-none"
+                    style={{
+                      background:
+                        userRole === 'vendedor'
+                          ? 'linear-gradient(135deg, #23301D 0%, #141C10 100%)'
+                          : userRole === 'telemarketing'
+                            ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
+                            : userRole === 'ai_manager'
+                              ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
+                              : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
+                    }}
+                  >
+                    {userInitials}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap md:flex-nowrap">
@@ -743,6 +837,17 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           />
         )}
       </div>
+
+      {canEditOwnAvatar && onUpdateAvatar && (
+        <ProfileAvatarModal
+          isOpen={isAvatarModalOpen}
+          onClose={() => setIsAvatarModalOpen(false)}
+          currentAvatarUrl={effectiveAvatarUrl}
+          userName={greetingName}
+          userRole={userRole}
+          onSaveAvatar={onUpdateAvatar}
+        />
+      )}
     </header>
   );
 };
