@@ -340,7 +340,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                               <a
                                 href={cleanTel ? `tel:${cleanTel}` : undefined}
-                                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-orange-300/75 bg-orange-50/80 px-2.5 py-1 text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors"
+                                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-orange-300/75 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors"
                               >
                                 <Phone className="h-3 w-3 shrink-0 text-orange-600" />
                                 <span>Llamar</span>

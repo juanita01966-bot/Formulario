@@ -220,10 +220,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
               </div>
 
               {/* Tabs */}
-              <div
-                data-dsb-segmented="true"
-                className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E6D5BF] bg-[#FAF4EA]/85 p-1"
-              >
+              <div className="dsb-glass-subtle grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E6D5BF] p-1">
                 <button
                   type="button"
                   disabled={saving}
@@ -348,7 +345,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
                           type="button"
                           disabled={saving || compressing}
                           onClick={handleRemoveAvatar}
-                          className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/80 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/85 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           Quitar foto
@@ -396,7 +393,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
                         type="button"
                         disabled={saving}
                         onClick={handleRemoveAvatar}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/80 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-50"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-300/80 bg-rose-50/85 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Quitar avatar actual

@@ -1247,7 +1247,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleSaveModal}
-              className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-3xl bg-[#FFFDF9] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
+              className="dsb-glass-strong w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFE3D2]">
                 <h3 className="font-serif text-lg sm:text-xl font-bold text-[#22150E]">

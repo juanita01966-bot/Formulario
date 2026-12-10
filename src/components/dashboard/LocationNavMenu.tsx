@@ -88,7 +88,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
     if (!open) return;
     const btn = buttonRef.current;
     if (btn && typeof document !== 'undefined') {
-      const themeRoot = btn.closest('.dsb-theme-root') as HTMLElement | null;
+      const themeRoot = (btn.closest('.dsb-theme-root') ?? document.querySelector('.dsb-theme-root')) as HTMLElement | null;
       setPortalTarget(themeRoot || document.body);
     }
     updatePosition();
@@ -279,7 +279,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setOpen(false)}
-              className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/75 px-3 py-2 text-left transition-all hover:bg-emerald-100 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
+              className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 text-left transition-all hover:bg-emerald-100 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
@@ -305,7 +305,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setOpen(false)}
-              className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-sky-200/80 bg-sky-50/75 px-3 py-2 text-left transition-all hover:bg-sky-100 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
+              className="group flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-sky-200/80 bg-sky-50/85 px-3 py-2 text-left transition-all hover:bg-sky-100 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span

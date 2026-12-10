@@ -128,7 +128,7 @@ export const AvatarPickerField: React.FC<AvatarPickerFieldProps> = ({
               aria-expanded={studioOpen}
               className={`inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                 studioOpen
-                  ? 'border-[#C88A2B] bg-[#FDF6E2] text-[#5A3B08]'
+                  ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08]'
                   : 'border-[#DFCBB3] bg-white text-[#4E382B] hover:bg-[#F5E9D6]'
               }`}
             >

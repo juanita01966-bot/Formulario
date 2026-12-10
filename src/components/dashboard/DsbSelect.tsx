@@ -206,7 +206,7 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
     if (!open) return;
     const btn = buttonRef.current;
     if (btn && typeof document !== 'undefined') {
-      const themeRoot = btn.closest('.dsb-theme-root') as HTMLElement | null;
+      const themeRoot = (btn.closest('.dsb-theme-root') ?? document.querySelector('.dsb-theme-root')) as HTMLElement | null;
       setPortalTarget(themeRoot || document.body);
     }
     updatePosition();

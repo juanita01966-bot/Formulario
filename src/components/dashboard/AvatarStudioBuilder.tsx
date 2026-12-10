@@ -547,7 +547,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
   return (
     <div className={compact ? 'space-y-4' : 'space-y-5'}>
       {/* Live preview + quick apply bar */}
-      <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-[#E6D5BF] bg-[#FAF4EA]/85 p-3.5 sm:p-4">
+      <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-[#E6D5BF] bg-[#FAF4EA]/80 p-3.5 sm:p-4">
         <div
           data-preserve-surface="true"
           className="relative shrink-0 rounded-full p-1 bg-gradient-to-tr from-[#9E6F16] via-[#F4CA73] to-[#C88A2B] shadow-[0_12px_28px_-8px_rgba(184,134,30,0.45)]"
@@ -599,7 +599,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                 onClick={() => handleSelectPreset(preset)}
                 className={`group flex flex-col items-center gap-1.5 rounded-2xl border p-2 text-center transition-all cursor-pointer disabled:opacity-60 ${
                   isSelected
-                    ? 'border-[#C88A2B] bg-[#FDF6E2] ring-2 ring-[#C88A2B]/35 shadow-sm'
+                    ? 'border-[#C88A2B] bg-[#FFF8E7] ring-2 ring-[#C88A2B]/35 shadow-sm'
                     : 'border-[#E6D5BF] bg-white/80 hover:border-[#C88A2B]/60'
                 }`}
               >
@@ -635,7 +635,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                   onClick={() => updateTrait('background', bg.id)}
                   className={`flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition-all cursor-pointer ${
                     selected
-                      ? 'border-[#C88A2B] bg-[#FDF6E2] ring-1 ring-[#C88A2B]/40'
+                      ? 'border-[#C88A2B] bg-[#FFF8E7] ring-1 ring-[#C88A2B]/40'
                       : 'border-[#E6D5BF] bg-white/80 hover:border-[#C88A2B]/50'
                   }`}
                 >
@@ -700,7 +700,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                   onClick={() => updateTrait('hairStyle', style.id)}
                   className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
                     selected
-                      ? 'border-[#C88A2B] bg-[#FDF6E2] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
+                      ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
                       : 'border-[#E6D5BF] bg-white/80 text-[#4E382B] hover:border-[#C88A2B]/50'
                   }`}
                 >
@@ -768,7 +768,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                   onClick={() => updateTrait('accessory', acc.id)}
                   className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
                     selected
-                      ? 'border-[#C88A2B] bg-[#FDF6E2] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
+                      ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
                       : 'border-[#E6D5BF] bg-white/80 text-[#4E382B] hover:border-[#C88A2B]/50'
                   }`}
                 >
@@ -795,7 +795,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                   onClick={() => updateTrait('expression', expr.id)}
                   className={`rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
                     selected
-                      ? 'border-[#C88A2B] bg-[#FDF6E2] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
+                      ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
                       : 'border-[#E6D5BF] bg-white/80 text-[#4E382B] hover:border-[#C88A2B]/50'
                   }`}
                 >

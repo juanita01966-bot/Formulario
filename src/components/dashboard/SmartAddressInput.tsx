@@ -670,7 +670,7 @@ export const SmartAddressInput: React.FC<SmartAddressInputProps> = ({
                           onMouseEnter={() => setActiveIndex(idx)}
                           onClick={() => handleSelectSuggestion(item)}
                           className={`flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
-                            isActive ? 'bg-sky-50/90' : 'hover:bg-slate-50/80'
+                            isActive ? 'bg-sky-50/90' : 'hover:bg-slate-50'
                           }`}
                         >
                           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -797,7 +797,7 @@ export const SmartAddressInput: React.FC<SmartAddressInputProps> = ({
 
       {/* Live Preview & Pin Check */}
       {showPreview && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-50/85 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-50 px-3 py-2">
           <div className="flex items-start gap-2 min-w-0 flex-1">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" />
             <div className="min-w-0 flex-1">

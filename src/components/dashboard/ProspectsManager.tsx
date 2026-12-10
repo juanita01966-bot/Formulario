@@ -2033,7 +2033,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasDemo
                                   ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/75'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
                               }`}
                             >
                               {hasDemo ? (
@@ -2061,7 +2061,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasOrder
                                   ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/75'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
                               }`}
                             >
                               {hasOrder ? (
@@ -2448,7 +2448,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <div
                             role="group"
                             aria-label="Etapa Cita o En Reposo"
-                            className="grid grid-cols-2 sm:inline-flex items-center rounded-xl p-1 border border-[#DFCBB3]/85 bg-[#FAF3E8]/85 w-full sm:w-auto"
+                            className="grid grid-cols-2 sm:inline-flex items-center rounded-xl p-1 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80 w-full sm:w-auto"
                           >
                             <button
                               type="button"
@@ -2511,7 +2511,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasDemo
                                   ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/75'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
                               }`}
                             >
                               {hasDemo ? (
@@ -2539,7 +2539,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasOrder
                                   ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/75'
+                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
                               }`}
                             >
                               {hasOrder ? (
@@ -2758,7 +2758,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl bg-[#FFFDF9] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -2851,7 +2851,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 />
               </div>
 
-              <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 text-xs text-amber-950 space-y-1.5">
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/85 p-3 sm:p-3.5 text-xs text-amber-950 space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-[#8C3318]">
                   <ShieldCheck className="h-4 w-4 shrink-0" />
                   <span>Bloqueo para verificación del Líder</span>
@@ -3082,7 +3082,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleManualSubmit}
-              className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl bg-[#FFFDF9] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
+              className="dsb-glass-strong w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
             >
               {/* Modal Title */}
               <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#E6D5BF]/70">
@@ -3110,7 +3110,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
               {/* 0. 3-Step Cascading Assignment: Líder -> Vendedor -> Embajador */}
               {(isAiManager || isLeader) && (
-                <div className="rounded-2xl border border-[#C88A2B]/50 bg-[#FAF3E8]/85 p-3.5 space-y-2.5">
+                <div className="rounded-2xl border border-[#C88A2B]/50 bg-[#FAF3E8]/80 p-3.5 space-y-2.5">
                   {isAiManager && (
                     <div className="space-y-1">
                       <label

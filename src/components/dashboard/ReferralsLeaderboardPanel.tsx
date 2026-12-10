@@ -213,7 +213,7 @@ const CATEGORY_BADGE_MAP: Record<string, { label: string; className: string }> =
   cita: { label: 'Cita', className: 'bg-rose-50 text-rose-800 border-rose-200' },
   demo: { label: 'Demo', className: 'bg-sky-50 text-sky-800 border-sky-200' },
   orden: { label: 'Orden', className: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  ambas: { label: 'Demo + Orden', className: 'bg-teal-50 text-teal-800 border-teal-200' },
+  ambas: { label: 'Demo + Orden', className: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
 };
 
 function sanitizePrizeRule(raw?: Partial<ReferralPrizeRule> | null): ReferralPrizeRule {
@@ -2508,7 +2508,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleSaveEdit}
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] bg-[#FFFDF9] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                 <div className="min-w-0">

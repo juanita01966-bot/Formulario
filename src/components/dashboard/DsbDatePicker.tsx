@@ -90,7 +90,7 @@ export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
     if (!open) return;
     const anchor = triggerWrapRef.current || buttonRef.current;
     if (anchor && typeof document !== 'undefined') {
-      const themeRoot = anchor.closest('.dsb-theme-root') as HTMLElement | null;
+      const themeRoot = (anchor.closest('.dsb-theme-root') ?? document.querySelector('.dsb-theme-root')) as HTMLElement | null;
       setPortalTarget(themeRoot || document.body);
     }
     updatePosition();
