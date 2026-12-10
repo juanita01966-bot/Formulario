@@ -71,6 +71,7 @@ import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import type { KpiFilterKey } from './KpiGrid';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
+import { SmartAddressInput } from './SmartAddressInput';
 import { getRoleTheme } from './roleTheme';
 
 export type LeadUpdatePayload = UpdateLeadPayload;
@@ -345,9 +346,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualName, setManualName] = useState('');
   const [manualPhone, setManualPhone] = useState('');
   const [manualAddress, setManualAddress] = useState('');
+  const [manualAddressCoords, setManualAddressCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [manualGiftId, setManualGiftId] = useState(defaultGiftId);
   const [manualReferrerKey, setManualReferrerKey] = useState('');
   // Optional Qualification fields
+  const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [manualPreferredSlot, setManualPreferredSlot] = useState<TimeSlot | null>(null);
   const [manualDecisionMaker, setManualDecisionMaker] = useState<HouseholdRoleOption | null>(null);
@@ -1238,8 +1241,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualName('');
     setManualPhone('');
     setManualAddress('');
+    setManualAddressCoords(null);
     setManualGiftId(defaultGiftId);
     setManualReferrerKey('');
+    setManualUsCredit(null);
     setManualWhoCooks(null);
     setManualPreferredSlot(null);
     setManualDecisionMaker(null);
@@ -1253,6 +1258,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setNewEventDate('');
     setNewEventLocation('');
     setCreateEventError(null);
+  };
+
+  const closeManualModal = () => {
+    if (manualSubmitting) return;
+    resetManualForm();
+    setManualOpen(false);
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -1306,12 +1317,38 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           : manualGoldenTicketArticle.trim() || null
         : null;
 
+    const creditMeta =
+      manualUsCredit === 'yes'
+        ? {
+            usCreditEstablished: 'yes' as const,
+            usCreditLabel: 'Sí, crédito establecido en EE. UU.',
+            tier: 'alto' as const,
+            score: 90,
+          }
+        : manualUsCredit === 'building'
+          ? {
+              usCreditEstablished: 'building' as const,
+              usCreditLabel: 'En proceso de construir crédito',
+              tier: 'medio' as const,
+              score: 62,
+            }
+          : manualUsCredit === 'no'
+            ? {
+                usCreditEstablished: 'no' as const,
+                usCreditLabel: 'Sin historial de crédito en EE. UU.',
+                tier: 'basico' as const,
+                score: 30,
+              }
+            : null;
+
     const hasAnyQualField =
       manualWhoCooks !== null ||
       manualPreferredSlot !== null ||
       manualDecisionMaker !== null ||
       manualUsesGoldenTicket !== null ||
-      Boolean(resolvedGoldenArticle);
+      Boolean(resolvedGoldenArticle) ||
+      creditMeta !== null ||
+      manualAddressCoords !== null;
 
     const qualificationPayload: Partial<LeadQualification> | null = hasAnyQualField
       ? {
@@ -1320,6 +1357,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           decisionMaker: manualDecisionMaker,
           usesGoldenTicket: manualUsesGoldenTicket,
           goldenTicketArticle: resolvedGoldenArticle,
+          ...(creditMeta ?? {}),
+          ...(manualAddressCoords ? { addressCoords: manualAddressCoords } : {}),
         }
       : null;
 
@@ -2181,7 +2220,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <MessageCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                             <span>WhatsApp</span>
                           </a>
-                          <LocationNavMenu address={lead.address} size="sm" />
+                          <LocationNavMenu
+                            address={lead.address}
+                            coords={lead.qualification?.addressCoords}
+                            size="sm"
+                          />
 
                           {isLeader && (
                             <button
@@ -2915,7 +2958,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/60 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
-            onClick={() => !manualSubmitting && setManualOpen(false)}
+            onClick={closeManualModal}
           >
             <motion.form
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -2941,7 +2984,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <button
                   type="button"
                   disabled={manualSubmitting}
-                  onClick={() => setManualOpen(false)}
+                  onClick={closeManualModal}
                   aria-label="Cerrar modal"
                   className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full p-1 text-[#7B5D4A] hover:bg-[#FAF3E8] cursor-pointer"
                 >
@@ -3190,12 +3233,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <label className="block text-xs font-semibold text-[#594133] mb-1">
                   Dirección
                 </label>
-                <input
-                  type="text"
+                <SmartAddressInput
                   value={manualAddress}
-                  onChange={(e) => setManualAddress(e.target.value)}
-                  placeholder="Ej. 120 Main St, Dallas TX 75201"
-                  className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm focus:bg-white focus:border-[#B84A27] focus:outline-none"
+                  coords={manualAddressCoords}
+                  onChange={(addr, coords) => {
+                    setManualAddress(addr);
+                    setManualAddressCoords(coords ?? null);
+                  }}
                 />
               </div>
 
@@ -3298,6 +3342,56 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <span className="rounded-full bg-white/80 border border-[#DFCBB3] px-2 py-0.5 text-[10px] font-bold text-[#7B5D4A]">
                     Opcional
                   </span>
+                </div>
+
+                {/* Historial de crédito en EE. UU. (Potencial) */}
+                <div className="space-y-1.5">
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    Historial de crédito en EE. UU. (Potencial)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        {
+                          value: 'yes' as const,
+                          label: 'Sí · Buen Crédito (Alto / VIP)',
+                          activeClass:
+                            'bg-emerald-600 text-white border-emerald-500 shadow-xs',
+                        },
+                        {
+                          value: 'building' as const,
+                          label: 'En proceso / Construyendo (Medio)',
+                          activeClass:
+                            'bg-amber-500 text-white border-amber-400 shadow-xs',
+                        },
+                        {
+                          value: 'no' as const,
+                          label: 'Sin historial aún (Básico)',
+                          activeClass:
+                            'bg-slate-600 text-white border-slate-500 shadow-xs',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = manualUsCredit === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setManualUsCredit(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                            active
+                              ? opt.activeClass
+                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* ¿Quién cocina en la casa? */}
@@ -3514,7 +3608,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <button
                   type="button"
                   disabled={manualSubmitting}
-                  onClick={() => setManualOpen(false)}
+                  onClick={closeManualModal}
                   className="min-h-[44px] w-full sm:w-auto rounded-full px-4 py-2 text-xs font-semibold text-[#6E5341] hover:bg-[#FAF3E8] cursor-pointer"
                 >
                   Cancelar

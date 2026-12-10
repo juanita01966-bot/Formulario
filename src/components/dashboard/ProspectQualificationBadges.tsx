@@ -56,6 +56,7 @@ function getUsCreditBadge(lead: Lead): {
   label: string;
   title: string;
   className: string;
+  preserveSurface?: boolean;
 } | null {
   const q = lead.qualification;
   if (!q) return null;
@@ -65,30 +66,32 @@ function getUsCreditBadge(lead: Lead): {
 
   if (status === 'yes') {
     return {
-      label: 'Crédito EE. UU.: Establecido',
-      title: rawLabel || 'Crédito establecido en EE. UU.',
-      className: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+      label: 'Buen Crédito · Alto potencial (VIP)',
+      title: rawLabel || 'Buen crédito establecido en EE. UU. · Alto potencial (VIP)',
+      className:
+        'border-amber-300/75 bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 font-bold text-white shadow-[0_4px_12px_-4px_rgba(5,150,105,0.45)]',
+      preserveSurface: true,
     };
   }
   if (status === 'building') {
     return {
-      label: 'Crédito EE. UU.: En construcción',
-      title: rawLabel || 'Construyendo crédito en EE. UU.',
-      className: 'bg-amber-50 border-amber-200 text-amber-900',
+      label: 'Construyendo crédito · Potencial medio',
+      title: rawLabel || 'Construyendo crédito en EE. UU. · Potencial medio',
+      className: 'border-amber-300/85 bg-amber-50 font-bold text-amber-950',
     };
   }
   if (status === 'no') {
     return {
-      label: 'Crédito EE. UU.: Sin establecer',
-      title: rawLabel || 'Sin crédito establecido en EE. UU.',
-      className: 'bg-stone-100 border-stone-300 text-stone-700',
+      label: 'Sin historial de crédito · Básico',
+      title: rawLabel || 'Sin historial de crédito en EE. UU. · Básico',
+      className: 'border-slate-300 bg-slate-100 font-semibold text-slate-700',
     };
   }
   if (rawLabel) {
     return {
       label: rawLabel,
       title: rawLabel,
-      className: 'bg-[#FAF3E8] border-[#EAD9C2] text-[#4E382B]',
+      className: 'border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B]',
     };
   }
   return null;
@@ -141,12 +144,11 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const hasCedeGoldenTicket = typeof q?.cedeGoldenTicket === 'boolean';
 
   // Legacy fallback summary fields only if no structured web/new fields were captured
-  const hasStructuredQual = Boolean(
+  const hasSecondaryQual = Boolean(
     whoCooksLabel ||
       preferredSlotLabel ||
       decisionMakerLabel ||
       hasGoldenTicketInfo ||
-      usCredit ||
       hasIsClient ||
       hasKnowsBrand ||
       hasProductRating ||
@@ -154,6 +156,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       healthyEatingInterest ||
       hasCedeGoldenTicket
   );
+  const hasStructuredQual = Boolean(hasSecondaryQual || usCredit);
   const legacySummaries =
     !hasStructuredQual && q
       ? [q.creditProfile, q.housingStatus, q.investmentPriority]
@@ -168,7 +171,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
   return (
     <div className={`min-w-0 max-w-full ${compact ? 'space-y-1.5' : 'space-y-2'}`}>
-      {/* Primary Context Row: Source Pill + Scheduled Appointment Pill */}
+      {/* Primary Context Row: Source Pill + Credit / Potential Pill + Scheduled Appointment Pill */}
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         {isEventLead ? (
           <span
@@ -184,6 +187,17 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
           >
             <Globe className={`${iconClass} opacity-75`} />
             <span>Prospecto General</span>
+          </span>
+        )}
+
+        {usCredit && (
+          <span
+            title={usCredit.title}
+            data-preserve-surface={usCredit.preserveSurface ? 'true' : undefined}
+            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border leading-snug ${usCredit.className} ${pillPadding}`}
+          >
+            <CreditCard className={iconClass} />
+            <span className="min-w-0 break-words">{usCredit.label}</span>
           </span>
         )}
 
@@ -215,7 +229,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       </div>
 
       {/* Qualification Details: New Operational Fields + Legacy Web Quiz Fields */}
-      {(hasStructuredQual || legacySummaries.length > 0) && (
+      {(hasSecondaryQual || legacySummaries.length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {/* New Qualification Fields */}
           {whoCooksLabel && (
@@ -270,16 +284,6 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
           )}
 
           {/* Old Web Qualification Fields */}
-          {usCredit && (
-            <span
-              title={usCredit.title}
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border font-semibold leading-snug ${usCredit.className} ${pillPadding}`}
-            >
-              <CreditCard className={iconClass} />
-              <span className="min-w-0 break-words">{usCredit.label}</span>
-            </span>
-          )}
-
           {hasIsClient && (
             <span
               className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border font-semibold leading-snug ${

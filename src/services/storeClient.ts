@@ -3093,6 +3093,52 @@ export async function aiManagerUpdateAccountCredentials(
   }
 }
 
+export async function aiManagerRevealAccountPassword(
+  accountId: string
+): Promise<{
+  ok: boolean;
+  id: string;
+  username: string;
+  role: UserRole;
+  password: string | null;
+  captured: boolean;
+}> {
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      id: string;
+      username: string;
+      role: UserRole;
+      password: string | null;
+      captured: boolean;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/reveal-password`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    return {
+      ok: Boolean(res.ok ?? true),
+      id: String(res.id || accountId),
+      username: String(res.username || ''),
+      role: res.role || 'vendedor',
+      password: typeof res.password === 'string' && res.password.length > 0 ? res.password : null,
+      captured: Boolean(res.captured && typeof res.password === 'string' && res.password.length > 0),
+    };
+  } catch (err) {
+    if (err instanceof DsbAuthError || err instanceof ApiValidationError) {
+      throw err;
+    }
+    const localAcc = latestCommittedState?.accounts?.find((a) => a.id === accountId);
+    return {
+      ok: false,
+      id: localAcc?.id || accountId,
+      username: localAcc?.username || '',
+      role: localAcc?.role || 'vendedor',
+      password: null,
+      captured: false,
+    };
+  }
+}
+
 export async function aiManagerRevokeSessions(
   id: string
 ): Promise<{ ok: boolean; account: UserAccount; state: AppState; message: string }> {

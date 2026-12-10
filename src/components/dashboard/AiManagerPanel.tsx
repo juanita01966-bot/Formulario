@@ -4,10 +4,12 @@ import {
   Activity,
   AlertTriangle,
   ArrowRightLeft,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Crown,
   Database,
   Download,
@@ -53,6 +55,7 @@ import {
   aiManagerPurgeAlerts,
   aiManagerReassignAccountLeader,
   aiManagerReassignEmbajador,
+  aiManagerRevealAccountPassword,
   aiManagerRevokeSessions,
   aiManagerUpdateAccountCredentials,
   createAccount,
@@ -224,6 +227,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [roleFilter, setRoleFilter] = useState<AccountFilterRole>('all');
   const [otherAccountsPage, setOtherAccountsPage] = useState(1);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [revealedPasswords, setRevealedPasswords] = useState<
+    Record<string, { password: string | null; captured: boolean }>
+  >({});
+  const [revealingPasswordId, setRevealingPasswordId] = useState<string | null>(null);
+  const [copiedPasswordId, setCopiedPasswordId] = useState<string | null>(null);
   const [selectedLeaderTargets, setSelectedLeaderTargets] = useState<Record<string, string>>({});
   const [reassigningLeaderId, setReassigningLeaderId] = useState<string | null>(null);
   const [confirmLeaderReassign, setConfirmLeaderReassign] = useState<{
@@ -695,6 +703,127 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
+  const clearRevealedPassword = useCallback((accountId: string) => {
+    setRevealedPasswords((prev) => {
+      if (!(accountId in prev)) return prev;
+      const next = { ...prev };
+      delete next[accountId];
+      return next;
+    });
+    setCopiedPasswordId((prev) => (prev === accountId ? null : prev));
+  }, []);
+
+  const handleToggleRevealPassword = async (acc: UserAccount) => {
+    if (acc.id in revealedPasswords) {
+      clearRevealedPassword(acc.id);
+      return;
+    }
+    if (revealingPasswordId === acc.id) return;
+    setRevealingPasswordId(acc.id);
+    try {
+      const res = await aiManagerRevealAccountPassword(acc.id);
+      setRevealedPasswords((prev) => ({
+        ...prev,
+        [acc.id]: {
+          password: res.password ?? null,
+          captured: Boolean(res.captured && res.password),
+        },
+      }));
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo consultar la clave de la cuenta.'
+      );
+    } finally {
+      setRevealingPasswordId((prev) => (prev === acc.id ? null : prev));
+    }
+  };
+
+  const handleCopyRevealedPassword = async (accountId: string, password: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(password);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = password;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopiedPasswordId(accountId);
+      window.setTimeout(() => {
+        setCopiedPasswordId((prev) => (prev === accountId ? null : prev));
+      }, 1800);
+    } catch {
+      showToast('error', 'No se pudo copiar la contraseña al portapapeles.');
+    }
+  };
+
+  const renderRevealedPasswordRow = (accountId: string) => {
+    const revealed = revealedPasswords[accountId];
+    if (!revealed) return null;
+
+    const isCopied = copiedPasswordId === accountId;
+
+    return (
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs ${
+          revealed.captured && revealed.password
+            ? 'border-[#C8962E]/35 bg-[#C8962E]/10'
+            : 'border-slate-400/25 bg-black/[0.04]'
+        }`}
+      >
+        {revealed.captured && revealed.password ? (
+          <>
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A5610] shrink-0">
+                Clave:
+              </span>
+              <code className="rounded-lg border border-[#C8962E]/30 bg-white/80 px-2 py-0.5 font-mono text-xs font-bold text-[#22150E] select-all break-all">
+                {revealed.password}
+              </code>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCopyRevealedPassword(accountId, revealed.password!)}
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              >
+                {isCopied ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
+                <span>{isCopied ? 'Copiado' : 'Copiar'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => clearRevealedPassword(accountId)}
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#C8962E]/30 bg-white/70 px-2 py-1 text-[11px] font-bold text-[#6B5447] hover:bg-white transition-colors cursor-pointer"
+              >
+                <EyeOff className="h-3 w-3 shrink-0" />
+                <span>Ocultar</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="text-[11px] italic text-[#6B5447] leading-snug">
+              Disponible al próximo inicio de sesión o al cambiar contraseña
+            </span>
+            <button
+              type="button"
+              onClick={() => clearRevealedPassword(accountId)}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-slate-400/30 bg-white/60 px-2 py-0.5 text-[10.5px] font-bold text-[#6B5447] hover:bg-white transition-colors cursor-pointer shrink-0"
+            >
+              <EyeOff className="h-3 w-3 shrink-0" />
+              <span>Ocultar</span>
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
+
   // Handlers: Admins & Accounts
   const openEditCredentialsModal = (acc: UserAccount) => {
     setEditingAccount(acc);
@@ -753,6 +882,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     setSavingEditCreds(true);
     try {
       const res = await aiManagerUpdateAccountCredentials(editingAccount.id, payload);
+      clearRevealedPassword(editingAccount.id);
       onStateUpdated(res.state);
       showToast('success', res.message || `Credenciales actualizadas para ${editingAccount.displayName}.`);
       setEditingAccount(null);
@@ -1019,6 +1149,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     setSavingSelf(true);
     try {
       const res = await aiManagerUpdateAccountCredentials(targetId, payload);
+      clearRevealedPassword(targetId);
       onStateUpdated(res.state);
       if (res.sessionToken) {
         onSessionTokenUpdated?.(res.sessionToken, res.account?.username || cleanUser);
@@ -1560,7 +1691,28 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                           </div>
                         </div>
 
+                        {renderRevealedPasswordRow(admin.id)}
+
                         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#C8962E]/15">
+                          <button
+                            type="button"
+                            disabled={isBusy || revealingPasswordId === admin.id}
+                            onClick={() => void handleToggleRevealPassword(admin)}
+                            className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              admin.id in revealedPasswords
+                                ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
+                                : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
+                            }`}
+                          >
+                            {revealingPasswordId === admin.id ? (
+                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                            ) : admin.id in revealedPasswords ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                            {admin.id in revealedPasswords ? 'Ocultar' : 'Ver clave'}
+                          </button>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -1708,6 +1860,25 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                             <button
                               type="button"
+                              disabled={isBusy || revealingPasswordId === acc.id}
+                              onClick={() => void handleToggleRevealPassword(acc)}
+                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                acc.id in revealedPasswords
+                                  ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
+                                  : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
+                              }`}
+                            >
+                              {revealingPasswordId === acc.id ? (
+                                <RefreshCw className="h-3 w-3 animate-spin" />
+                              ) : acc.id in revealedPasswords ? (
+                                <EyeOff className="h-3 w-3" />
+                              ) : (
+                                <Eye className="h-3 w-3" />
+                              )}
+                              {acc.id in revealedPasswords ? 'Ocultar' : 'Ver clave'}
+                            </button>
+                            <button
+                              type="button"
                               disabled={isBusy}
                               onClick={() => openEditCredentialsModal(acc)}
                               className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
@@ -1739,6 +1910,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             </button>
                           </div>
                         </div>
+
+                        {renderRevealedPasswordRow(acc.id)}
 
                         {/* 1-Click Leader Reassignment Control */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15">

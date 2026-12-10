@@ -587,7 +587,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               <span>WhatsApp</span>
                             </a>
                           )}
-                          <LocationNavMenu address={lead.address} size="sm" />
+                          <LocationNavMenu
+                            address={lead.address}
+                            coords={lead.qualification?.addressCoords}
+                            size="sm"
+                          />
                         </div>
                       </div>
 

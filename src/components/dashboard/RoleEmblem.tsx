@@ -350,7 +350,7 @@ export interface RoleEmblemBadgeProps {
   tag?: string | null;
   avatarUrl?: string | null;
   displayName?: string | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   showCodename?: boolean;
   className?: string;
 }
@@ -370,8 +370,8 @@ const SIZE_CLASSES: Record<
   }
 > = {
   sm: {
-    wrapper: 'gap-2',
-    symbol: 'w-6 h-6 sm:w-7 sm:h-7',
+    wrapper: 'gap-1.5',
+    symbol: 'h-6 w-6 sm:h-7 sm:w-7',
     avatar: 'w-7 h-7 sm:w-8 sm:h-8',
     miniSymbol: 'w-4 h-4',
     label: 'text-xs sm:text-sm',
@@ -381,8 +381,8 @@ const SIZE_CLASSES: Record<
     tag: 'text-[9px] sm:text-[10px] px-1.5 py-0.5',
   },
   md: {
-    wrapper: 'gap-2.5',
-    symbol: 'w-8 h-8 sm:w-9 sm:h-9',
+    wrapper: 'gap-2 py-0.5',
+    symbol: 'h-7 w-7 sm:h-8 sm:w-8',
     avatar: 'w-9 h-9',
     miniSymbol: 'w-4 h-4',
     label: 'text-sm',
@@ -392,14 +392,25 @@ const SIZE_CLASSES: Record<
     tag: 'text-[10px] px-2 py-0.5',
   },
   lg: {
-    wrapper: 'gap-2.5 sm:gap-3',
-    symbol: 'w-9 h-9 sm:w-10 sm:h-10',
+    wrapper: 'gap-2.5 py-0.5',
+    symbol: 'h-9 w-9 sm:h-10 sm:w-10',
     avatar: 'w-11 h-11',
     miniSymbol: 'w-5 h-5',
     label: 'text-sm sm:text-base',
-    roleLabel: 'text-[22px] sm:text-[26px]',
+    roleLabel: 'text-[24px] sm:text-[28px]',
     sub: 'text-xs',
     subRole: 'text-[18px]',
+    tag: 'text-[11px] px-2.5 py-0.5',
+  },
+  xl: {
+    wrapper: 'gap-3 py-1',
+    symbol: 'h-10 w-10 sm:h-12 sm:w-12',
+    avatar: 'w-12 h-12',
+    miniSymbol: 'w-5 h-5',
+    label: 'text-base sm:text-lg',
+    roleLabel: 'text-[28px] sm:text-[34px] lg:text-[38px]',
+    sub: 'text-xs sm:text-sm',
+    subRole: 'text-[20px]',
     tag: 'text-[11px] px-2.5 py-0.5',
   },
 };

@@ -47,6 +47,7 @@ export interface LeadQualification {
   decisionMaker?: HouseholdRoleOption | null;
   usesGoldenTicket?: boolean | null;
   goldenTicketArticle?: string | null;
+  addressCoords?: { lat: number; lng: number } | null;
 }
 
 export type GiftVisualKey =

@@ -88,6 +88,8 @@ function collectForbiddenSecretKeys(obj, prefix = '', found = []) {
     'password_hash',
     'passwordSalt',
     'password_salt',
+    'passwordVaultEnc',
+    'password_vault_enc',
     'pinHash',
     'pin_hash',
     'pinSalt',
@@ -1272,6 +1274,235 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
 
       assert.strictEqual(adminSearchReassignBody.total, 0);
       assert.deepStrictEqual(adminSearchReassignBody.entries, []);
+    });
+  });
+
+  describe('8. Encrypted Password Vault (AI Manager Exclusive)', () => {
+    test('ai_manager reveals password after creation, password updates, and legacy login; admin/vendedor/telemarketing get 403; /api/accounts & /api/state NEVER leak vault or plaintext', async () => {
+      const aiHeaders = {
+        Authorization: `Bearer ${aiManagerToken}`,
+        'Content-Type': 'application/json',
+      };
+
+      // A) Unauthenticated -> 401
+      const unauthRes = await fetch(`${baseUrl}/api/ai-manager/accounts/${vendedorId}/reveal-password`);
+      assert.strictEqual(unauthRes.status, 401);
+
+      // B) Create new account -> password immediately captured in AES-256-GCM vault
+      const initialPass = 'VaultInitPass2026!';
+      const createRes = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          username: 'vault_user_01',
+          displayName: 'Vault User 01',
+          role: 'vendedor',
+          tag: 'VAULT-USER-01',
+          password: initialPass,
+          confirmPassword: initialPass,
+        }),
+      });
+      assert.strictEqual(createRes.status, 201);
+      const createdAcc = (await createRes.json()).account;
+      assert.strictEqual(createdAcc.passwordVaultEnc, undefined);
+
+      // ai_manager reveals password after creation
+      const revealCreatedRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/reveal-password`,
+        { headers: aiHeaders }
+      );
+      assert.strictEqual(revealCreatedRes.status, 200);
+      const revealCreated = await revealCreatedRes.json();
+      assert.deepStrictEqual(revealCreated, {
+        ok: true,
+        id: createdAcc.id,
+        username: 'vault_user_01',
+        role: 'vendedor',
+        password: initialPass,
+        captured: true,
+      });
+
+      // C) Update password via POST /api/accounts/:id/password -> vault updates
+      const updatedPass1 = 'VaultRotatedViaPwd2026!';
+      const pwdUpdRes = await fetch(`${baseUrl}/api/accounts/${createdAcc.id}/password`, {
+        method: 'POST',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          newPassword: updatedPass1,
+          confirmNewPassword: updatedPass1,
+        }),
+      });
+      assert.strictEqual(pwdUpdRes.status, 200);
+
+      const revealAfterPwd = await (
+        await fetch(`${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/reveal-password`, {
+          headers: aiHeaders,
+        })
+      ).json();
+      assert.strictEqual(revealAfterPwd.captured, true);
+      assert.strictEqual(revealAfterPwd.password, updatedPass1);
+
+      // D) Update password via POST /api/ai-manager/accounts/:id/credentials -> vault updates
+      const updatedPass2 = 'VaultRotatedViaAiCreds2027!';
+      const aiCredsRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/credentials`,
+        {
+          method: 'POST',
+          headers: aiHeaders,
+          body: JSON.stringify({ newPassword: updatedPass2 }),
+        }
+      );
+      assert.strictEqual(aiCredsRes.status, 200);
+
+      const revealAfterAiCreds = await (
+        await fetch(`${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/reveal-password`, {
+          headers: aiHeaders,
+        })
+      ).json();
+      assert.strictEqual(revealAfterAiCreds.captured, true);
+      assert.strictEqual(revealAfterAiCreds.password, updatedPass2);
+
+      // E) Update admin password via POST /api/accounts/:id/admin-password -> vault updates
+      const updatedAdminPass = 'KevinAdminVault2028!';
+      const admPwdRes = await fetch(`${baseUrl}/api/accounts/${secondAdminId}/admin-password`, {
+        method: 'POST',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          newPassword: updatedAdminPass,
+          confirmNewPassword: updatedAdminPass,
+        }),
+      });
+      assert.strictEqual(admPwdRes.status, 200);
+
+      const revealAdminAfterPwd = await (
+        await fetch(`${baseUrl}/api/ai-manager/accounts/${secondAdminId}/reveal-password`, {
+          headers: aiHeaders,
+        })
+      ).json();
+      assert.strictEqual(revealAdminAfterPwd.captured, true);
+      assert.strictEqual(revealAdminAfterPwd.password, updatedAdminPass);
+
+      // F) Update admin password via POST /api/auth/update-credentials -> vault updates
+      const updatedAdminPass2 = 'KevinUpdateCreds2029!';
+      const updCredsRes = await fetch(`${baseUrl}/api/auth/update-credentials`, {
+        method: 'POST',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          targetAccountId: secondAdminId,
+          newPassword: updatedAdminPass2,
+          confirmNewPassword: updatedAdminPass2,
+        }),
+      });
+      assert.strictEqual(updCredsRes.status, 200);
+
+      const revealAdminAfterUpd = await (
+        await fetch(`${baseUrl}/api/ai-manager/accounts/${secondAdminId}/reveal-password`, {
+          headers: aiHeaders,
+        })
+      ).json();
+      assert.strictEqual(revealAdminAfterUpd.captured, true);
+      assert.strictEqual(revealAdminAfterUpd.password, updatedAdminPass2);
+
+      // G) Pre-existing legacy account (telemarketing) before login -> captured: false, password: null
+      const beforeLegacyLoginRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/telemarketing/reveal-password`,
+        { headers: aiHeaders }
+      );
+      assert.strictEqual(beforeLegacyLoginRes.status, 200);
+      const beforeLegacyLogin = await beforeLegacyLoginRes.json();
+      assert.deepStrictEqual(beforeLegacyLogin, {
+        ok: true,
+        id: 'telemarketing',
+        username: 'Telemarketing',
+        role: 'telemarketing',
+        password: null,
+        captured: false,
+      });
+
+      // Legacy account logs in -> silently captures encrypted password into vault
+      const teleLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'Telemarketing', password: 'UsuCa2026@' }),
+      });
+      assert.strictEqual(teleLoginRes.status, 200);
+      const teleLogin = await teleLoginRes.json();
+      const teleToken = teleLogin.sessionToken;
+      assert.ok(teleToken);
+
+      // Now ai_manager reveals the legacy account's password!
+      const afterLegacyLoginRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/telemarketing/reveal-password`,
+        { headers: aiHeaders }
+      );
+      assert.strictEqual(afterLegacyLoginRes.status, 200);
+      const afterLegacyLogin = await afterLegacyLoginRes.json();
+      assert.deepStrictEqual(afterLegacyLogin, {
+        ok: true,
+        id: 'telemarketing',
+        username: 'Telemarketing',
+        role: 'telemarketing',
+        password: 'UsuCa2026@',
+        captured: true,
+      });
+
+      // H) Non-existent account -> 404
+      const notFoundRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/nonexistent-vault-id/reveal-password`,
+        { headers: aiHeaders }
+      );
+      assert.strictEqual(notFoundRes.status, 404);
+
+      // I) Strict RBAC: admin (Líder), vendedor, and telemarketing ALL receive 403
+      for (const [roleName, token] of [
+        ['admin', adminCiprianToken],
+        ['vendedor', vendedorToken],
+        ['telemarketing', teleToken],
+      ]) {
+        const forbiddenRes = await fetch(
+          `${baseUrl}/api/ai-manager/accounts/${createdAcc.id}/reveal-password`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        assert.strictEqual(
+          forbiddenRes.status,
+          403,
+          `Expected 403 for ${roleName} calling /api/ai-manager/accounts/:id/reveal-password`
+        );
+      }
+
+      // J) ZERO leakage in GET /api/accounts, GET /api/state, and GET /api/activity
+      const [aiAccRes, aiStateRes, adminAccRes, adminStateRes, aiActivityRes] = await Promise.all([
+        fetch(`${baseUrl}/api/accounts`, { headers: aiHeaders }),
+        fetch(`${baseUrl}/api/state`, { headers: aiHeaders }),
+        fetch(`${baseUrl}/api/accounts`, { headers: { Authorization: `Bearer ${adminCiprianToken}` } }),
+        fetch(`${baseUrl}/api/state`, { headers: { Authorization: `Bearer ${adminCiprianToken}` } }),
+        fetch(`${baseUrl}/api/activity?actorRole=ai_manager`, { headers: aiHeaders }),
+      ]);
+      for (const res of [aiAccRes, aiStateRes, adminAccRes, adminStateRes, aiActivityRes]) {
+        assert.strictEqual(res.status, 200);
+        const rawText = await res.text();
+        const parsed = JSON.parse(rawText);
+        assert.deepStrictEqual(
+          collectForbiddenSecretKeys(parsed),
+          [],
+          'Response must NEVER contain passwordVaultEnc or any secret hash fields'
+        );
+        for (const secretPlain of [
+          initialPass,
+          updatedPass1,
+          updatedPass2,
+          updatedAdminPass,
+          updatedAdminPass2,
+          'UsuCa2026@',
+          'vault_v1:',
+        ]) {
+          assert.strictEqual(
+            rawText.includes(secretPlain),
+            false,
+            `Response must NEVER leak "${secretPlain}"`
+          );
+        }
+      }
     });
   });
 });

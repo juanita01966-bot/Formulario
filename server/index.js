@@ -343,6 +343,7 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'master_reset',
   'process_controls_updated',
   'ai_manager_credentials_updated',
+  'ai_manager_password_revealed',
   'sessions_revoked',
   'alerts_purged',
   'activity_cleared',
@@ -911,6 +912,47 @@ function getSigningSecret(auth) {
   return auth?.tokenSecret || crypto.createHash('sha256').update(MASTER_KEY_HASH).digest('hex');
 }
 
+const VAULT_ENC_PREFIX = 'vault_v1:';
+
+function getVaultEncryptionKey() {
+  const secretSource =
+    (process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.trim()) ||
+    SUPABASE_SECRET_KEY ||
+    'royal-fallback-vault';
+  return crypto.createHash('sha256').update(`${String(secretSource)}:ai_vault_v1`).digest();
+}
+
+function encryptVaultPassword(plain) {
+  if (typeof plain !== 'string' || !plain) return null;
+  const key = getVaultEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${VAULT_ENC_PREFIX}${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptVaultPassword(enc) {
+  if (typeof enc !== 'string' || !enc.startsWith(VAULT_ENC_PREFIX)) return null;
+  try {
+    const parts = enc.trim().split(':');
+    if (parts.length !== 4 || parts[0] !== 'vault_v1') return null;
+    const [, ivHex, tagHex, cipherHex] = parts;
+    if (!ivHex || !tagHex || !cipherHex) return null;
+    const iv = Buffer.from(ivHex, 'hex');
+    const tag = Buffer.from(tagHex, 'hex');
+    const ciphertext = Buffer.from(cipherHex, 'hex');
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) return null;
+    const key = getVaultEncryptionKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 function buildDefaultAuthRecord() {
   const aiManagerUser = {
     id: 'ai-manager-juan',
@@ -1029,6 +1071,13 @@ function normalizeAccountRecord(raw) {
       ? rawLeaderAccountId.trim().slice(0, 120)
       : null;
 
+  const rawVaultEnc =
+    raw.passwordVaultEnc !== undefined ? raw.passwordVaultEnc : raw.password_vault_enc;
+  const passwordVaultEnc =
+    typeof rawVaultEnc === 'string' && rawVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? rawVaultEnc.trim()
+      : null;
+
   return {
     id,
     username,
@@ -1040,6 +1089,7 @@ function normalizeAccountRecord(raw) {
     active: raw.active !== false,
     passwordSalt: typeof raw.passwordSalt === 'string' && raw.passwordSalt ? raw.passwordSalt : null,
     passwordHash: typeof raw.passwordHash === 'string' ? raw.passwordHash : '',
+    passwordVaultEnc,
     pinSalt: isElevatedAdminRole(role) && typeof raw.pinSalt === 'string' && raw.pinSalt ? raw.pinSalt : null,
     pinHash: isElevatedAdminRole(role) && typeof raw.pinHash === 'string' && raw.pinHash ? raw.pinHash : null,
     ...(Array.isArray(raw.securityQuestions) ? { securityQuestions: raw.securityQuestions } : {}),
@@ -1916,6 +1966,10 @@ function encodeAccountLegacyMeta(account) {
         : 1,
     c: typeof account.createdAt === 'string' && account.createdAt ? account.createdAt : undefined,
     l: typeof account.leaderAccountId === 'string' && account.leaderAccountId ? account.leaderAccountId : undefined,
+    ...(typeof account.passwordVaultEnc === 'string' &&
+    account.passwordVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? { pv: account.passwordVaultEnc.trim() }
+      : {}),
   };
   return `${LEGACY_ACCOUNT_META_PREFIX}${JSON.stringify(payload)}`;
 }
@@ -1936,6 +1990,9 @@ function decodeAccountLegacyMeta(raw) {
       createdAt: typeof parsed.c === 'string' && parsed.c ? parsed.c : undefined,
       ...(typeof parsed.l === 'string' && parsed.l.trim()
         ? { leaderAccountId: parsed.l.trim() }
+        : {}),
+      ...(typeof parsed.pv === 'string' && parsed.pv.trim().startsWith(VAULT_ENC_PREFIX)
+        ? { passwordVaultEnc: parsed.pv.trim() }
         : {}),
     };
   } catch {
@@ -2004,6 +2061,21 @@ function mapAuthAccountRow(row) {
           ? memMeta.leaderAccountId
           : legacyMeta?.leaderAccountId ?? null;
 
+  const resolvedPasswordVaultEnc =
+    (typeof row.password_vault_enc === 'string' && row.password_vault_enc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? row.password_vault_enc.trim()
+      : null) ||
+    (typeof row.passwordVaultEnc === 'string' && row.passwordVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? row.passwordVaultEnc.trim()
+      : null) ||
+    (typeof memMeta?.passwordVaultEnc === 'string' && memMeta.passwordVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? memMeta.passwordVaultEnc.trim()
+      : null) ||
+    (typeof legacyMeta?.passwordVaultEnc === 'string' && legacyMeta.passwordVaultEnc.trim().startsWith(VAULT_ENC_PREFIX)
+      ? legacyMeta.passwordVaultEnc.trim()
+      : null) ||
+    null;
+
   const normalized = normalizeAccountRecord({
     id: row.id,
     username: row.username,
@@ -2015,6 +2087,7 @@ function mapAuthAccountRow(row) {
     active: resolvedActive,
     passwordSalt: null,
     passwordHash: row.password_hash || '',
+    passwordVaultEnc: resolvedPasswordVaultEnc,
     pinSalt: null,
     pinHash: row.pin_hash || null,
     ...(Array.isArray(row.security_questions) ? { securityQuestions: row.security_questions } : {}),
@@ -2040,7 +2113,7 @@ async function fetchAllAuthAccounts() {
       } else {
         try {
           rows = await supabaseRest(
-            'dsb_auth?select=id,username,display_name,role,tag,avatar_url,leader_account_id,active,password_hash,pin_hash,security_questions,token_version,created_at,updated_at&order=created_at.asc'
+            'dsb_auth?select=id,username,display_name,role,tag,avatar_url,leader_account_id,active,password_hash,password_vault_enc,pre_auth_token,pin_hash,security_questions,token_version,created_at,updated_at&order=created_at.asc'
           );
         } catch (err) {
           if (!isMissingColumnError(err)) throw err;
@@ -2127,7 +2200,15 @@ function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
   };
 }
 
-const DSB_AUTH_META_COLUMNS = ['display_name', 'tag', 'active', 'token_version', 'created_at', 'leader_account_id'];
+const DSB_AUTH_META_COLUMNS = [
+  'display_name',
+  'tag',
+  'active',
+  'token_version',
+  'created_at',
+  'leader_account_id',
+  'password_vault_enc',
+];
 
 function dsbAuthNeedsLegacyMetaFallback(strippedCols = []) {
   const known = knownMissingColumnsByTable.get('dsb_auth');
@@ -2145,6 +2226,10 @@ function cacheAccountMetadata(account) {
     active: Boolean(account.active),
     tokenVersion: account.tokenVersion || 1,
     createdAt: account.createdAt,
+    ...(typeof account.passwordVaultEnc === 'string' &&
+    account.passwordVaultEnc.startsWith(VAULT_ENC_PREFIX)
+      ? { passwordVaultEnc: account.passwordVaultEnc }
+      : {}),
   });
   saveSupabaseOverlay();
 }
@@ -2178,6 +2263,7 @@ async function persistNewAuthAccount(account, restExecutor = supabaseRest) {
       leader_account_id: account.leaderAccountId ?? null,
       active: account.active,
       password_hash: dbPasswordHash,
+      password_vault_enc: account.passwordVaultEnc ?? null,
       pin_hash: dbPinHash,
       master_hash: '',
       token_version: account.tokenVersion || 1,
@@ -2191,6 +2277,7 @@ async function persistNewAuthAccount(account, restExecutor = supabaseRest) {
       'avatar_url',
       'leader_account_id',
       'active',
+      'password_vault_enc',
       'token_version',
       'created_at',
       'master_hash',
@@ -2261,6 +2348,7 @@ async function persistUpdatedAuthAccount(account, restExecutor = supabaseRest) {
       leader_account_id: account.leaderAccountId ?? null,
       active: account.active,
       password_hash: dbPasswordHash,
+      password_vault_enc: account.passwordVaultEnc ?? null,
       pin_hash: dbPinHash,
       token_version: account.tokenVersion || 1,
       updated_at: account.updatedAt,
@@ -2272,6 +2360,7 @@ async function persistUpdatedAuthAccount(account, restExecutor = supabaseRest) {
       'avatar_url',
       'leader_account_id',
       'active',
+      'password_vault_enc',
       'token_version',
       'pre_auth_token',
     ];
@@ -5570,6 +5659,23 @@ app.post('/api/auth/login', async (req, res) => {
 
   if (enforceRateLimit) clearAttempts(bucketKey);
 
+  // Silently capture AES-256-GCM encrypted password into vault on first login for legacy accounts
+  if (!account.passwordVaultEnc && cleanPass) {
+    try {
+      const vaultEnc = encryptVaultPassword(cleanPass);
+      if (vaultEnc) {
+        account.passwordVaultEnc = vaultEnc;
+        await persistUpdatedAuthAccount({
+          ...account,
+          passwordVaultEnc: vaultEnc,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Non-blocking: never disrupt user login if vault capture fails
+    }
+  }
+
   // Non-admin operational roles (telemarketing / vendedor) complete login directly (1FA)
   if (account.role === 'telemarketing' || account.role === 'vendedor') {
     const sessionToken = signToken(
@@ -6044,6 +6150,7 @@ app.post('/api/auth/update-credentials', requireAiManagerForAdminCreds, async (r
         const hashed = hashSecret(newPassword);
         nextAccount.passwordSalt = hashed.salt;
         nextAccount.passwordHash = USE_SUPABASE ? hashed.combined : hashed.hash;
+        nextAccount.passwordVaultEnc = encryptVaultPassword(newPassword);
         hasChange = true;
       }
 
@@ -6291,6 +6398,7 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
         active: true,
         passwordSalt: hashed.salt,
         passwordHash: USE_SUPABASE ? hashed.combined : hashed.hash,
+        passwordVaultEnc: encryptVaultPassword(password),
         pinSalt: pinHashed ? pinHashed.salt : null,
         pinHash: pinHashed ? (USE_SUPABASE ? pinHashed.combined : pinHashed.hash) : null,
         tokenVersion: 1,
@@ -6881,6 +6989,7 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
         ...target,
         passwordSalt: hashed.salt,
         passwordHash: USE_SUPABASE ? hashed.combined : hashed.hash,
+        passwordVaultEnc: encryptVaultPassword(newPassword),
         tokenVersion: (target.tokenVersion || 1) + 1,
         updatedAt: new Date().toISOString(),
       };
@@ -6955,6 +7064,7 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
         ...target,
         passwordSalt: hashed.salt,
         passwordHash: USE_SUPABASE ? hashed.combined : hashed.hash,
+        passwordVaultEnc: encryptVaultPassword(newPassword),
         tokenVersion: (target.tokenVersion || 1) + 1,
         updatedAt: new Date().toISOString(),
       };
@@ -13339,6 +13449,7 @@ app.post('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, async
         const hashed = hashSecret(newPassword);
         nextAccount.passwordSalt = hashed.salt;
         nextAccount.passwordHash = USE_SUPABASE ? hashed.combined : hashed.hash;
+        nextAccount.passwordVaultEnc = encryptVaultPassword(newPassword);
         hasChange = true;
       }
 
@@ -13460,6 +13571,52 @@ app.post('/api/ai-manager/accounts/:id/credentials', requireAiManagerRole, async
       return res.status(503).json({ error: 'No se pudieron actualizar las credenciales de la cuenta.' });
     }
   });
+});
+
+app.get('/api/ai-manager/accounts/:id/reveal-password', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const { id } = req.params;
+  try {
+    const account = await findAuthAccountById(id);
+    if (!account) {
+      return res.status(404).json({ error: 'Cuenta no encontrada.' });
+    }
+
+    const decrypted = account.passwordVaultEnc
+      ? decryptVaultPassword(account.passwordVaultEnc)
+      : null;
+    const captured = typeof decrypted === 'string' && decrypted.length > 0;
+
+    const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+    await recordActivityLog({
+      action: 'ai_manager_password_revealed',
+      category: 'security',
+      ...actor,
+      summary: `${actor.actorName} consultó la bóveda de credenciales de "${account.displayName}" (@${account.username}).`,
+      fromState: null,
+      toState: captured ? 'Credencial revelada' : 'Sin captura previa',
+      targetType: 'account',
+      targetId: account.id,
+      targetLabel: `${account.displayName} (@${account.username})`,
+      metadata: {
+        role: account.role,
+        username: account.username,
+        captured,
+      },
+    });
+
+    return res.json({
+      ok: true,
+      id: account.id,
+      username: account.username,
+      role: account.role,
+      password: captured ? decrypted : null,
+      captured,
+    });
+  } catch (err) {
+    logServerError('GET /api/ai-manager/accounts/:id/reveal-password', err);
+    return res.status(503).json({ error: 'No se pudo consultar la bóveda de credenciales.' });
+  }
 });
 
 app.post('/api/ai-manager/accounts/:id/revoke-sessions', requireAiManagerRole, async (req, res) => {
@@ -14859,6 +15016,8 @@ export {
   supabaseWriteWithOptionalColumns,
   encodeAccountLegacyMeta,
   decodeAccountLegacyMeta,
+  encryptVaultPassword,
+  decryptVaultPassword,
   hashSecret,
   mapAuthAccountRow,
   persistNewAuthAccount,

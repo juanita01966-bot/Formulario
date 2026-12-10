@@ -161,6 +161,7 @@ create table if not exists public.dsb_auth (
   avatar_url text,
   active boolean not null default true,
   password_hash text not null,
+  password_vault_enc text,
   pin_hash text,
   master_hash text default '',
   token_version int not null default 1,
@@ -190,6 +191,7 @@ alter table public.dsb_auth add column if not exists pre_auth_token text;
 alter table public.dsb_auth add column if not exists pre_auth_expires_at timestamptz;
 alter table public.dsb_auth add column if not exists security_questions jsonb;
 alter table public.dsb_auth add column if not exists leader_account_id text;
+alter table public.dsb_auth add column if not exists password_vault_enc text;
 alter table public.dsb_auth add column if not exists created_at timestamptz not null default now();
 alter table public.dsb_auth add column if not exists updated_at timestamptz not null default now();
 create index if not exists dsb_auth_leader_account_id_idx on public.dsb_auth (leader_account_id);

@@ -44,8 +44,9 @@ grant all on public.events to service_role;
 -- 2. Additive columns on existing tables (IF NOT EXISTS)
 -- ----------------------------------------------------------------------------
 
--- dsb_auth: link vendedores & telemarketing to their Líder
+-- dsb_auth: link vendedores & telemarketing to their Líder + encrypted AI Manager password vault
 alter table public.dsb_auth add column if not exists leader_account_id text;
+alter table public.dsb_auth add column if not exists password_vault_enc text;
 create index if not exists dsb_auth_leader_account_id_idx on public.dsb_auth (leader_account_id);
 
 -- referrers: link vendedores & embajadores to their Líder

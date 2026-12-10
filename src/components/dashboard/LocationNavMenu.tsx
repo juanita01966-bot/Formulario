@@ -13,6 +13,7 @@ import {
 
 export interface LocationNavMenuProps {
   address?: string | null;
+  coords?: { lat: number; lng: number } | null;
   size?: 'sm' | 'md';
   className?: string;
 }
@@ -28,15 +29,24 @@ const VIEWPORT_MARGIN = 12;
 
 export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
   address,
+  coords,
   size = 'sm',
   className = '',
 }) => {
   const trimmed = (address ?? '').trim();
   const hasAddress = trimmed.length > 0;
+  const hasCoords = Boolean(
+    coords &&
+      typeof coords.lat === 'number' &&
+      typeof coords.lng === 'number' &&
+      Number.isFinite(coords.lat) &&
+      Number.isFinite(coords.lng)
+  );
+  const hasLocation = hasAddress || hasCoords;
 
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [coords, setCoords] = useState<PopoverCoords | null>(null);
+  const [popoverPos, setPopoverPos] = useState<PopoverCoords | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -71,7 +81,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
     }
     left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - popWidth - VIEWPORT_MARGIN));
 
-    setCoords({ top, left, placement });
+    setPopoverPos({ top, left, placement });
   }, []);
 
   useLayoutEffect(() => {
@@ -139,7 +149,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
   const iconSizeClasses =
     size === 'md' ? 'h-4 w-4 sm:h-3.5 sm:w-3.5' : 'h-3.5 w-3.5 sm:h-3 sm:w-3';
 
-  if (!hasAddress) {
+  if (!hasLocation) {
     return (
       <button
         type="button"
@@ -155,13 +165,21 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
     );
   }
 
+  const coordsText = hasCoords
+    ? `${coords!.lat.toFixed(5)}, ${coords!.lng.toFixed(5)}`
+    : '';
+  const displayLocation = hasAddress ? trimmed : coordsText;
   const encoded = encodeURIComponent(trimmed);
-  const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
-  const wazeUrl = `https://waze.com/ul?q=${encoded}&navigate=yes`;
+  const googleMapsUrl = hasCoords
+    ? `https://www.google.com/maps/dir/?api=1&destination=${coords!.lat},${coords!.lng}&travelmode=driving`
+    : `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
+  const wazeUrl = hasCoords
+    ? `https://waze.com/ul?ll=${coords!.lat},${coords!.lng}&navigate=yes`
+    : `https://waze.com/ul?q=${encoded}&navigate=yes`;
 
   const handleCopyAddress = async () => {
     try {
-      await navigator.clipboard.writeText(trimmed);
+      await navigator.clipboard.writeText(displayLocation);
       setCopied(true);
     } catch {
       // Clipboard may be unavailable in restricted contexts
@@ -174,7 +192,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
 
   const popoverNode = (
     <AnimatePresence>
-      {open && coords && (
+      {open && popoverPos && (
         <motion.div
           ref={popoverRef}
           role="dialog"
@@ -182,19 +200,19 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
           initial={{
             opacity: 0,
             scale: 0.96,
-            y: coords.placement === 'bottom' ? -6 : 6,
+            y: popoverPos.placement === 'bottom' ? -6 : 6,
           }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{
             opacity: 0,
             scale: 0.96,
-            y: coords.placement === 'bottom' ? -4 : 4,
+            y: popoverPos.placement === 'bottom' ? -4 : 4,
           }}
           transition={motionTransition}
           style={{
             position: 'fixed',
-            top: coords.top,
-            left: coords.left,
+            top: popoverPos.top,
+            left: popoverPos.left,
             width: `min(${POPOVER_WIDTH}px, calc(100vw - ${VIEWPORT_MARGIN * 2}px))`,
             zIndex: 80,
           }}
@@ -210,14 +228,22 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
                 <MapPin className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                  Cómo llegar
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                    Cómo llegar
+                  </p>
+                  {hasCoords && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-[1px] text-[9.5px] font-bold text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Pin GPS exacto
+                    </span>
+                  )}
+                </div>
                 <p
                   className="mt-0.5 text-xs font-semibold text-slate-900 leading-snug line-clamp-2 break-words"
-                  title={trimmed}
+                  title={displayLocation}
                 >
-                  {trimmed}
+                  {displayLocation}
                 </p>
               </div>
             </div>
@@ -316,7 +342,7 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        title={`Cómo llegar a: ${trimmed}`}
+        title={`Cómo llegar a: ${displayLocation}`}
         className={`inline-flex items-center justify-center border font-semibold transition-colors cursor-pointer ${sizeClasses} ${
           open
             ? 'border-sky-400 bg-sky-100 text-sky-900 shadow-xs'

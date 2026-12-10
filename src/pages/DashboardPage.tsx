@@ -1448,11 +1448,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="relative z-10 space-y-2.5 sm:space-y-4 text-center"
                   autoComplete="off"
                 >
-                  {/* Brushed Crimson + Champagne Líder Sovereign Pill */}
+                  {/* Free-floating Centered Líder Sovereign Rank */}
                   <div className="flex justify-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A24A]/32 bg-[#5C0A17]/50 px-3 py-1 text-xs font-bold tracking-[0.06em] text-[#E9D7B0] shadow-inner">
-                      <RoleSymbolSvg role="admin" className="h-3.5 w-3.5 sm:h-4 sm:w-4" animated={false} />
-                      <span className="font-role-fraktur text-sm font-normal">Líder</span> · 2FA
+                    <span className="inline-flex items-center justify-center gap-2.5 text-[#E9D7B0]">
+                      <RoleSymbolSvg
+                        role="admin"
+                        className="h-7 w-7 sm:h-8 sm:w-8 drop-shadow-[0_3px_10px_rgba(200,162,74,0.35)]"
+                        animated={false}
+                      />
+                      <span className="font-role-fraktur text-xl sm:text-2xl font-normal leading-none">
+                        Líder
+                      </span>
+                      <span className="text-xs font-bold tracking-[0.12em] uppercase text-[#E9D7B0]/85">
+                        · 2FA
+                      </span>
                     </span>
                   </div>
 
@@ -1617,11 +1626,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="relative z-10 space-y-4 sm:space-y-5 text-center"
                   autoComplete="off"
                 >
-                  {/* Imperial Gold AI Manager Cognitive 2FA Pill */}
+                  {/* Free-floating Centered Imperial Gold AI Manager Rank */}
                   <div className="flex justify-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5D67B]/45 bg-[#5A3B08]/55 px-3 py-1 text-xs font-bold tracking-[0.06em] text-[#F7DC88] shadow-inner">
-                      <RoleSymbolSvg role="ai_manager" className="h-3.5 w-3.5 sm:h-4 sm:w-4" animated={false} />
-                      <span className="font-role-fraktur text-sm font-normal">AI Manager</span> · Verificación Suprema
+                    <span className="inline-flex items-center justify-center gap-2.5 flex-wrap text-[#F7DC88]">
+                      <RoleSymbolSvg
+                        role="ai_manager"
+                        className="h-7 w-7 sm:h-8 sm:w-8 drop-shadow-[0_3px_12px_rgba(245,214,123,0.4)]"
+                        animated={false}
+                      />
+                      <span className="font-role-fraktur text-xl sm:text-2xl font-normal leading-none">
+                        AI Manager
+                      </span>
+                      <span className="text-xs font-bold tracking-[0.1em] uppercase text-[#F7DC88]/85">
+                        · Verificación Suprema
+                      </span>
                     </span>
                   </div>
 
