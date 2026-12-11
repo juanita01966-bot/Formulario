@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -6,6 +7,7 @@ import {
   Briefcase,
   Calendar,
   CalendarCheck2,
+  CalendarClock,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -17,6 +19,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Flame,
   Hash,
   KeyRound,
   LayoutList,
@@ -62,6 +65,7 @@ import {
   HOUSEHOLD_ROLE_OPTIONS,
   TIME_SLOT_OPTIONS,
   formatAppointmentDate,
+  formatAppointmentTime,
   formatHouseholdRole,
   formatTimeSlot,
 } from '../../shared/qualificationCatalog';
@@ -69,6 +73,7 @@ import { GiftIllustration } from '../gifts/GiftIllustration';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { ROYAL_PRESTIGE_PRODUCTS, RoyalProductIcon } from '../shared/RoyalProductIcon';
 import type { KpiFilterKey } from './KpiGrid';
+import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { EventsManagerModal } from './EventsManagerModal';
@@ -101,6 +106,10 @@ export interface ManualLeadCreatePayload {
   eventName?: string | null;
   qualification?: Partial<LeadQualification> | null;
   notes?: string;
+  scheduleNow?: boolean;
+  appointmentDate?: string | null;
+  appointmentSlot?: TimeSlot | null;
+  appointmentTime?: string | null;
 }
 
 interface ProspectsManagerProps {
@@ -395,8 +404,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualGoldenArticles, setManualGoldenArticles] = useState<string[]>([]);
   const [manualGoldenMaxHint, setManualGoldenMaxHint] = useState(false);
   const [manualNotes, setManualNotes] = useState('');
+  const [manualScheduleNow, setManualScheduleNow] = useState(false);
+  const [manualApptDate, setManualApptDate] = useState<string | null>(null);
+  const [manualApptSlot, setManualApptSlot] = useState<TimeSlot | null>(null);
+  const [manualApptTime, setManualApptTime] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
+
+  // Mandatory Agendar / Reprogramar Cita Modal (Líder & AI Manager)
+  const [citaModalLead, setCitaModalLead] = useState<Lead | null>(null);
+  const [citaModalDate, setCitaModalDate] = useState<string | null>(null);
+  const [citaModalSlot, setCitaModalSlot] = useState<TimeSlot | null>(null);
+  const [citaModalTime, setCitaModalTime] = useState<string | null>(null);
+  const [citaModalSaving, setCitaModalSaving] = useState(false);
+  const [citaModalError, setCitaModalError] = useState<string | null>(null);
 
   const selectedManualLeader = useMemo(
     () => activeLeaders.find((l) => l.id === manualLeaderId) || null,
@@ -444,6 +465,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   useEffect(() => {
     const busy =
       manualOpen ||
+      Boolean(citaModalLead) ||
+      citaModalSaving ||
       Boolean(confirmOrderModal) ||
       Boolean(leaderRevertModal) ||
       Boolean(updatingStatusLeadId) ||
@@ -454,6 +477,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     return () => onBusyChange?.(false);
   }, [
     manualOpen,
+    citaModalLead,
+    citaModalSaving,
     confirmOrderModal,
     leaderRevertModal,
     updatingStatusLeadId,
@@ -462,6 +487,18 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     expandedNotesId,
     onBusyChange,
   ]);
+
+  useEffect(() => {
+    if (!citaModalLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !citaModalSaving) {
+        setCitaModalError(null);
+        setCitaModalLead(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [citaModalLead, citaModalSaving]);
 
   const showToast = (msg: string) => {
     setSuccessToast(msg);
@@ -817,7 +854,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       if (activeFilter === 'called' && !lead.called) return false;
       if (
         activeFilter === 'cita' &&
-        !(lead.category === 'cita' || (lead.category === 'none' && outcome === 'scheduled'))
+        !(
+          !leadHasDemo(lead) &&
+          !leadHasOrder(lead) &&
+          (lead.category === 'cita' ||
+            (outcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
+        )
       ) {
         return false;
       }
@@ -921,23 +963,57 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
   };
 
-  // Stage 1: Set prospect to Cita (scheduled)
-  const handleSetStageCita = async (lead: Lead) => {
-    if (!isLeader || updatingStatusLeadId) return;
-    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
-    if (outcome === 'scheduled') return;
+  // Stage 1: Open Mandatory Calendar Modal to schedule or reschedule Cita (Líder & AI Manager)
+  const handleOpenCitaModal = (lead: Lead) => {
+    if (!isLeader || updatingStatusLeadId || citaModalSaving) return;
     setActionError(null);
-    setUpdatingStatusLeadId(lead.id);
+    setCitaModalError(null);
+    setCitaModalDate(lead.appointmentDate ?? null);
+    setCitaModalSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
+    setCitaModalTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
+    setCitaModalLead(lead);
+  };
+
+  const handleCloseCitaModal = () => {
+    if (citaModalSaving) return;
+    setCitaModalError(null);
+    setCitaModalLead(null);
+  };
+
+  const handleConfirmCitaModal = async () => {
+    if (!citaModalLead || citaModalSaving) return;
+    if (!citaModalDate || !citaModalSlot) {
+      setCitaModalError('Selecciona fecha y franja horaria obligatorias para agendar la cita.');
+      return;
+    }
+    const targetLead = citaModalLead;
+    const wasAlreadyScheduled =
+      (targetLead.callOutcome ?? (targetLead.called ? 'scheduled' : 'pending')) === 'scheduled';
+    setCitaModalError(null);
+    setCitaModalSaving(true);
+    setUpdatingStatusLeadId(targetLead.id);
     try {
-      await onUpdateLead(lead.id, {
+      await onUpdateLead(targetLead.id, {
         callOutcome: 'scheduled',
-        called: true,
+        appointmentDate: citaModalDate,
+        appointmentSlot: citaModalSlot,
+        appointmentTime: citaModalTime || null,
       });
       setLockedHintId(null);
-      showToast(`"${lead.name}" movido a Cita · Ahora puedes marcar Demo y/o Orden.`);
+      setCitaModalLead(null);
+      const formattedTime = formatAppointmentTime(citaModalTime);
+      const timeSuffix = formattedTime ? ` · ${formattedTime}` : '';
+      showToast(
+        wasAlreadyScheduled
+          ? `Cita reprogramada para "${targetLead.name}" (${formatAppointmentDate(citaModalDate)} · ${formatTimeSlot(citaModalSlot)}${timeSuffix}).`
+          : `Cita agendada para "${targetLead.name}" (${formatAppointmentDate(citaModalDate)} · ${formatTimeSlot(citaModalSlot)}${timeSuffix}) · Ahora puedes marcar Demo y/o Orden.`
+      );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'No se pudo cambiar a Cita.');
+      setCitaModalError(
+        err instanceof Error ? err.message : 'No se pudo agendar la cita del prospecto.'
+      );
     } finally {
+      setCitaModalSaving(false);
       setUpdatingStatusLeadId(null);
     }
   };
@@ -1237,6 +1313,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'Evento',
       'FechaCita',
       'FranjaCita',
+      'HoraCita',
+      'EnCaliente',
       'Regalo',
       'Codigo',
       'Calificacion',
@@ -1282,6 +1360,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         `"${(l.eventName || '').replace(/"/g, '""')}"`,
         `"${l.appointmentDate || ''}"`,
         `"${formatTimeSlot(l.appointmentSlot)}"`,
+        `"${formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime)}"`,
+        Boolean(l.scheduledInHot || l.qualification?.scheduledInHot) ? 'Si' : 'No',
         `"${(l.giftName || '').replace(/"/g, '""')}"`,
         `"${l.claimCode}"`,
         `"${l.qualification?.tier || ''}"`,
@@ -1388,6 +1468,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualGoldenArticles([]);
     setManualGoldenMaxHint(false);
     setManualNotes('');
+    setManualScheduleNow(false);
+    setManualApptDate(null);
+    setManualApptSlot(null);
+    setManualApptTime(null);
     setManualError(null);
     setCreateEventOpen(false);
     setNewEventName('');
@@ -1436,6 +1520,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
     if (manualSourceType === 'event' && !manualEventId) {
       setManualError('Selecciona el evento de origen o cambia a "Prospecto General".');
+      return;
+    }
+    if (manualScheduleNow && (!manualApptDate || !manualApptSlot)) {
+      setManualError('Selecciona fecha y franja horaria para agendar la cita en caliente.');
       return;
     }
 
@@ -1548,6 +1636,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       : null;
 
     const createdName = manualName.trim();
+    const isHotScheduleSubmit = manualScheduleNow;
+    const submittedApptDate = isHotScheduleSubmit ? manualApptDate : null;
+    const submittedApptSlot = isHotScheduleSubmit ? manualApptSlot : null;
+    const submittedApptTime = isHotScheduleSubmit ? manualApptTime || null : null;
 
     setManualSubmitting(true);
     try {
@@ -1564,12 +1656,23 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         eventName: chosenEvent?.name ?? null,
         qualification: qualificationPayload,
         notes: manualNotes.trim(),
+        scheduleNow: isHotScheduleSubmit,
+        appointmentDate: submittedApptDate,
+        appointmentSlot: submittedApptSlot,
+        appointmentTime: submittedApptTime,
       });
       resetManualForm();
       setManualOpen(false);
-      showToast(
-        `Prospecto "${createdName}" registrado y enviado a la cola de Telemarketing.`
-      );
+      if (isHotScheduleSubmit && submittedApptDate && submittedApptSlot) {
+        const formattedTime = formatAppointmentTime(submittedApptTime);
+        showToast(
+          `🔥 Cita en caliente agendada para "${createdName}" (${formatAppointmentDate(submittedApptDate)} · ${formatTimeSlot(submittedApptSlot)}${formattedTime ? ` · ${formattedTime}` : ''}). Ya pasa directo al Vendedor.`
+        );
+      } else {
+        showToast(
+          `Prospecto "${createdName}" registrado en estado neutro y enviado a la cola de Telemarketing.`
+        );
+      }
     } catch (err) {
       setManualError(
         err instanceof Error ? err.message : 'No se pudo registrar el prospecto.'
@@ -1847,6 +1950,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const isInCitaStage =
                 !isReposo &&
                 (leadOutcome === 'scheduled' || hasDemo || hasOrder || lead.category === 'cita');
+              const isPendingNeutral = !isReposo && !isInCitaStage && !hasDemo && !hasOrder;
+              const resolvedAppointmentTime =
+                lead.appointmentTime || lead.qualification?.appointmentTime || null;
+              const formattedAppointmentTime = formatAppointmentTime(resolvedAppointmentTime);
+              const isHotScheduled = Boolean(
+                lead.scheduledInHot || lead.qualification?.scheduledInHot
+              );
               const isOrderVerified = lead.orderVerificationStatus === 'verified';
               const isOrderPendingVerify = hasOrder && !isOrderVerified;
               const isFinalStage = hasOrder;
@@ -1915,7 +2025,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     ? 'bg-sky-500'
                                     : isInCitaStage
                                       ? 'bg-rose-500'
-                                      : 'bg-amber-400'
+                                      : 'bg-slate-400'
                           }`}
                         />
                         <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] truncate max-w-[180px] sm:max-w-[200px] group-hover:underline">
@@ -1956,6 +2066,30 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 <span>{formatTimeSlot(lead.appointmentSlot)}</span>
                               </>
                             )}
+                            {formattedAppointmentTime && (
+                              <>
+                                <span>·</span>
+                                <Clock className="h-2.5 w-2.5 shrink-0" />
+                                <span className="font-mono tabular-nums">
+                                  {formattedAppointmentTime}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        )}
+                        {isHotScheduled && (
+                          <span
+                            data-preserve-surface="true"
+                            title="Cita agendada en caliente (directa al Vendedor)"
+                            className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                          >
+                            🔥 En caliente
+                          </span>
+                        )}
+                        {isPendingNeutral && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold text-slate-700 shrink-0">
+                            <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                            Sin gestionar · Neutro
                           </span>
                         )}
                         {referralSource && (
@@ -2052,8 +2186,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               disabled={isUpdatingStatusThis}
                               aria-pressed={isInCitaStage}
                               data-preserve-surface={isInCitaStage ? 'true' : undefined}
-                              onClick={() => handleSetStageCita(lead)}
-                              title="Marcar en etapa Cita"
+                              onClick={() => handleOpenCitaModal(lead)}
+                              title={
+                                isInCitaStage
+                                  ? 'Reprogramar fecha, franja y hora de la cita'
+                                  : 'Agendar fecha, franja y hora de la cita'
+                              }
                               className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isInCitaStage
                                   ? 'bg-rose-600 text-white shadow-xs'
@@ -2084,6 +2222,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <span>Reposo</span>
                             </button>
                           </div>
+                        )}
+
+                        {isLeader && isInCitaStage && (
+                          <button
+                            type="button"
+                            disabled={isUpdatingStatusThis}
+                            onClick={() => handleOpenCitaModal(lead)}
+                            title="Reprogramar fecha, franja u hora de la cita"
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                          >
+                            <CalendarClock className="h-3 w-3 shrink-0 text-[#B84A27]" />
+                            <span className="hidden xl:inline">Reprogramar</span>
+                          </button>
                         )}
 
                         {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
@@ -2311,9 +2462,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 </span>
                               )}
                               {!hasDemo && !hasOrder && !isInCitaStage && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
-                                  <Clock className="h-2.5 w-2.5 shrink-0" />
-                                  <span>Pendiente de Telemarketing</span>
+                                <span className="inline-flex items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                  <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                                  <span>Sin gestionar · Neutro</span>
                                 </span>
                               )}
                             </>
@@ -2541,8 +2692,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               disabled={isUpdatingStatusThis}
                               aria-pressed={isInCitaStage}
                               data-preserve-surface={isInCitaStage ? 'true' : undefined}
-                              onClick={() => handleSetStageCita(lead)}
-                              title="Marcar en etapa Cita"
+                              onClick={() => handleOpenCitaModal(lead)}
+                              title={
+                                isInCitaStage
+                                  ? 'Reprogramar fecha, franja y hora de la cita'
+                                  : 'Agendar fecha, franja y hora de la cita'
+                              }
                               className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isInCitaStage
                                   ? 'bg-rose-600 text-white shadow-xs'
@@ -2573,6 +2728,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <span>En Reposo</span>
                             </button>
                           </div>
+                        )}
+
+                        {isLeader && isInCitaStage && (
+                          <button
+                            type="button"
+                            disabled={isUpdatingStatusThis}
+                            onClick={() => handleOpenCitaModal(lead)}
+                            title="Reprogramar fecha, franja u hora de la cita"
+                            className="inline-flex min-h-[40px] sm:min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-3 py-1.5 text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                          >
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                            <span>Reprogramar</span>
+                          </button>
                         )}
 
                         {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
@@ -3174,7 +3342,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#E6D5BF]/70">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#B84A27] block">
-                    Se enviará automáticamente a Telemarketing
+                    {manualScheduleNow
+                      ? 'Cita en caliente · Pasa directo al Vendedor'
+                      : 'Estado neutro · Se envía a la cola de Telemarketing'}
                   </span>
                   <h3
                     id="manual-prospect-title"
@@ -3963,6 +4133,142 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </div>
               </div>
 
+              {/* 4. ¿Cómo ingresa este prospecto? (Cola de Telemarketing Neutro vs Agendar en Caliente) */}
+              <div className="rounded-2xl border border-[#DFCBB3] bg-[#FAF3E8]/60 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-[#22150E] flex items-center gap-1.5">
+                    <Flame className="h-3.5 w-3.5 text-orange-600" />
+                    <span>¿Cómo ingresa este prospecto?</span>
+                  </h4>
+                  <span
+                    data-preserve-surface={manualScheduleNow ? 'true' : undefined}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                      manualScheduleNow
+                        ? 'border-amber-300/70 bg-gradient-to-r from-orange-500 to-rose-600 text-white'
+                        : 'border-slate-300/80 bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {manualScheduleNow ? '🔥 Cita directa' : 'Neutro · Por defecto'}
+                  </span>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="¿Cómo ingresa este prospecto?"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!manualScheduleNow}
+                    data-preserve-surface={!manualScheduleNow ? 'true' : undefined}
+                    onClick={() => {
+                      setManualScheduleNow(false);
+                      setManualError(null);
+                    }}
+                    className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                      !manualScheduleNow
+                        ? `${roleTheme.activePillClass} shadow-sm`
+                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:bg-white'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Cola de Telemarketing (Neutro)</span>
+                    </span>
+                    <span
+                      className={`text-[11px] leading-snug ${
+                        !manualScheduleNow ? 'text-white/90' : 'text-[#6E5341]'
+                      }`}
+                    >
+                      Entra en estado neutro (sin agendar) para que Telemarketing lo llame.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={manualScheduleNow}
+                    data-preserve-surface={manualScheduleNow ? 'true' : undefined}
+                    onClick={() => {
+                      setManualScheduleNow(true);
+                      if (!manualApptSlot && manualPreferredSlot) {
+                        setManualApptSlot(manualPreferredSlot);
+                      }
+                      setManualError(null);
+                    }}
+                    className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                      manualScheduleNow
+                        ? 'border-amber-300/80 bg-gradient-to-br from-orange-500 via-rose-600 to-amber-600 text-white shadow-[0_12px_24px_-10px_rgba(234,88,12,0.55)]'
+                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-orange-400/70 hover:bg-orange-50/40'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                      <Flame className="h-3.5 w-3.5 shrink-0" />
+                      <span>Agendar en caliente (Cita directa)</span>
+                    </span>
+                    <span
+                      className={`text-[11px] leading-snug ${
+                        manualScheduleNow ? 'text-white/90' : 'text-[#6E5341]'
+                      }`}
+                    >
+                      Agenda la cita de inmediato y pasa directo al Vendedor sin pasar por Telemarketing.
+                    </span>
+                  </button>
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {manualScheduleNow && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pt-1 space-y-2.5">
+                        <CustomAppointmentCalendar
+                          mode="schedule"
+                          userRole={userRole}
+                          selectedDate={manualApptDate}
+                          onSelectDate={(d) => {
+                            setManualApptDate(d);
+                            setManualError(null);
+                          }}
+                          selectedSlot={manualApptSlot}
+                          onSelectSlot={(s) => {
+                            setManualApptSlot(s);
+                            setManualError(null);
+                          }}
+                          selectedTime={manualApptTime}
+                          onSelectTime={(t) => {
+                            setManualApptTime(t);
+                            setManualError(null);
+                          }}
+                          preferredSlot={manualPreferredSlot || null}
+                          compact
+                          title="Fecha, franja y hora de la cita en caliente"
+                        />
+
+                        {manualApptDate && manualApptSlot && (
+                          <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-900 flex flex-wrap items-center gap-1.5">
+                            <span>🔥 Cita en caliente:</span>
+                            <strong>{formatAppointmentDate(manualApptDate)}</strong>
+                            <span>·</span>
+                            <strong>{formatTimeSlot(manualApptSlot)}</strong>
+                            {manualApptTime && (
+                              <>
+                                <span>·</span>
+                                <strong className="font-mono tabular-nums">
+                                  {formatAppointmentTime(manualApptTime)}
+                                </strong>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
               {manualError && (
                 <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
@@ -3983,15 +4289,197 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="submit"
                   disabled={manualSubmitting}
                   data-preserve-surface="true"
-                  className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#C88A2B]/45 bg-[#22150E] px-5 py-2 text-xs font-semibold text-[#FAF3E8] hover:bg-[#3A2418] cursor-pointer disabled:opacity-50"
+                  className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full border px-5 py-2 text-xs font-bold shadow cursor-pointer disabled:opacity-50 transition-all ${
+                    manualScheduleNow
+                      ? 'border-amber-300/70 bg-gradient-to-r from-orange-600 via-rose-600 to-amber-600 text-white hover:brightness-105'
+                      : 'border-[#C88A2B]/45 bg-[#22150E] text-[#FAF3E8] hover:bg-[#3A2418]'
+                  }`}
                 >
-                  {manualSubmitting ? 'Guardando...' : 'Guardar y enviar a Telemarketing'}
+                  {manualScheduleNow && <Flame className="h-3.5 w-3.5 shrink-0" />}
+                  <span>
+                    {manualSubmitting
+                      ? 'Guardando...'
+                      : manualScheduleNow
+                        ? 'Guardar y agendar en caliente'
+                        : 'Guardar y enviar a Telemarketing'}
+                  </span>
                 </button>
               </div>
             </motion.form>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Modal 4: Mandatory Agendar / Reprogramar Cita Modal (Líder & AI Manager, portaled to .dsb-theme-root) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {citaModalLead && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="leader-cita-modal-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[9500] flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+                onClick={handleCloseCitaModal}
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="dsb-glass-strong relative w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-[#DFCBB3] p-4 sm:p-6 shadow-2xl space-y-4"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5"
+                    style={{ background: roleTheme.headerStrip }}
+                  />
+
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <div
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-emerald-600 text-white shadow-sm"
+                      >
+                        <CalendarCheck2 className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                          {(citaModalLead.callOutcome ??
+                            (citaModalLead.called ? 'scheduled' : 'pending')) === 'scheduled'
+                            ? 'Reprogramar Cita · Fecha, Franja y Hora'
+                            : 'Agendar Cita · Calendario Obligatorio'}
+                        </span>
+                        <h3
+                          id="leader-cita-modal-title"
+                          className="font-serif text-base sm:text-xl font-bold text-[#22150E] leading-snug truncate"
+                        >
+                          {(citaModalLead.callOutcome ??
+                            (citaModalLead.called ? 'scheduled' : 'pending')) === 'scheduled'
+                            ? `Reprogramar · ${citaModalLead.name}`
+                            : `Agendar cita · ${citaModalLead.name}`}
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={citaModalSaving}
+                      onClick={handleCloseCitaModal}
+                      aria-label="Cerrar calendario de cita"
+                      className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF3E8] cursor-pointer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  {/* Prospect Summary Strip */}
+                  <div className="rounded-2xl border border-[#DFCBB3]/80 bg-[#FAF3E8]/70 px-3.5 py-2.5 text-xs space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[#6E5341] shrink-0">Prospecto:</span>
+                      <strong className="text-[#22150E] text-right min-w-0 break-words">
+                        {citaModalLead.name}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#6E5341] shrink-0">Teléfono:</span>
+                      <span className="font-mono font-bold text-[#22150E]">
+                        {citaModalLead.phone}
+                      </span>
+                    </div>
+                    {citaModalLead.claimCode && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#6E5341] shrink-0">Orden:</span>
+                        <span className="font-mono font-bold text-[#8C4A19]">
+                          {citaModalLead.claimCode}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <CustomAppointmentCalendar
+                    mode="schedule"
+                    userRole={userRole}
+                    selectedDate={citaModalDate}
+                    onSelectDate={(d) => {
+                      setCitaModalDate(d);
+                      setCitaModalError(null);
+                    }}
+                    selectedSlot={citaModalSlot}
+                    onSelectSlot={(s) => {
+                      setCitaModalSlot(s);
+                      setCitaModalError(null);
+                    }}
+                    selectedTime={citaModalTime}
+                    onSelectTime={(t) => {
+                      setCitaModalTime(t);
+                      setCitaModalError(null);
+                    }}
+                    preferredSlot={citaModalLead.qualification?.preferredTimeSlot ?? null}
+                    title="Selecciona fecha, franja y hora de la cita"
+                  />
+
+                  {citaModalDate && citaModalSlot && (
+                    <div className="rounded-xl border border-emerald-400/45 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 flex flex-wrap items-center gap-1.5">
+                      <CalendarCheck2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span>Cita seleccionada:</span>
+                      <strong>{formatAppointmentDate(citaModalDate)}</strong>
+                      <span>·</span>
+                      <strong>{formatTimeSlot(citaModalSlot)}</strong>
+                      {citaModalTime && (
+                        <>
+                          <span>·</span>
+                          <strong className="font-mono tabular-nums">
+                            {formatAppointmentTime(citaModalTime)}
+                          </strong>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {citaModalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{citaModalError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={citaModalSaving}
+                      onClick={handleCloseCitaModal}
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#6E5341] hover:bg-[#FAF3E8] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={citaModalSaving || !citaModalDate || !citaModalSlot}
+                      data-preserve-surface="true"
+                      onClick={handleConfirmCitaModal}
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                    >
+                      <Check className="h-4 w-4 shrink-0" />
+                      <span>
+                        {citaModalSaving
+                          ? 'Guardando...'
+                          : (citaModalLead.callOutcome ??
+                                (citaModalLead.called ? 'scheduled' : 'pending')) === 'scheduled'
+                            ? 'Guardar nueva cita'
+                            : 'Confirmar y Agendar Cita'}
+                      </span>
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
 
       {isLeader && onCreateEvent && onUpdateEvent && onDeleteEvent && (
         <EventsManagerModal

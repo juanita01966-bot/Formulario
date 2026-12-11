@@ -58,6 +58,8 @@ export interface LeadQualification {
   reposoReason?: string | null;
   reposoHistory?: ReposoHistoryEntry[] | null;
   addressCoords?: { lat: number; lng: number } | null;
+  appointmentTime?: string | null; // 'HH:MM' 24h
+  scheduledInHot?: boolean | null;
 }
 
 export type GiftVisualKey =
@@ -180,6 +182,8 @@ export interface Lead {
   eventName?: string | null;
   appointmentDate?: string | null;
   appointmentSlot?: TimeSlot | null;
+  appointmentTime?: string | null;
+  scheduledInHot?: boolean | null;
   hasDemo?: boolean;
   hasOrder?: boolean;
   orderVerificationStatus?: OrderVerificationStatus;

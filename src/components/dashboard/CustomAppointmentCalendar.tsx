@@ -11,13 +11,18 @@ import {
   Sparkles,
   Sun,
   Sunrise,
+  X,
 } from 'lucide-react';
 import type { TimeSlot, UserRole } from '../../types/app';
 import {
+  TIME_SLOT_HOURS,
   TIME_SLOT_OPTIONS,
   formatAppointmentDate,
+  formatAppointmentTime,
   formatTimeSlot,
+  inferTimeSlotFromTime,
 } from '../../shared/qualificationCatalog';
+import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
 import { getRoleTheme } from './roleTheme';
 
@@ -28,10 +33,57 @@ export interface CustomAppointmentCalendarProps {
   onSelectDate: (date: string | null) => void;
   selectedSlot?: TimeSlot | null;
   onSelectSlot?: (slot: TimeSlot | null) => void;
+  selectedTime?: string | null; // 'HH:MM' 24h
+  onSelectTime?: (time: string | null) => void;
   preferredSlot?: TimeSlot | null;
   appointmentCountsByDate?: Record<string, number>;
   compact?: boolean;
   title?: string;
+}
+
+const HOUR_12_OPTIONS: DsbSelectOption[] = Array.from({ length: 12 }, (_, idx) => {
+  const value = String(idx + 1);
+  return { value, label: value };
+});
+
+const BASE_MINUTE_OPTIONS: DsbSelectOption[] = [
+  { value: '00', label: ':00' },
+  { value: '15', label: ':15' },
+  { value: '30', label: ':30' },
+  { value: '45', label: ':45' },
+];
+
+const PERIOD_OPTIONS: DsbSelectOption[] = [
+  { value: 'AM', label: 'AM' },
+  { value: 'PM', label: 'PM' },
+];
+
+function parseTime24To12(
+  time?: string | null
+): { hour12: string; minute: string; period: 'AM' | 'PM' } | null {
+  if (!time) return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time.trim());
+  if (!match) return null;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const period: 'AM' | 'PM' = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = String(hour24 % 12 === 0 ? 12 : hour24 % 12);
+  return { hour12, minute, period };
+}
+
+function composeTime12To24(hour12Str: string, minuteStr: string, period: 'AM' | 'PM'): string {
+  const parsedHour = Number(hour12Str);
+  const safeHour12 = Number.isFinite(parsedHour) && parsedHour >= 1 && parsedHour <= 12 ? parsedHour : 12;
+  const hour24 =
+    period === 'AM'
+      ? safeHour12 === 12
+        ? 0
+        : safeHour12
+      : safeHour12 === 12
+        ? 12
+        : safeHour12 + 12;
+  const safeMinute = /^[0-5]\d$/.test(minuteStr) ? minuteStr : '00';
+  return `${pad2(hour24)}:${safeMinute}`;
 }
 
 const SPANISH_MONTHS = [
@@ -206,6 +258,8 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
   onSelectDate,
   selectedSlot = null,
   onSelectSlot,
+  selectedTime = null,
+  onSelectTime,
   preferredSlot = null,
   appointmentCountsByDate,
   compact = false,
@@ -215,6 +269,73 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
   const prefersReducedMotion = useReducedMotion();
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const tomorrowKey = useMemo(() => getOffsetDateKey(1), []);
+
+  const parsedSelectedTime = useMemo(() => parseTime24To12(selectedTime), [selectedTime]);
+  const selectedTimeFormatted = useMemo(
+    () => formatAppointmentTime(selectedTime),
+    [selectedTime]
+  );
+
+  const minuteOptions = useMemo<DsbSelectOption[]>(() => {
+    const currentMinute = parsedSelectedTime?.minute;
+    if (!currentMinute || BASE_MINUTE_OPTIONS.some((opt) => opt.value === currentMinute)) {
+      return BASE_MINUTE_OPTIONS;
+    }
+    return [
+      ...BASE_MINUTE_OPTIONS,
+      { value: currentMinute, label: `:${currentMinute}` },
+    ].sort((a, b) => Number(a.value) - Number(b.value));
+  }, [parsedSelectedTime?.minute]);
+
+  const applyTimeSelection = (nextTime: string | null) => {
+    onSelectTime?.(nextTime);
+    if (nextTime) {
+      const inferred = inferTimeSlotFromTime(nextTime);
+      if (inferred && inferred !== selectedSlot) {
+        onSelectSlot?.(inferred);
+      }
+    }
+  };
+
+  const handleTimeChipClick = (timeValue: string) => {
+    if (selectedTime === timeValue) {
+      onSelectTime?.(null);
+      return;
+    }
+    applyTimeSelection(timeValue);
+  };
+
+  const handleCustomHourChange = (nextHour: string) => {
+    const fallbackPeriod: 'AM' | 'PM' =
+      parsedSelectedTime?.period ??
+      (selectedSlot === 'manana'
+        ? 'AM'
+        : selectedSlot === 'tarde' || selectedSlot === 'noche'
+          ? 'PM'
+          : Number(nextHour) >= 8 && Number(nextHour) <= 11
+            ? 'AM'
+            : 'PM');
+    const nextMinute = parsedSelectedTime?.minute ?? '00';
+    applyTimeSelection(composeTime12To24(nextHour, nextMinute, fallbackPeriod));
+  };
+
+  const handleCustomMinuteChange = (nextMinute: string) => {
+    const fallbackPeriod: 'AM' | 'PM' =
+      parsedSelectedTime?.period ?? (selectedSlot === 'manana' ? 'AM' : 'PM');
+    const fallbackHour =
+      parsedSelectedTime?.hour12 ??
+      (selectedSlot === 'manana' ? '9' : selectedSlot === 'noche' ? '6' : '2');
+    applyTimeSelection(composeTime12To24(fallbackHour, nextMinute, fallbackPeriod));
+  };
+
+  const handleCustomPeriodChange = (nextPeriodRaw: string) => {
+    const nextPeriod: 'AM' | 'PM' = nextPeriodRaw === 'AM' ? 'AM' : 'PM';
+    const fallbackHour =
+      parsedSelectedTime?.hour12 ??
+      (nextPeriod === 'AM' ? '9' : selectedSlot === 'noche' ? '6' : '2');
+    const nextMinute = parsedSelectedTime?.minute ?? '00';
+    applyTimeSelection(composeTime12To24(fallbackHour, nextMinute, nextPeriod));
+  };
 
   const initialParsed = parseDateKey(selectedDate) ?? parseDateKey(todayKey)!;
   const [viewYear, setViewYear] = useState<number>(initialParsed.year);
@@ -396,6 +517,9 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                     {formatAppointmentDate(selectedDate)}
                   </span>
                   {selectedSlot ? ` · ${formatTimeSlot(selectedSlot)}` : ''}
+                  {mode === 'schedule' && selectedTimeFormatted
+                    ? ` · ${selectedTimeFormatted}`
+                    : ''}
                   {mode === 'filter' && appointmentCountsByDate
                     ? ` (${selectedDayCount} ${selectedDayCount === 1 ? 'cita' : 'citas'})`
                     : ''}
@@ -697,7 +821,15 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                 <button
                   key={slot.value}
                   type="button"
-                  onClick={() => onSelectSlot?.(slot.value)}
+                  onClick={() => {
+                    onSelectSlot?.(slot.value);
+                    if (selectedTime) {
+                      const currentSlot = inferTimeSlotFromTime(selectedTime);
+                      if (currentSlot && currentSlot !== slot.value) {
+                        onSelectTime?.(null);
+                      }
+                    }
+                  }}
                   aria-pressed={isSelected}
                   data-preserve-surface={isSelected ? 'true' : undefined}
                   className={`group relative flex w-full items-center justify-between gap-3 rounded-2xl border text-left transition-all cursor-pointer ${
@@ -773,6 +905,149 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                 </button>
               );
             })}
+          </div>
+
+          {/* Optional Specific Appointment Time Picker (Chips + Custom DSB Selectors) */}
+          <div
+            className={`rounded-2xl dsb-glass-subtle border ${
+              compact ? 'p-2.5 sm:p-3 space-y-2.5' : 'p-3 sm:p-3.5 space-y-3'
+            }`}
+            style={{ borderColor: theme.borderTint }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Clock className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
+                <span className="text-xs font-bold text-slate-800 leading-tight">
+                  Hora específica{' '}
+                  <span className="font-medium text-slate-500">(opcional)</span>
+                </span>
+                {selectedTimeFormatted && (
+                  <span
+                    data-preserve-surface="true"
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
+                      selectedSlot ? SLOT_VISUALS[selectedSlot].filterActiveClass : theme.activePillClass
+                    }`}
+                  >
+                    {selectedTimeFormatted}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onSelectTime?.(null)}
+                aria-pressed={!selectedTime}
+                data-preserve-surface={!selectedTime ? 'true' : undefined}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-all cursor-pointer ${
+                  !selectedTime
+                    ? `${theme.activePillClass}`
+                    : 'bg-white/70 text-slate-700 hover:bg-white/95 hover:text-slate-950 border-white/80 shadow-2xs'
+                }`}
+              >
+                {selectedTime && <X className="h-3 w-3 shrink-0" />}
+                <span>Sin hora exacta</span>
+              </button>
+            </div>
+
+            {/* 30-Minute Quick Time Chips */}
+            {selectedSlot ? (
+              <div className="flex flex-wrap gap-1.5">
+                {TIME_SLOT_HOURS[selectedSlot].map((item) => {
+                  const isChipSelected = selectedTime === item.value;
+                  const slotVisual = SLOT_VISUALS[selectedSlot];
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => handleTimeChipClick(item.value)}
+                      aria-pressed={isChipSelected}
+                      data-preserve-surface={isChipSelected ? 'true' : undefined}
+                      className={`inline-flex min-h-[32px] items-center justify-center rounded-xl border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
+                        isChipSelected
+                          ? `${slotVisual.filterActiveClass} scale-[1.02]`
+                          : 'bg-white/65 text-slate-700 hover:bg-white/95 hover:text-slate-950 border-white/80'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {TIME_SLOT_OPTIONS.map((slot) => {
+                  const slotVisual = SLOT_VISUALS[slot.value];
+                  const SlotIcon = slotVisual.icon;
+                  return (
+                    <div key={`hour-group-${slot.value}`} className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.11em] text-slate-500">
+                        <SlotIcon className="h-3 w-3 shrink-0" />
+                        <span>{slot.label}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {TIME_SLOT_HOURS[slot.value].map((item) => {
+                          const isChipSelected = selectedTime === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => handleTimeChipClick(item.value)}
+                              aria-pressed={isChipSelected}
+                              data-preserve-surface={isChipSelected ? 'true' : undefined}
+                              className={`inline-flex min-h-[30px] items-center justify-center rounded-xl border px-2 py-1 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
+                                isChipSelected
+                                  ? `${slotVisual.filterActiveClass} scale-[1.02]`
+                                  : 'bg-white/65 text-slate-700 hover:bg-white/95 hover:text-slate-950 border-white/80'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Exact Custom Time Selectors (DsbSelect: Hour 1-12, Minute 00/15/30/45, AM/PM) */}
+            <div className="pt-2 border-t border-slate-200/60 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-slate-500">
+                  Ajuste fino (ej. 2:15 PM · 7:45 PM)
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <DsbSelect
+                  size="sm"
+                  searchable={false}
+                  ariaLabel="Hora de la cita"
+                  placeholder="Hora"
+                  value={parsedSelectedTime?.hour12 ?? ''}
+                  onChange={handleCustomHourChange}
+                  options={HOUR_12_OPTIONS}
+                />
+                <DsbSelect
+                  size="sm"
+                  searchable={false}
+                  ariaLabel="Minutos de la cita"
+                  placeholder="Min"
+                  value={parsedSelectedTime?.minute ?? ''}
+                  onChange={handleCustomMinuteChange}
+                  options={minuteOptions}
+                />
+                <DsbSelect
+                  size="sm"
+                  searchable={false}
+                  ariaLabel="Periodo AM o PM"
+                  placeholder="AM/PM"
+                  value={parsedSelectedTime?.period ?? ''}
+                  onChange={handleCustomPeriodChange}
+                  options={PERIOD_OPTIONS}
+                />
+              </div>
+            </div>
           </div>
         </div>
       )}

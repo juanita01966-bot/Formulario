@@ -114,7 +114,12 @@ function computeLeadsBreakdown(matchedLeads: Lead[], _defaultTicketAmount = 0) {
         salesTotal += lead.orderAmount;
       }
     }
-    if (!hasDemo && !hasOrder && (lead.category === 'cita' || (lead.category === 'none' && lead.callOutcome === 'scheduled'))) {
+    if (
+      !hasDemo &&
+      !hasOrder &&
+      (lead.category === 'cita' ||
+        (lead.callOutcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
+    ) {
       citasCount += 1;
     }
   }

@@ -742,6 +742,13 @@ function normalizeLead(lead: Lead): Lead {
     lead.appointmentSlot && VALID_TIME_SLOTS.has(lead.appointmentSlot)
       ? lead.appointmentSlot
       : null;
+  const rawAppointmentTime = lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null;
+  const appointmentTime =
+    typeof rawAppointmentTime === 'string' &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(rawAppointmentTime.trim())
+      ? rawAppointmentTime.trim()
+      : null;
+  const scheduledInHot = Boolean(lead.scheduledInHot ?? lead.qualification?.scheduledInHot);
   const hasDemo =
     typeof lead.hasDemo === 'boolean'
       ? lead.hasDemo
@@ -801,6 +808,8 @@ function normalizeLead(lead: Lead): Lead {
     eventName,
     appointmentDate,
     appointmentSlot,
+    appointmentTime,
+    scheduledInHot,
     hasDemo,
     hasOrder,
     orderVerificationStatus,
@@ -1351,8 +1360,10 @@ export interface CreateLeadPayload {
   leadSourceType?: LeadSourceType;
   eventId?: string | null;
   eventName?: string | null;
+  scheduleNow?: boolean;
   appointmentDate?: string | null;
   appointmentSlot?: TimeSlot | null;
+  appointmentTime?: string | null;
   leaderAccountId?: string | null;
 }
 
@@ -1398,6 +1409,27 @@ export async function createLead(
       ? (state.referrers || []).find((r) => r.code === normalizedRefCode) || null
       : null;
 
+    const isHotSchedule =
+      Boolean(payload.scheduleNow) &&
+      Boolean(getDsbSessionToken()) &&
+      Boolean(payload.appointmentDate) &&
+      Boolean(payload.appointmentSlot);
+    const nowIso = new Date().toISOString();
+    const localAppointmentTime =
+      isHotSchedule &&
+      typeof payload.appointmentTime === 'string' &&
+      /^([01]\d|2[0-3]):[0-5]\d$/.test(payload.appointmentTime.trim())
+        ? payload.appointmentTime.trim()
+        : null;
+    const baseQualification = payload.qualification ? { ...payload.qualification } : null;
+    const mergedQualification = isHotSchedule
+      ? {
+          ...(baseQualification || {}),
+          appointmentTime: localAppointmentTime,
+          scheduledInHot: true,
+        }
+      : baseQualification;
+
     const lead: Lead = normalizeLead({
       id: generateLocalId('lead'),
       name: payload.name.trim(),
@@ -1408,17 +1440,17 @@ export async function createLead(
       giftName: chosenGift ? chosenGift.name : payload.giftName || null,
       giftVisualKey: chosenGift ? chosenGift.visualKey : payload.giftVisualKey || null,
       claimCode: payload.claimCode || generateClaimCode(),
-      called: false,
-      calledAt: null,
-      callOutcome: 'pending',
-      calledBy: null,
-      scheduledAt: null,
-      category: 'none',
+      called: isHotSchedule,
+      calledAt: isHotSchedule ? nowIso : null,
+      callOutcome: isHotSchedule ? 'scheduled' : 'pending',
+      calledBy: isHotSchedule ? getStoredSessionUser()?.displayName || null : null,
+      scheduledAt: isHotSchedule ? nowIso : null,
+      category: isHotSchedule ? 'cita' : 'none',
       orderAmount: null,
       notes: payload.notes?.trim() || '',
-      qualification: payload.qualification ?? null,
-      promoCodeInvalidated: false,
-      promoCodeInvalidatedAt: null,
+      qualification: mergedQualification,
+      promoCodeInvalidated: isHotSchedule,
+      promoCodeInvalidatedAt: isHotSchedule ? nowIso : null,
       sellerLocked: false,
       sellerConfirmedAt: null,
       sellerConfirmedBy: null,
@@ -1429,12 +1461,14 @@ export async function createLead(
       leadSourceType: payload.leadSourceType || (payload.eventId ? 'event' : 'general'),
       eventId: payload.eventId ?? null,
       eventName: payload.eventName ?? null,
-      appointmentDate: payload.appointmentDate ?? null,
-      appointmentSlot: payload.appointmentSlot ?? null,
+      appointmentDate: isHotSchedule ? payload.appointmentDate ?? null : null,
+      appointmentSlot: isHotSchedule ? payload.appointmentSlot ?? null : null,
+      appointmentTime: localAppointmentTime,
+      scheduledInHot: isHotSchedule,
       hasDemo: false,
       hasOrder: false,
       orderVerificationStatus: 'none',
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
     });
 
     const nextState = commitMutatedState(
@@ -1477,6 +1511,7 @@ export interface UpdateLeadPayload {
   eventName?: string | null;
   appointmentDate?: string | null;
   appointmentSlot?: TimeSlot | null;
+  appointmentTime?: string | null;
   hasDemo?: boolean;
   hasOrder?: boolean;
   orderVerificationStatus?: OrderVerificationStatus;

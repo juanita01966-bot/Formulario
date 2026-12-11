@@ -1806,6 +1806,61 @@ function applyReposoReasonToLead(next, current, rawReason, actorName, nowIso) {
   return cleanReason;
 }
 
+const APPOINTMENT_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+function sanitizeAppointmentTime(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return APPOINTMENT_TIME_RE.test(trimmed) ? trimmed : null;
+}
+
+function formatAppointmentTimeLabel(time) {
+  const clean = sanitizeAppointmentTime(time);
+  if (!clean) return '';
+  const [hourStr, minute] = clean.split(':');
+  const hour24 = Number(hourStr);
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minute} ${period}`;
+}
+
+function applyAppointmentMetaToLead(next, { appointmentTime, scheduledInHot } = {}) {
+  const hasTimeUpdate = appointmentTime !== undefined;
+  const hasHotUpdate = scheduledInHot !== undefined;
+  if (!hasTimeUpdate && !hasHotUpdate) return;
+
+  const baseQual =
+    next.qualification && typeof next.qualification === 'object' && !Array.isArray(next.qualification)
+      ? { ...next.qualification }
+      : null;
+
+  const nextTime = hasTimeUpdate
+    ? sanitizeAppointmentTime(appointmentTime)
+    : sanitizeAppointmentTime(next.appointmentTime ?? baseQual?.appointmentTime);
+  const nextHot = hasHotUpdate
+    ? Boolean(scheduledInHot)
+    : Boolean(next.scheduledInHot ?? baseQual?.scheduledInHot);
+
+  if (hasTimeUpdate) {
+    next.appointmentTime = nextTime;
+  }
+  if (hasHotUpdate) {
+    next.scheduledInHot = nextHot;
+  }
+
+  if (baseQual || nextTime !== null || nextHot) {
+    const updatedQual = { ...(baseQual || {}) };
+    if (hasTimeUpdate) {
+      updatedQual.appointmentTime = nextTime;
+    }
+    if (hasHotUpdate) {
+      updatedQual.scheduledInHot = nextHot;
+    }
+    next.qualification = updatedQual;
+  }
+}
+
 function sanitizeQualification(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const cleaned = { ...raw };
@@ -1888,6 +1943,12 @@ function sanitizeQualification(raw) {
   }
   if ('reposoHistory' in raw) {
     cleaned.reposoHistory = sanitizeReposoHistory(raw.reposoHistory);
+  }
+  if ('appointmentTime' in raw) {
+    cleaned.appointmentTime = sanitizeAppointmentTime(raw.appointmentTime);
+  }
+  if ('scheduledInHot' in raw) {
+    cleaned.scheduledInHot = Boolean(raw.scheduledInHot);
   }
   return cleaned;
 }
@@ -2008,6 +2069,12 @@ function normalizeLeadRecord(lead) {
       ? lead.orderVerifiedBy.trim()
       : null;
   const qualification = sanitizeQualification(lead.qualification);
+  const appointmentTime = sanitizeAppointmentTime(
+    lead.appointmentTime ?? lead.appointment_time ?? qualification?.appointmentTime
+  );
+  const scheduledInHot = Boolean(
+    lead.scheduledInHot ?? lead.scheduled_in_hot ?? qualification?.scheduledInHot
+  );
   const rawReposoReason = lead.reposoReason ?? qualification?.reposoReason ?? null;
   const reposoReason =
     typeof rawReposoReason === 'string' && rawReposoReason.trim()
@@ -2045,6 +2112,8 @@ function normalizeLeadRecord(lead) {
     eventName,
     appointmentDate,
     appointmentSlot,
+    appointmentTime,
+    scheduledInHot,
     hasDemo,
     hasOrder,
     orderVerificationStatus,
@@ -4161,6 +4230,18 @@ function mapLeadRow(row) {
     : null;
 
   const qualification = sanitizeQualification(row.qualification);
+  const appointmentTime = sanitizeAppointmentTime(
+    row.appointment_time ??
+      row.appointmentTime ??
+      qualification?.appointmentTime ??
+      memWorkflow?.appointmentTime
+  );
+  const scheduledInHot = Boolean(
+    row.scheduled_in_hot ??
+      row.scheduledInHot ??
+      qualification?.scheduledInHot ??
+      memWorkflow?.scheduledInHot
+  );
   const rawReposoReason =
     row.reposo_reason ?? row.reposoReason ?? qualification?.reposoReason ?? null;
   const reposoReason =
@@ -4239,6 +4320,8 @@ function mapLeadRow(row) {
       : VALID_TIME_SLOTS.has(memWorkflow?.appointmentSlot)
         ? memWorkflow.appointmentSlot
         : null,
+    appointmentTime,
+    scheduledInHot,
     hasDemo:
       typeof row.has_demo === 'boolean'
         ? row.has_demo
@@ -5275,6 +5358,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       eventName: l.eventName ?? null,
       appointmentDate: l.appointmentDate ?? null,
       appointmentSlot: l.appointmentSlot ?? null,
+      appointmentTime: l.appointmentTime ?? null,
+      scheduledInHot: Boolean(l.scheduledInHot),
       createdAt: l.createdAt,
       giftId: l.giftId ?? null,
       giftName: l.giftName ?? null,
@@ -7991,8 +8076,11 @@ app.post('/api/leads', async (req, res) => {
       'leadSourceType',
       'eventId',
       'eventName',
+      'scheduleNow',
       'appointmentDate',
       'appointmentSlot',
+      'appointmentTime',
+      'scheduledInHot',
       'hasDemo',
       'hasOrder',
       'orderVerificationStatus',
@@ -8049,6 +8137,10 @@ app.post('/api/leads', async (req, res) => {
     leadSourceType: rawLeadSourceType,
     eventId: rawEventId,
     leaderAccountId: requestedLeaderId,
+    scheduleNow,
+    appointmentDate: rawAppointmentDate,
+    appointmentSlot: rawAppointmentSlot,
+    appointmentTime: rawAppointmentTime,
   } = req.body || {};
 
   const cleanName = typeof name === 'string' ? name.trim() : '';
@@ -8061,6 +8153,38 @@ app.post('/api/leads', async (req, res) => {
   }
   if (cleanPhone.replace(/\D/g, '').length < 7) {
     return res.status(400).json({ error: 'Ingresa un número de teléfono válido.' });
+  }
+
+  const wantsScheduleNow = Boolean(session && scheduleNow === true);
+  let hotAppointmentDate = null;
+  let hotAppointmentSlot = null;
+  let hotAppointmentTime = null;
+
+  if (wantsScheduleNow) {
+    const cleanApptDate =
+      typeof rawAppointmentDate === 'string' ? rawAppointmentDate.trim() : '';
+    const cleanApptSlot =
+      typeof rawAppointmentSlot === 'string' ? rawAppointmentSlot.trim().toLowerCase() : '';
+    if (!isValidAppointmentDate(cleanApptDate) || !VALID_TIME_SLOTS.has(cleanApptSlot)) {
+      return res.status(400).json({
+        error: 'Para agendar en caliente debes indicar fecha y franja horaria de la cita.',
+      });
+    }
+    if (
+      rawAppointmentTime !== undefined &&
+      rawAppointmentTime !== null &&
+      rawAppointmentTime !== ''
+    ) {
+      const sanitizedTime = sanitizeAppointmentTime(rawAppointmentTime);
+      if (!sanitizedTime) {
+        return res.status(400).json({
+          error: 'Formato de hora inválido. Usa HH:MM en formato de 24 horas (ej. 14:30).',
+        });
+      }
+      hotAppointmentTime = sanitizedTime;
+    }
+    hotAppointmentDate = cleanApptDate;
+    hotAppointmentSlot = cleanApptSlot;
   }
 
   return withStoreMutationLock(async () => {
@@ -8460,8 +8584,23 @@ app.post('/api/leads', async (req, res) => {
       const isManualAuthed = Boolean(
         session && (isElevatedAdminRole(session.role) || session.role === 'vendedor')
       );
+      const isHotScheduled = Boolean(isManualAuthed && wantsScheduleNow);
+      const hotActorName = isAuthed ? session.displayName || session.user || 'Usuario' : null;
+      const baseQualification = sanitizeQualification(qualification);
+      if (baseQualification) {
+        delete baseQualification.appointmentTime;
+        delete baseQualification.scheduledInHot;
+      }
+      const finalQualification = isHotScheduled
+        ? {
+            ...(baseQualification || {}),
+            appointmentTime: hotAppointmentTime,
+            scheduledInHot: true,
+          }
+        : baseQualification;
 
-      // Manual prospects ALSO enter the Telemarketing queue as pending (called: false, callOutcome: 'pending')
+      // Public & normal manual prospects enter strictly neutral (pending, called: false, category: 'none').
+      // Authenticated "Agendar en caliente" (scheduleNow === true) creates directly as scheduled Cita.
       const newLead = {
         id: generateId('lead'),
         name: cleanName,
@@ -8472,17 +8611,17 @@ app.post('/api/leads', async (req, res) => {
         giftName: chosenGift ? chosenGift.name : giftName || null,
         giftVisualKey: chosenGift ? chosenGift.visualKey : giftVisualKey || null,
         claimCode: typeof claimCode === 'string' && claimCode.trim() ? claimCode.trim() : generateClaimCode(),
-        called: false,
-        calledAt: null,
-        callOutcome: 'pending',
-        calledBy: null,
-        scheduledAt: null,
-        category: 'none',
+        called: isHotScheduled,
+        calledAt: isHotScheduled ? nowIso : null,
+        callOutcome: isHotScheduled ? 'scheduled' : 'pending',
+        calledBy: isHotScheduled ? hotActorName : null,
+        scheduledAt: isHotScheduled ? nowIso : null,
+        category: isHotScheduled ? 'cita' : 'none',
         orderAmount: null,
         notes: isAuthed && typeof notes === 'string' ? notes.trim() : '',
-        qualification: sanitizeQualification(qualification),
-        promoCodeInvalidated: false,
-        promoCodeInvalidatedAt: null,
+        qualification: finalQualification,
+        promoCodeInvalidated: isHotScheduled,
+        promoCodeInvalidatedAt: isHotScheduled ? nowIso : null,
         sellerLocked: false,
         sellerConfirmedAt: null,
         sellerConfirmedBy: null,
@@ -8498,8 +8637,10 @@ app.post('/api/leads', async (req, res) => {
         leadSourceType: resolvedSourceType,
         eventId: resolvedEventId,
         eventName: resolvedEventName,
-        appointmentDate: null,
-        appointmentSlot: null,
+        appointmentDate: isHotScheduled ? hotAppointmentDate : null,
+        appointmentSlot: isHotScheduled ? hotAppointmentSlot : null,
+        appointmentTime: isHotScheduled ? hotAppointmentTime : null,
+        scheduledInHot: isHotScheduled,
         hasDemo: false,
         hasOrder: false,
         orderVerificationStatus: 'none',
@@ -8620,6 +8761,7 @@ app.post('/api/leads', async (req, res) => {
         }
       }
 
+      const hotTimeLabel = isHotScheduled ? formatAppointmentTimeLabel(newLead.appointmentTime) : '';
       const leadCreatedActivity = {
         action: isManualAuthed ? 'lead_created_manual' : 'lead_created',
         category: 'leads',
@@ -8633,11 +8775,13 @@ app.post('/api/leads', async (req, res) => {
               actorTag: newLead.referralCode || null,
             }),
         leaderAccountId: newLead.leaderAccountId ?? null,
-        summary: isAuthed
-          ? `${session.displayName || session.user || 'Usuario'} registró manualmente al prospecto "${newLead.name}" (${newLead.claimCode})${newLead.eventName ? ` · Evento ${newLead.eventName}` : ''}${newLead.referralCode ? ` · QR ${newLead.referralCode}` : ''}.`
-          : `Nuevo prospecto registrado: "${newLead.name}" (${newLead.claimCode})${newLead.referralCode ? ` vía QR ${newLead.referralCode}` : ' (registro orgánico)'}.`,
+        summary: isHotScheduled
+          ? `${session.displayName || session.user || 'Usuario'} agendó en caliente al prospecto "${newLead.name}" (${newLead.claimCode}) para el ${newLead.appointmentDate} (${newLead.appointmentSlot})${hotTimeLabel ? ` a las ${hotTimeLabel}` : ''}${newLead.eventName ? ` · Evento ${newLead.eventName}` : ''}${newLead.referralCode ? ` · QR ${newLead.referralCode}` : ''}.`
+          : isAuthed
+            ? `${session.displayName || session.user || 'Usuario'} registró manualmente al prospecto "${newLead.name}" (${newLead.claimCode})${newLead.eventName ? ` · Evento ${newLead.eventName}` : ''}${newLead.referralCode ? ` · QR ${newLead.referralCode}` : ''}.`
+            : `Nuevo prospecto registrado: "${newLead.name}" (${newLead.claimCode})${newLead.referralCode ? ` vía QR ${newLead.referralCode}` : ' (registro orgánico)'}.`,
         fromState: null,
-        toState: 'Pendiente',
+        toState: isHotScheduled ? 'Cita en caliente' : 'Pendiente',
         targetType: 'lead',
         targetId: newLead.id,
         targetLabel: `${newLead.name} (${newLead.claimCode})`,
@@ -8649,14 +8793,22 @@ app.post('/api/leads', async (req, res) => {
           leadSourceType: newLead.leadSourceType,
           eventId: newLead.eventId ?? null,
           eventName: newLead.eventName ?? null,
+          ...(isHotScheduled
+            ? {
+                appointmentDate: newLead.appointmentDate ?? null,
+                appointmentSlot: newLead.appointmentSlot ?? null,
+                appointmentTime: newLead.appointmentTime ?? null,
+                scheduledInHot: true,
+              }
+            : {}),
           source: isAuthed ? session.role : 'public',
         },
       };
 
       if (USE_SUPABASE) {
         memoryLeadPromoStates.set(newLead.id, {
-          promoCodeInvalidated: false,
-          promoCodeInvalidatedAt: null,
+          promoCodeInvalidated: Boolean(newLead.promoCodeInvalidated),
+          promoCodeInvalidatedAt: newLead.promoCodeInvalidatedAt ?? null,
         });
         memoryLeadWorkflowStates.set(newLead.id, {
           callOutcome: newLead.callOutcome,
@@ -8673,6 +8825,8 @@ app.post('/api/leads', async (req, res) => {
           eventName: newLead.eventName,
           appointmentDate: newLead.appointmentDate,
           appointmentSlot: newLead.appointmentSlot,
+          appointmentTime: newLead.appointmentTime,
+          scheduledInHot: Boolean(newLead.scheduledInHot),
           hasDemo: newLead.hasDemo,
           hasOrder: newLead.hasOrder,
           orderVerificationStatus: newLead.orderVerificationStatus,
@@ -8699,12 +8853,12 @@ app.post('/api/leads', async (req, res) => {
             call_outcome: newLead.callOutcome,
             called_by: newLead.calledBy,
             scheduled_at: newLead.scheduledAt,
-            category: 'none',
+            category: newLead.category,
             order_amount: null,
             notes: newLead.notes,
             qualification: newLead.qualification,
-            promo_code_invalidated: false,
-            promo_code_invalidated_at: null,
+            promo_code_invalidated: Boolean(newLead.promoCodeInvalidated),
+            promo_code_invalidated_at: newLead.promoCodeInvalidatedAt ?? null,
             seller_locked: false,
             seller_confirmed_at: null,
             seller_confirmed_by: null,
@@ -8842,7 +8996,13 @@ app.patch('/api/leads/:id', async (req, res) => {
             error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
           });
         }
-        const allowedKeys = new Set(['callOutcome', 'appointmentDate', 'appointmentSlot', 'reposoReason']);
+        const allowedKeys = new Set([
+          'callOutcome',
+          'appointmentDate',
+          'appointmentSlot',
+          'appointmentTime',
+          'reposoReason',
+        ]);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
         if (hasForbidden) {
@@ -8905,6 +9065,20 @@ app.patch('/api/leads/:id', async (req, res) => {
               error: 'Debes seleccionar una franja horaria válida (Mañana, Tarde o Noche) para agendar la cita.',
             });
           }
+          let nextApptTime = null;
+          if (
+            updates.appointmentTime !== undefined &&
+            updates.appointmentTime !== null &&
+            updates.appointmentTime !== ''
+          ) {
+            const cleanTime = sanitizeAppointmentTime(updates.appointmentTime);
+            if (!cleanTime) {
+              return res.status(400).json({
+                error: 'Formato de hora inválido. Usa HH:MM en formato de 24 horas (ej. 14:30).',
+              });
+            }
+            nextApptTime = cleanTime;
+          }
           next.callOutcome = 'scheduled';
           next.called = true;
           next.calledAt = nowIso;
@@ -8912,6 +9086,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.scheduledAt = nowIso;
           next.appointmentDate = cleanDate;
           next.appointmentSlot = cleanSlot;
+          applyAppointmentMetaToLead(next, { appointmentTime: nextApptTime });
           next.category = 'cita';
           next.promoCodeInvalidated = true;
           next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
@@ -8929,6 +9104,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.scheduledAt = null;
           next.appointmentDate = null;
           next.appointmentSlot = null;
+          applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
           recordedReposoReason = applyReposoReasonToLead(
             next,
             current,
@@ -8940,6 +9116,8 @@ app.patch('/api/leads/:id', async (req, res) => {
 
         const teleFromState = formatCallOutcomeLabel(current.callOutcome);
         const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
+        const teleTimeLabel =
+          updates.callOutcome === 'scheduled' ? formatAppointmentTimeLabel(next.appointmentTime) : '';
         postMutationActivity = {
           action: 'telemarketing_called',
           category: 'telemarketing',
@@ -8947,7 +9125,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           leaderAccountId: currentLeadLeaderId,
           summary:
             updates.callOutcome === 'scheduled'
-              ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot}).`
+              ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot})${teleTimeLabel ? ` a las ${teleTimeLabel}` : ''}.`
               : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
           fromState: teleFromState,
           toState: teleToState,
@@ -8958,6 +9136,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             callOutcome: next.callOutcome,
             appointmentDate: next.appointmentDate ?? null,
             appointmentSlot: next.appointmentSlot ?? null,
+            appointmentTime: next.appointmentTime ?? null,
             ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
             referralCode: next.referralCode ?? null,
             claimCode: next.claimCode,
@@ -9934,6 +10113,19 @@ app.patch('/api/leads/:id', async (req, res) => {
             return res.status(400).json({ error: 'Franja horaria inválida (usa manana, tarde o noche).' });
           }
         }
+        if (updates.appointmentTime !== undefined) {
+          if (updates.appointmentTime === null || updates.appointmentTime === '') {
+            applyAppointmentMetaToLead(next, { appointmentTime: null });
+          } else {
+            const cleanTime = sanitizeAppointmentTime(updates.appointmentTime);
+            if (!cleanTime) {
+              return res.status(400).json({
+                error: 'Formato de hora inválido. Usa HH:MM en formato de 24 horas (ej. 14:30).',
+              });
+            }
+            applyAppointmentMetaToLead(next, { appointmentTime: cleanTime });
+          }
+        }
         if (updates.leadSourceType !== undefined || updates.eventId !== undefined) {
           const cleanEvtId =
             typeof updates.eventId === 'string' && updates.eventId.trim() ? updates.eventId.trim() : null;
@@ -9971,6 +10163,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.scheduledAt = null;
             next.appointmentDate = null;
             next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -10000,6 +10193,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.scheduledAt = null;
             next.appointmentDate = null;
             next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -10044,6 +10238,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.scheduledAt = null;
             next.appointmentDate = null;
             next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -10343,12 +10538,19 @@ app.patch('/api/leads/:id', async (req, res) => {
         } else if (nextRank > prevRank) {
           const fromLabel = formatLeadCategoryLabel(currentCategory);
           const toLabel = formatLeadCategoryLabel(next.category);
+          const adminTimeLabel = formatAppointmentTimeLabel(next.appointmentTime);
+          const apptSummaryDetail =
+            next.category === 'cita' && (next.appointmentDate || adminTimeLabel)
+              ? ` · Cita: ${[next.appointmentDate, next.appointmentSlot, adminTimeLabel].filter(Boolean).join(' · ')}`
+              : adminTimeLabel && updates.appointmentTime !== undefined
+                ? ` · Hora: ${adminTimeLabel}`
+                : '';
           postMutationActivity = {
             action: 'lead_status_advanced',
             category: 'status',
             ...adminActor,
             leaderAccountId: currentLeadLeaderId,
-            summary: `${adminActor.actorName} avanzó a "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${(next.category === 'orden' || next.category === 'ambas') && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}.`,
+            summary: `${adminActor.actorName} avanzó a "${next.name}" (${next.claimCode}) de ${fromLabel} a ${toLabel}${(next.category === 'orden' || next.category === 'ambas') && next.orderAmount != null ? ` por $${next.orderAmount}` : ''}${apptSummaryDetail}.`,
             fromState: fromLabel,
             toState: toLabel,
             targetType: 'lead',
@@ -10358,6 +10560,9 @@ app.patch('/api/leads/:id', async (req, res) => {
               fromCategory: currentCategory,
               toCategory: next.category,
               orderAmount: next.orderAmount ?? null,
+              appointmentDate: next.appointmentDate ?? null,
+              appointmentSlot: next.appointmentSlot ?? null,
+              appointmentTime: next.appointmentTime ?? null,
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
@@ -10408,14 +10613,22 @@ app.patch('/api/leads/:id', async (req, res) => {
           const callChanged = current.callOutcome !== next.callOutcome;
           const fromCall = callChanged ? formatCallOutcomeLabel(current.callOutcome) : null;
           const toCall = callChanged ? formatCallOutcomeLabel(next.callOutcome) : null;
+          const adminTimeLabel = formatAppointmentTimeLabel(next.appointmentTime);
+          const apptUpdateDetail =
+            (updates.appointmentDate !== undefined ||
+              updates.appointmentSlot !== undefined ||
+              updates.appointmentTime !== undefined) &&
+            (next.appointmentDate || adminTimeLabel)
+              ? ` · Cita: ${[next.appointmentDate, next.appointmentSlot, adminTimeLabel].filter(Boolean).join(' · ')}`
+              : '';
           postMutationActivity = {
             action: 'lead_updated',
             category: 'leads',
             ...adminActor,
             leaderAccountId: currentLeadLeaderId,
             summary: callChanged
-              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : '.'}`
-              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode})${recordedAdminReposoReason ? `. Motivo de reposo: ${recordedAdminReposoReason}` : '.'}`,
+              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : '.'}`
+              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode})${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo de reposo: ${recordedAdminReposoReason}` : '.'}`,
             fromState: fromCall,
             toState: toCall,
             targetType: 'lead',
@@ -10425,6 +10638,9 @@ app.patch('/api/leads/:id', async (req, res) => {
               callOutcome: next.callOutcome,
               category: next.category,
               orderAmount: next.orderAmount ?? null,
+              appointmentDate: next.appointmentDate ?? null,
+              appointmentSlot: next.appointmentSlot ?? null,
+              appointmentTime: next.appointmentTime ?? null,
               ...(recordedAdminReposoReason ? { reposoReason: recordedAdminReposoReason } : {}),
               claimCode: next.claimCode,
             },
@@ -10445,6 +10661,10 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
         if (updates.qualification !== undefined) {
           const sanitizedIncomingQual = sanitizeQualification(updates.qualification);
+          if (!role && sanitizedIncomingQual) {
+            delete sanitizedIncomingQual.appointmentTime;
+            delete sanitizedIncomingQual.scheduledInHot;
+          }
           const existingReposoReason = next.reposoReason ?? next.qualification?.reposoReason ?? null;
           const existingReposoHistory =
             Array.isArray(next.reposoHistory) && next.reposoHistory.length > 0
@@ -10452,6 +10672,12 @@ app.patch('/api/leads/:id', async (req, res) => {
               : Array.isArray(next.qualification?.reposoHistory)
                 ? next.qualification.reposoHistory
                 : [];
+          const existingAppointmentTime = sanitizeAppointmentTime(
+            next.appointmentTime ?? next.qualification?.appointmentTime
+          );
+          const existingScheduledInHot = Boolean(
+            next.scheduledInHot ?? next.qualification?.scheduledInHot
+          );
           if (sanitizedIncomingQual) {
             next.qualification = {
               ...sanitizedIncomingQual,
@@ -10461,15 +10687,31 @@ app.patch('/api/leads/:id', async (req, res) => {
               ...(sanitizedIncomingQual.reposoHistory === undefined && existingReposoHistory.length > 0
                 ? { reposoHistory: existingReposoHistory }
                 : {}),
+              ...(sanitizedIncomingQual.appointmentTime === undefined && existingAppointmentTime
+                ? { appointmentTime: existingAppointmentTime }
+                : {}),
+              ...(sanitizedIncomingQual.scheduledInHot === undefined && existingScheduledInHot
+                ? { scheduledInHot: existingScheduledInHot }
+                : {}),
             };
           } else {
             next.qualification =
-              existingReposoReason || existingReposoHistory.length > 0
+              existingReposoReason ||
+              existingReposoHistory.length > 0 ||
+              existingAppointmentTime ||
+              existingScheduledInHot
                 ? {
                     ...(existingReposoReason ? { reposoReason: existingReposoReason } : {}),
                     ...(existingReposoHistory.length > 0 ? { reposoHistory: existingReposoHistory } : {}),
+                    ...(existingAppointmentTime ? { appointmentTime: existingAppointmentTime } : {}),
+                    ...(existingScheduledInHot ? { scheduledInHot: existingScheduledInHot } : {}),
                   }
                 : null;
+          }
+          if (isElevatedAdminRole(role) && next.qualification) {
+            if (next.qualification.appointmentTime !== undefined && updates.appointmentTime === undefined) {
+              next.appointmentTime = sanitizeAppointmentTime(next.qualification.appointmentTime);
+            }
           }
         }
       }
@@ -10493,6 +10735,8 @@ app.patch('/api/leads/:id', async (req, res) => {
                 eventName: next.eventName ?? null,
                 appointmentDate: next.appointmentDate ?? null,
                 appointmentSlot: next.appointmentSlot ?? null,
+                appointmentTime: next.appointmentTime ?? null,
+                scheduledInHot: Boolean(next.scheduledInHot),
                 createdAt: next.createdAt,
                 giftName: next.giftName ?? null,
                 notes: next.notes || '',
@@ -10537,6 +10781,8 @@ app.patch('/api/leads/:id', async (req, res) => {
           eventName: next.eventName ?? null,
           appointmentDate: next.appointmentDate ?? null,
           appointmentSlot: next.appointmentSlot ?? null,
+          appointmentTime: next.appointmentTime ?? null,
+          scheduledInHot: Boolean(next.scheduledInHot),
           hasDemo: Boolean(next.hasDemo),
           hasOrder: Boolean(next.hasOrder),
           orderVerificationStatus: next.orderVerificationStatus || 'none',

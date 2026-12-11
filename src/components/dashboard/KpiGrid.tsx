@@ -100,10 +100,22 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
 
   const totalLeads = leads.length;
   const calledLeads = leads.filter((l) => l.called).length;
-  const vipLeads = leads.filter((l) => l.qualification?.tier === 'alto').length;
-  const citasCount = leads.filter(
-    (l) => l.category === 'cita' || (l.category === 'none' && l.callOutcome === 'scheduled')
+  const pendingLeads = leads.filter(
+    (l) =>
+      (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending' &&
+      l.category === 'none'
   ).length;
+  const vipLeads = leads.filter((l) => l.qualification?.tier === 'alto').length;
+  const citasCount = leads.filter((l) => {
+    const hasDemo = Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas';
+    const hasOrder = Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas';
+    return (
+      !hasDemo &&
+      !hasOrder &&
+      (l.category === 'cita' ||
+        (l.callOutcome === 'scheduled' && Boolean((l.appointmentDate || '').trim())))
+    );
+  }).length;
   const demosCount = leads.filter(
     (l) => Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas'
   ).length;
@@ -138,7 +150,10 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       title: 'Prospectos',
       count: totalLeads,
       percent: prospectosPct,
-      sublabel: `${calledLeads} llamados`,
+      sublabel:
+        pendingLeads > 0
+          ? `${pendingLeads} nuevos · ${calledLeads} llamados`
+          : `${calledLeads} llamados`,
       icon: Users,
       topBar: 'from-[#B88B32]/85 via-[#E2C275] to-[#9A7426]/80',
       iconBg: 'bg-gradient-to-br from-amber-100/85 to-amber-200/70 text-[#8A5610]',

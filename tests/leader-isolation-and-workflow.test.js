@@ -1539,4 +1539,326 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.ok(leaderLog.summary.includes(leaderReason));
     });
   });
+
+  // =========================================================================
+  // 10. HOT CITA ("Agendar en Caliente"), NEUTRAL DEFAULT & APPOINTMENT TIME
+  // =========================================================================
+  describe('10. Agendar en Caliente, Neutral Default & Specific Appointment Time', () => {
+    test('Public QR & normal manual leads enter strictly in neutral state (pending, called: false, category: none)', async () => {
+      // Public QR submission
+      const qrRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Lead Neutral QR',
+          phone: '7865559101',
+          acceptedTerms: true,
+          referralCode: 'VKEV-01',
+        }),
+      });
+      assert.strictEqual(qrRes.status, 201);
+      const { lead: qrLead } = await qrRes.json();
+      assert.strictEqual(qrLead.callOutcome, 'pending');
+      assert.strictEqual(qrLead.called, false);
+      assert.strictEqual(qrLead.category, 'none');
+      assert.strictEqual(qrLead.appointmentDate, null);
+      assert.strictEqual(qrLead.appointmentSlot, null);
+      assert.strictEqual(qrLead.appointmentTime, null);
+      assert.strictEqual(qrLead.scheduledInHot, false);
+
+      // Normal manual prospect (scheduleNow falsy) by Vendedor
+      const manualRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Lead Neutral Manual',
+          phone: '7865559102',
+          acceptedTerms: true,
+          scheduleNow: false,
+          appointmentDate: '2026-12-20',
+          appointmentSlot: 'tarde',
+          appointmentTime: '14:30',
+        }),
+      });
+      assert.strictEqual(manualRes.status, 201);
+      const { lead: manualLead } = await manualRes.json();
+      assert.strictEqual(manualLead.callOutcome, 'pending');
+      assert.strictEqual(manualLead.called, false);
+      assert.strictEqual(manualLead.category, 'none');
+      assert.strictEqual(manualLead.appointmentDate, null);
+      assert.strictEqual(manualLead.appointmentSlot, null);
+      assert.strictEqual(manualLead.appointmentTime, null);
+      assert.strictEqual(manualLead.scheduledInHot, false);
+    });
+
+    test('Public POST /api/leads attempting forged scheduleNow / appointmentTime / appointmentDate / appointmentSlot gets 403', async () => {
+      for (const forgedPayload of [
+        { scheduleNow: true, appointmentDate: '2026-12-20', appointmentSlot: 'tarde' },
+        { appointmentDate: '2026-12-20' },
+        { appointmentSlot: 'manana' },
+        { appointmentTime: '14:30' },
+        { scheduledInHot: true },
+      ]) {
+        const res = await fetch(`${baseUrl}/api/leads`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Public Forged Hot Lead',
+            phone: '7865559103',
+            acceptedTerms: true,
+            ...forgedPayload,
+          }),
+        });
+        assert.strictEqual(
+          res.status,
+          403,
+          `Expected 403 for forged public fields ${Object.keys(forgedPayload).join(', ')}`
+        );
+      }
+    });
+
+    test('Vendedor / Líder / AI Manager scheduleNow: true validates date/slot/time (400) and on valid payload returns 201, bypasses TMK, appears in Vendedor state, and logs Cita en caliente', async () => {
+      // 1. Missing date/slot -> 400
+      const missingRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Hot Lead Missing Date',
+          phone: '7865559110',
+          acceptedTerms: true,
+          scheduleNow: true,
+        }),
+      });
+      assert.strictEqual(missingRes.status, 400);
+      const missingBody = await missingRes.json();
+      assert.strictEqual(
+        missingBody.error,
+        'Para agendar en caliente debes indicar fecha y franja horaria de la cita.'
+      );
+
+      // 2. Invalid appointmentTime -> 400
+      const badTimeRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Hot Lead Bad Time',
+          phone: '7865559111',
+          acceptedTerms: true,
+          scheduleNow: true,
+          appointmentDate: '2026-12-22',
+          appointmentSlot: 'tarde',
+          appointmentTime: '25:99',
+        }),
+      });
+      assert.strictEqual(badTimeRes.status, 400);
+
+      // 3. Valid Vendedor Hot Cita -> 201
+      const vendHotRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({
+          name: 'Cliente En Caliente Vendedor',
+          phone: '7865559112',
+          acceptedTerms: true,
+          scheduleNow: true,
+          appointmentDate: '2026-12-22',
+          appointmentSlot: 'tarde',
+          appointmentTime: '14:30',
+        }),
+      });
+      assert.strictEqual(vendHotRes.status, 201);
+      const { lead: vendHotLead } = await vendHotRes.json();
+      assert.strictEqual(vendHotLead.callOutcome, 'scheduled');
+      assert.strictEqual(vendHotLead.called, true);
+      assert.ok(vendHotLead.calledAt);
+      assert.ok(vendHotLead.calledBy);
+      assert.ok(vendHotLead.scheduledAt);
+      assert.strictEqual(vendHotLead.category, 'cita');
+      assert.strictEqual(vendHotLead.appointmentDate, '2026-12-22');
+      assert.strictEqual(vendHotLead.appointmentSlot, 'tarde');
+      assert.strictEqual(vendHotLead.appointmentTime, '14:30');
+      assert.strictEqual(vendHotLead.scheduledInHot, true);
+      assert.strictEqual(vendHotLead.qualification?.appointmentTime, '14:30');
+      assert.strictEqual(vendHotLead.qualification?.scheduledInHot, true);
+
+      // Must bypass Telemarketing queue completely
+      const tmkState = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${teleKevinToken}` },
+      }).then((r) => r.json());
+      assert.strictEqual(
+        tmkState.leads.some((l) => l.id === vendHotLead.id),
+        false,
+        'Hot-scheduled lead must NOT appear in Telemarketing queue'
+      );
+
+      // Must appear immediately in Vendedor GET /api/state
+      const vendState = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${vendKevinToken}` },
+      }).then((r) => r.json());
+      const foundInVend = vendState.leads.find((l) => l.id === vendHotLead.id);
+      assert.ok(foundInVend, 'Hot-scheduled lead must appear immediately in Vendedor state');
+      assert.strictEqual(foundInVend.category, 'cita');
+      assert.strictEqual(foundInVend.scheduledInHot, true);
+      assert.strictEqual(foundInVend.appointmentTime, '14:30');
+
+      // 4. Valid Líder Hot Cita (without optional time) -> 201
+      const leaderHotRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({
+          name: 'Cliente En Caliente Lider',
+          phone: '7865559113',
+          acceptedTerms: true,
+          referralCode: 'VKEV-01',
+          scheduleNow: true,
+          appointmentDate: '2026-12-23',
+          appointmentSlot: 'manana',
+        }),
+      });
+      assert.strictEqual(leaderHotRes.status, 201);
+      const { lead: leaderHotLead } = await leaderHotRes.json();
+      assert.strictEqual(leaderHotLead.category, 'cita');
+      assert.strictEqual(leaderHotLead.scheduledInHot, true);
+      assert.strictEqual(leaderHotLead.appointmentTime, null);
+
+      // 5. Valid AI Manager Hot Cita -> 201
+      const aiHotRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(aiToken),
+        body: JSON.stringify({
+          name: 'Cliente En Caliente AI',
+          phone: '7865559114',
+          acceptedTerms: true,
+          leaderAccountId: kevinId,
+          referralCode: 'VKEV-01',
+          scheduleNow: true,
+          appointmentDate: '2026-12-24',
+          appointmentSlot: 'noche',
+          appointmentTime: '19:15',
+        }),
+      });
+      assert.strictEqual(aiHotRes.status, 201);
+      const { lead: aiHotLead } = await aiHotRes.json();
+      assert.strictEqual(aiHotLead.category, 'cita');
+      assert.strictEqual(aiHotLead.scheduledInHot, true);
+      assert.strictEqual(aiHotLead.appointmentTime, '19:15');
+      assert.strictEqual(aiHotLead.qualification?.appointmentTime, '19:15');
+
+      // Activity log records toState: 'Cita en caliente' with date, slot, and formatted time
+      const actRes = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      });
+      assert.strictEqual(actRes.status, 200);
+      const { logs } = await actRes.json();
+      const hotLog = logs.find((e) => e.targetId === vendHotLead.id);
+      assert.ok(hotLog, 'Expected activity log for hot-scheduled lead');
+      assert.strictEqual(hotLog.toState, 'Cita en caliente');
+      assert.ok(hotLog.summary.includes('2026-12-22'));
+      assert.ok(hotLog.summary.includes('tarde'));
+      assert.ok(hotLog.summary.includes('2:30 PM'));
+      assert.strictEqual(hotLog.metadata?.appointmentTime, '14:30');
+      assert.strictEqual(hotLog.metadata?.scheduledInHot, true);
+    });
+
+    test('Telemarketing & Líder PATCH /api/leads/:id persists appointmentTime, logs formatted time, and clears it on Reposo', async () => {
+      // Create neutral prospect under KevinyKaren
+      const createRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({
+          name: 'Prospecto Hora Especifica',
+          phone: '7865559120',
+          acceptedTerms: true,
+          referralCode: 'VKEV-01',
+        }),
+      });
+      assert.strictEqual(createRes.status, 201);
+      const { lead } = await createRes.json();
+
+      // 1. Telemarketing malformed appointmentTime -> 400
+      const tmkBadTime = await fetch(`${baseUrl}/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-26',
+          appointmentSlot: 'manana',
+          appointmentTime: '9am',
+        }),
+      });
+      assert.strictEqual(tmkBadTime.status, 400);
+
+      // 2. Telemarketing schedules with appointmentTime '09:30' -> 200
+      const tmkSched = await fetch(`${baseUrl}/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({
+          callOutcome: 'scheduled',
+          appointmentDate: '2026-12-26',
+          appointmentSlot: 'manana',
+          appointmentTime: '09:30',
+        }),
+      });
+      assert.strictEqual(tmkSched.status, 200);
+      const tmkSchedBody = await tmkSched.json();
+      assert.strictEqual(tmkSchedBody.lead.appointmentTime, '09:30');
+      assert.strictEqual(tmkSchedBody.lead.qualification?.appointmentTime, '09:30');
+
+      // Verify TMK activity log includes formatted time '9:30 AM'
+      const tmkActLogs = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      }).then((r) => r.json());
+      const tmkLog = tmkActLogs.logs.find(
+        (e) => e.action === 'telemarketing_called' && e.targetId === lead.id
+      );
+      assert.ok(tmkLog, 'Expected telemarketing_called log');
+      assert.ok(tmkLog.summary.includes('9:30 AM'), `Expected 9:30 AM in summary, got: ${tmkLog.summary}`);
+      assert.strictEqual(tmkLog.metadata?.appointmentTime, '09:30');
+
+      // 3. Líder reschedules with new appointmentTime '18:15' -> 200
+      const leaderResched = await fetch(`${baseUrl}/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({
+          appointmentDate: '2026-12-27',
+          appointmentSlot: 'noche',
+          appointmentTime: '18:15',
+        }),
+      });
+      assert.strictEqual(leaderResched.status, 200);
+      const leaderReschedBody = await leaderResched.json();
+      assert.strictEqual(leaderReschedBody.lead.appointmentTime, '18:15');
+      assert.strictEqual(leaderReschedBody.lead.qualification?.appointmentTime, '18:15');
+
+      const leaderActLogs = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      }).then((r) => r.json());
+      const reschedLog = leaderActLogs.logs.find(
+        (e) => e.targetId === lead.id && e.metadata?.appointmentTime === '18:15'
+      );
+      assert.ok(reschedLog, 'Expected Líder reschedule activity log');
+      assert.ok(
+        reschedLog.summary.includes('6:15 PM'),
+        `Expected 6:15 PM in summary, got: ${reschedLog.summary}`
+      );
+
+      // 4. Líder moves lead to Reposo (not_scheduled) -> clears appointmentTime on top-level & qualification
+      const reposoRes = await fetch(`${baseUrl}/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({
+          callOutcome: 'not_scheduled',
+          reposoReason: 'Reprogramará en enero tras regresar de viaje',
+          adminPassword: KEVIN_PASS,
+        }),
+      });
+      assert.strictEqual(reposoRes.status, 200);
+      const reposoBody = await reposoRes.json();
+      assert.strictEqual(reposoBody.lead.callOutcome, 'not_scheduled');
+      assert.strictEqual(reposoBody.lead.appointmentDate, null);
+      assert.strictEqual(reposoBody.lead.appointmentSlot, null);
+      assert.strictEqual(reposoBody.lead.appointmentTime, null);
+      assert.strictEqual(reposoBody.lead.qualification?.appointmentTime, null);
+    });
+  });
 });

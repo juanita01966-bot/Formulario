@@ -2,7 +2,9 @@ import React from 'react';
 import {
   CalendarCheck2,
   ChefHat,
+  Clock,
   CreditCard,
+  Flame,
   Globe,
   Heart,
   MoonStar,
@@ -25,6 +27,7 @@ import type {
 } from '../../types/app';
 import {
   formatAppointmentDate,
+  formatAppointmentTime,
   formatHouseholdRole,
   formatTimeSlot,
 } from '../../shared/qualificationCatalog';
@@ -195,6 +198,10 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
   const hasAppointment = Boolean(showAppointment && (lead.appointmentDate || '').trim());
   const AppointmentSlotIcon = getSlotIcon(lead.appointmentSlot);
+  const appointmentTimeFormatted = formatAppointmentTime(
+    lead.appointmentTime || q?.appointmentTime
+  );
+  const isScheduledInHot = Boolean(lead.scheduledInHot || q?.scheduledInHot);
 
   // New optional qualification fields
   const whoCooksLabel = formatHouseholdRole(q?.whoCooks);
@@ -293,7 +300,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
         {hasAppointment && (
           <span
-            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 font-bold text-emerald-900 ${pillPadding}`}
+            className={`inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 font-bold text-emerald-900 ${pillPadding}`}
           >
             <CalendarCheck2 className={`${iconClass} text-emerald-700`} />
             <span className="min-w-0 break-words">
@@ -314,6 +321,24 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
                 <span>{formatTimeSlot(lead.appointmentSlot, !compact)}</span>
               </span>
             )}
+            {appointmentTimeFormatted && (
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums font-bold text-current">
+                <span aria-hidden="true" className="opacity-55">·</span>
+                <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+                <span>{appointmentTimeFormatted}</span>
+              </span>
+            )}
+          </span>
+        )}
+
+        {showAppointment && isScheduledInHot && (
+          <span
+            data-preserve-surface="true"
+            title="Cita agendada en caliente al registrar el prospecto"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-orange-300/80 bg-gradient-to-r from-[#9A3412] via-[#C2410C] to-[#EA580C] font-bold text-white shadow-[0_4px_12px_-4px_rgba(234,88,12,0.52)] ${pillPadding}`}
+          >
+            <Flame className={iconClass} />
+            <span>En caliente</span>
           </span>
         )}
       </div>

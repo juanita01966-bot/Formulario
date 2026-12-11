@@ -25,7 +25,11 @@ import type {
   UserRole,
 } from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
-import { formatAppointmentDate, formatTimeSlot } from '../../shared/qualificationCatalog';
+import {
+  formatAppointmentDate,
+  formatAppointmentTime,
+  formatTimeSlot,
+} from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { LocationNavMenu } from './LocationNavMenu';
@@ -82,6 +86,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [scheduleLead, setScheduleLead] = useState<Lead | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string | null>(null);
   const [scheduleSlot, setScheduleSlot] = useState<TimeSlot | null>(null);
+  const [scheduleTime, setScheduleTime] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -158,6 +163,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     setScheduleError(null);
     setScheduleDate(lead.appointmentDate ?? null);
     setScheduleSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
+    setScheduleTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
     setScheduleLead(lead);
   };
 
@@ -174,8 +180,10 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
         callOutcome: 'scheduled',
         appointmentDate: scheduleDate,
         appointmentSlot: scheduleSlot,
+        appointmentTime: scheduleTime || null,
       });
       setScheduleLead(null);
+      setScheduleTime(null);
     } catch (err) {
       setScheduleError(
         err instanceof Error ? err.message : 'No se pudo agendar la cita del prospecto.'
@@ -572,14 +580,25 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   setScheduleSlot(s);
                   setScheduleError(null);
                 }}
+                selectedTime={scheduleTime}
+                onSelectTime={(t) => {
+                  setScheduleTime(t);
+                  setScheduleError(null);
+                }}
                 preferredSlot={scheduleLead.qualification?.preferredTimeSlot ?? null}
-                title="Selecciona día y franja horaria"
+                title="Selecciona día, franja y hora de la cita"
               />
 
               {scheduleDate && scheduleSlot && (
                 <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
                   Cita seleccionada: <strong>{formatAppointmentDate(scheduleDate)}</strong> ·{' '}
                   <strong>{formatTimeSlot(scheduleSlot)}</strong>
+                  {scheduleTime ? (
+                    <>
+                      {' '}
+                      · <strong>{formatAppointmentTime(scheduleTime)}</strong>
+                    </>
+                  ) : null}
                 </div>
               )}
 

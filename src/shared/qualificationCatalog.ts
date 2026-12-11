@@ -28,6 +28,42 @@ export const TIME_SLOT_OPTIONS: readonly TimeSlotOptionItem[] = [
   { value: 'noche', label: 'Noche', range: '5:00 PM – 9:00 PM', iconKey: 'moon' },
 ] as const;
 
+export const TIME_SLOT_HOURS: Record<TimeSlot, Array<{ value: string; label: string }>> = {
+  manana: [
+    { value: '08:00', label: '8:00 AM' },
+    { value: '08:30', label: '8:30 AM' },
+    { value: '09:00', label: '9:00 AM' },
+    { value: '09:30', label: '9:30 AM' },
+    { value: '10:00', label: '10:00 AM' },
+    { value: '10:30', label: '10:30 AM' },
+    { value: '11:00', label: '11:00 AM' },
+    { value: '11:30', label: '11:30 AM' },
+  ],
+  tarde: [
+    { value: '12:00', label: '12:00 PM' },
+    { value: '12:30', label: '12:30 PM' },
+    { value: '13:00', label: '1:00 PM' },
+    { value: '13:30', label: '1:30 PM' },
+    { value: '14:00', label: '2:00 PM' },
+    { value: '14:30', label: '2:30 PM' },
+    { value: '15:00', label: '3:00 PM' },
+    { value: '15:30', label: '3:30 PM' },
+    { value: '16:00', label: '4:00 PM' },
+    { value: '16:30', label: '4:30 PM' },
+  ],
+  noche: [
+    { value: '17:00', label: '5:00 PM' },
+    { value: '17:30', label: '5:30 PM' },
+    { value: '18:00', label: '6:00 PM' },
+    { value: '18:30', label: '6:30 PM' },
+    { value: '19:00', label: '7:00 PM' },
+    { value: '19:30', label: '7:30 PM' },
+    { value: '20:00', label: '8:00 PM' },
+    { value: '20:30', label: '8:30 PM' },
+    { value: '21:00', label: '9:00 PM' },
+  ],
+};
+
 export interface GoldenTicketArticleOption {
   value: string;
   label: string;
@@ -122,4 +158,29 @@ export function formatAppointmentDate(dateStr?: string | null): string {
   const monthName = SPANISH_MONTHS_SHORT[dateObj.getMonth()];
   const fullYear = dateObj.getFullYear();
   return `${weekday} ${dayNum} ${monthName} ${fullYear}`;
+}
+
+const APPOINTMENT_TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function formatAppointmentTime(time?: string | null): string {
+  if (!time) return '';
+  const trimmed = String(time).trim();
+  const match = APPOINTMENT_TIME_REGEX.exec(trimmed);
+  if (!match) return '';
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minute} ${period}`;
+}
+
+export function inferTimeSlotFromTime(time?: string | null): TimeSlot | null {
+  if (!time) return null;
+  const trimmed = String(time).trim();
+  const match = APPOINTMENT_TIME_REGEX.exec(trimmed);
+  if (!match) return null;
+  const hour24 = Number(match[1]);
+  if (hour24 < 12) return 'manana';
+  if (hour24 <= 16) return 'tarde';
+  return 'noche';
 }

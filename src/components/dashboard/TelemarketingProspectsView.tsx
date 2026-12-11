@@ -35,6 +35,7 @@ import type {
 import type { UpdateLeadPayload } from '../../services/storeClient';
 import {
   formatAppointmentDate,
+  formatAppointmentTime,
   formatTimeSlot,
   getTimeSlotOption,
 } from '../../shared/qualificationCatalog';
@@ -110,6 +111,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   } | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
 
   // Mandatory Reposo Reason modal state
   const [reposoModal, setReposoModal] = useState<Lead | null>(null);
@@ -288,6 +290,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setModalError(null);
     setSelectedDate(lead.appointmentDate ?? null);
     setSelectedSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
+    setSelectedTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
     setScheduleModal({ lead, step: 'pick' });
   };
 
@@ -317,11 +320,14 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         callOutcome: 'scheduled',
         appointmentDate: selectedDate,
         appointmentSlot: selectedSlot,
+        appointmentTime: selectedTime || null,
       });
+      const formattedTime = formatAppointmentTime(selectedTime);
       setScheduleModal(null);
+      setSelectedTime(null);
       setFeedbackBanner({
         type: 'success',
-        text: `¡Cita agendada! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}) salió de tu cola y ya aparece en el panel del Vendedor.`,
+        text: `¡Cita agendada! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}${formattedTime ? ` · ${formattedTime}` : ''}) salió de tu cola y ya aparece en el panel del Vendedor.`,
       });
     } catch (err) {
       setModalError(
@@ -859,7 +865,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#0891B2] block">
                       {scheduleModal.step === 'pick'
-                        ? 'Paso 1 de 2 · Fecha y Franja Horaria'
+                        ? 'Paso 1 de 2 · Fecha, Franja y Hora'
                         : 'Paso 2 de 2 · Confirmación Final'}
                     </span>
                     <h3
@@ -898,8 +904,13 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       setSelectedSlot(s);
                       setModalError(null);
                     }}
+                    selectedTime={selectedTime}
+                    onSelectTime={(t) => {
+                      setSelectedTime(t);
+                      setModalError(null);
+                    }}
                     preferredSlot={scheduleModal.lead.qualification?.preferredTimeSlot ?? null}
-                    title="Elige el día y la franja horaria de la cita"
+                    title="Elige el día, franja y hora de la cita"
                   />
 
                   {modalError && (
@@ -974,6 +985,22 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               ? `${selectedSlotMeta.label} (${selectedSlotMeta.range})`
                               : formatTimeSlot(selectedSlot)}
                           </span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#3C6C80] shrink-0 inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                        Hora específica:
+                      </span>
+                      {selectedTime ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-800 tabular-nums">
+                          <Clock className="h-3 w-3 shrink-0 text-emerald-600" />
+                          <span>{formatAppointmentTime(selectedTime)}</span>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#5B8394]">
+                          Sin hora exacta (franja abierta)
                         </span>
                       )}
                     </div>

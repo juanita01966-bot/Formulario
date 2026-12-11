@@ -965,6 +965,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       eventName: payload.eventName ?? null,
       qualification: payload.qualification ?? null,
       notes: payload.notes ?? '',
+      scheduleNow: Boolean(payload.scheduleNow),
+      appointmentDate: payload.scheduleNow ? (payload.appointmentDate ?? null) : null,
+      appointmentSlot: payload.scheduleNow ? (payload.appointmentSlot ?? null) : null,
+      appointmentTime: payload.scheduleNow ? (payload.appointmentTime ?? null) : null,
     });
     onStateChange(res.state);
   };
