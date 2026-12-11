@@ -973,8 +973,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     onStateChange(res.state);
   };
 
-  const handleDeleteLead = async (id: string) => {
-    const next = await deleteLead(id);
+  const handleDeleteLead = async (id: string, adminPassword?: string) => {
+    const next = await deleteLead(id, adminPassword);
     onStateChange(next);
   };
 

@@ -1861,4 +1861,101 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
       assert.strictEqual(reposoBody.lead.qualification?.appointmentTime, null);
     });
   });
+
+  describe('11. Lead Deletion RBAC: Líder (Own Team + Own/AI Password) vs AI Manager (Unrestricted)', () => {
+    test('Líder requires own or AI Manager password to delete own leads (even locked orders), cannot delete cross-leader; AI Manager deletes any lead without password; Vendedor/TMK 403', async () => {
+      // Create 3 hot-scheduled leads (locked-stage cita/orden) under KevinyKaren and 1 under AdminCiprian
+      const createLeadFor = async (token, name, phone) => {
+        const res = await fetch(`${baseUrl}/api/leads`, {
+          method: 'POST',
+          headers: authJsonHeaders(token),
+          body: JSON.stringify({
+            name,
+            phone,
+            address: '100 Test St, Orlando, FL',
+            acceptedTerms: true,
+            scheduleNow: true,
+            appointmentDate: '2026-12-22',
+            appointmentSlot: 'tarde',
+            appointmentTime: '14:00',
+          }),
+        });
+        assert.strictEqual(res.status, 201);
+        return (await res.json()).lead;
+      };
+
+      const kkLead1 = await createLeadFor(kevinToken, 'Borrar KK Own Pass', '305-911-2201');
+      const kkLead2 = await createLeadFor(kevinToken, 'Borrar KK AI Pass', '305-911-2202');
+      const kkLead3 = await createLeadFor(kevinToken, 'Borrar AI Directo', '305-911-2203');
+      const cipLead = await createLeadFor(ciprianToken, 'Borrar Ciprian Protegido', '305-911-2204');
+
+      // 1. Vendedor & Telemarketing rejected with 403
+      const vendDel = await fetch(`${baseUrl}/api/leads/${kkLead1.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(vendKevinToken),
+        body: JSON.stringify({ adminPassword: KEVIN_PASS }),
+      });
+      assert.strictEqual(vendDel.status, 403);
+
+      const tmkDel = await fetch(`${baseUrl}/api/leads/${kkLead1.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(teleKevinToken),
+        body: JSON.stringify({ adminPassword: KEVIN_PASS }),
+      });
+      assert.strictEqual(tmkDel.status, 403);
+
+      // 2. Líder without password -> 403 ADMIN_PASSWORD_REQUIRED
+      const noPassRes = await fetch(`${baseUrl}/api/leads/${kkLead1.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${kevinToken}` },
+      });
+      assert.strictEqual(noPassRes.status, 403);
+      assert.strictEqual((await noPassRes.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 3. Líder with ANOTHER Líder's password (Ciprian's password on KevinyKaren's session) -> 403
+      const wrongLeaderPassRes = await fetch(`${baseUrl}/api/leads/${kkLead1.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ adminPassword: CIPRIAN_PASS }),
+      });
+      assert.strictEqual(wrongLeaderPassRes.status, 403);
+
+      // 4. Líder trying to delete ANOTHER Líder's lead even with AI Manager password -> 403
+      const crossLeaderRes = await fetch(`${baseUrl}/api/leads/${cipLead.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ adminPassword: AI_MGR_PASS }),
+      });
+      assert.strictEqual(crossLeaderRes.status, 403);
+
+      // 5. Líder deletes own lead WITH own Líder password -> 200
+      const ownPassDel = await fetch(`${baseUrl}/api/leads/${kkLead1.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ adminPassword: KEVIN_PASS }),
+      });
+      assert.strictEqual(ownPassDel.status, 200);
+
+      // 6. Líder deletes own lead WITH AI Manager password -> 200
+      const aiPassDel = await fetch(`${baseUrl}/api/leads/${kkLead2.id}`, {
+        method: 'DELETE',
+        headers: authJsonHeaders(kevinToken),
+        body: JSON.stringify({ adminPassword: AI_MGR_PASS }),
+      });
+      assert.strictEqual(aiPassDel.status, 200);
+
+      // 7. AI Manager deletes ANY lead (both KevinyKaren's and AdminCiprian's) WITHOUT any password -> 200
+      const aiDirectDel1 = await fetch(`${baseUrl}/api/leads/${kkLead3.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${aiToken}` },
+      });
+      assert.strictEqual(aiDirectDel1.status, 200);
+
+      const aiDirectDel2 = await fetch(`${baseUrl}/api/leads/${cipLead.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${aiToken}` },
+      });
+      assert.strictEqual(aiDirectDel2.status, 200);
+    });
+  });
 });

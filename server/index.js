@@ -10917,6 +10917,28 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         });
       }
 
+      if (req.dsbSession.role !== 'ai_manager') {
+        const headerPassword =
+          typeof req.headers['x-admin-password'] === 'string'
+            ? req.headers['x-admin-password']
+            : '';
+        const bodyPassword =
+          typeof req.body?.adminPassword === 'string' ? req.body.adminPassword : '';
+        const candidatePassword = bodyPassword || headerPassword;
+        const okPassword = await verifyLeaderOrAiManagerPassword(
+          candidatePassword,
+          req.dsbSession.userId,
+          accounts
+        );
+        if (!okPassword) {
+          return res.status(403).json({
+            error:
+              'Se requiere tu contraseña de Líder o la del AI Manager para eliminar este prospecto.',
+            code: 'ADMIN_PASSWORD_REQUIRED',
+          });
+        }
+      }
+
       const deleteAuditAlert = {
         code: 'admin_audit_event',
         severity: 'medium',

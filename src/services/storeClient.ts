@@ -1536,11 +1536,18 @@ export async function updateLead(
   }
 }
 
-export async function deleteLead(id: string): Promise<AppState> {
+export async function deleteLead(id: string, adminPassword?: string): Promise<AppState> {
   beginMutation();
   try {
+    const cleanPassword = typeof adminPassword === 'string' ? adminPassword : '';
     const res = await requestJson<{ state: AppState }>(`/api/leads/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      ...(cleanPassword
+        ? {
+            headers: { 'X-Admin-Password': cleanPassword },
+            body: JSON.stringify({ adminPassword: cleanPassword }),
+          }
+        : {}),
     });
     return commitMutatedState(res.state, true);
   } finally {

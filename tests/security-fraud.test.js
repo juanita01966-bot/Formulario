@@ -598,10 +598,14 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       });
       assert.strictEqual(revertRes.status, 200);
 
-      // Admin deletes lead 6 -> admin_audit_event (lead_deleted)
+      // Admin deletes lead 6 (with own Líder password) -> admin_audit_event (lead_deleted)
       const delRes = await fetch(`${baseUrl}/api/leads/${leadIds[6]}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adminPassword: 'AdminMaster2026@' }),
       });
       assert.strictEqual(delRes.status, 200);
 
