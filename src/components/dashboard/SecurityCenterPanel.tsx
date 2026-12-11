@@ -825,12 +825,12 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                   : '¿Limpiar alertas de tu panel y dejar tus cuentas en Riesgo bajo?'}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 disabled={Boolean(sanitizingKey)}
                 onClick={() => void handleSanitize('all', { scope: 'all' })}
-                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/80 bg-emerald-600 hover:bg-emerald-700 px-3 py-1 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex flex-1 sm:flex-none min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/80 bg-emerald-600 hover:bg-emerald-700 px-3 py-1 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
                 data-preserve-surface="true"
               >
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
@@ -840,7 +840,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                 type="button"
                 disabled={Boolean(sanitizingKey)}
                 onClick={() => setConfirmSanitizeAll(false)}
-                className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-slate-300 bg-white/80 hover:bg-white px-3 py-1 text-xs font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex flex-1 sm:flex-none min-h-[40px] sm:min-h-[34px] items-center justify-center rounded-lg border border-slate-300 bg-white/80 hover:bg-white px-3 py-1 text-xs font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -982,7 +982,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           <span className="text-sm font-bold text-slate-900 max-w-full truncate">
                             {row.name}
                           </span>
-                          <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                          <span className="max-w-full break-all rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
                             {row.tag}
                           </span>
                           {!row.active && (
@@ -992,7 +992,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
                         <span
                           className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
                         >
@@ -1016,7 +1016,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                                 )
                               }
                               title={`Sanear cuenta ${row.name} a Riesgo bajo`}
-                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                              className="inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-3 sm:px-2.5 py-1 sm:py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <ShieldCheck className="h-3 w-3 shrink-0" />
                               <span>
@@ -1138,12 +1138,12 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           {op.name}
                         </span>
                         {op.tag && (
-                          <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                          <span className="max-w-full break-all rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
                             {op.tag}
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
                         <span
                           className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${riskMeta.badgeClass}`}
                         >
@@ -1167,7 +1167,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                                 )
                               }
                               title={`Sanear cuenta ${op.name} a Riesgo bajo`}
-                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                              className="inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-full border border-emerald-300/90 bg-emerald-50 hover:bg-emerald-100 px-3 sm:px-2.5 py-1 sm:py-0.5 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <ShieldCheck className="h-3 w-3 shrink-0" />
                               <span>
@@ -1583,7 +1583,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               Mostrando {pageStartIdx + 1}–{Math.min(pageStartIdx + ALERTS_PAGE_SIZE, filteredAlerts.length)} de{' '}
               {filteredAlerts.length} alertas
             </span>
-            <div className="flex items-center justify-between sm:justify-end gap-1.5">
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
               <button
                 type="button"
                 disabled={safePage <= 1}

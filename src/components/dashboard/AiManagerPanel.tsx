@@ -1235,9 +1235,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   className="w-11 h-11 sm:w-12 sm:h-12 drop-shadow-[0_3px_10px_rgba(200,150,46,0.34)]"
                 />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#22150E] truncate">
+                  <h2 className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#22150E] break-words">
                     Centro AI · Control Supremo
                   </h2>
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#8A5610]">
@@ -1245,7 +1245,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     24K Imperial
                   </span>
                 </div>
-                <p className="text-xs text-[#6B5447] truncate">
+                <p className="text-xs text-[#6B5447] break-words">
                   {currentUser?.displayName || 'Juan Orozco'} · Autoridad total sin confirmación de contraseña
                 </p>
               </div>
@@ -1327,13 +1327,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 : 'border-rose-500/40 bg-rose-500/14 text-rose-800'
             }`}
           >
-            <span className="flex items-center gap-2 min-w-0">
+            <span className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
               {feedback.type === 'success' ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500 mt-0.5 sm:mt-0" />
               ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500 mt-0.5 sm:mt-0" />
               )}
-              <span className="truncate">{feedback.text}</span>
+              <span className="min-w-0 break-words leading-snug">{feedback.text}</span>
             </span>
             <button
               type="button"
@@ -1518,7 +1518,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           {/* Toolbar: Search, Filters & Create Admin */}
           <div className="dsb-glass rounded-[22px] p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex flex-1 flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
-              <div className="relative flex-1 min-w-[180px]">
+              <div className="relative flex-1 min-w-0 w-full">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8A5610]" />
                 <input
                   type="text"
@@ -1609,13 +1609,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     return (
                       <div
                         key={admin.id}
-                        className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/28 p-3.5 flex flex-col justify-between gap-3"
+                        className="dsb-glass-subtle min-w-0 max-w-full rounded-2xl border border-[#C8962E]/28 p-3.5 flex flex-col justify-between gap-3"
                       >
-                        <div className="space-y-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-bold text-[#22150E] truncate">
+                        <div className="space-y-2.5 min-w-0">
+                          <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+                                <span className="text-sm font-bold text-[#22150E] break-words">
                                   {admin.displayName}
                                 </span>
                                 <span
@@ -1624,16 +1624,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 >
                                   Líder
                                 </span>
-                                <span className="rounded-md border border-[#C8962E]/35 bg-[#C8962E]/14 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
+                                <span className="rounded-md border border-[#C8962E]/35 bg-[#C8962E]/14 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610] break-all">
                                   {admin.tag}
                                 </span>
                               </div>
-                              <p className="text-xs font-mono text-[#6B5447] mt-0.5">
+                              <p className="text-xs font-mono text-[#6B5447] mt-0.5 break-all">
                                 @{admin.username}
                               </p>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
                                   admin.hasPin
@@ -1656,8 +1656,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                           </div>
 
                           {/* Per-Leader Hierarchy Counts */}
-                          <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
-                            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-1.5 py-1.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center tabular-nums">
+                            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-1.5 py-1.5 min-w-0">
                               <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
                                 Vendedores
                               </span>
@@ -1665,7 +1665,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 {hStats.vendedores}
                               </strong>
                             </div>
-                            <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/8 px-1.5 py-1.5">
+                            <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/8 px-1.5 py-1.5 min-w-0">
                               <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
                                 TMK
                               </span>
@@ -1673,7 +1673,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 {hStats.telemarketing}
                               </strong>
                             </div>
-                            <div className="rounded-xl border border-[#C8962E]/25 bg-[#C8962E]/10 px-1.5 py-1.5">
+                            <div className="rounded-xl border border-[#C8962E]/25 bg-[#C8962E]/10 px-1.5 py-1.5 min-w-0">
                               <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
                                 Embaj.
                               </span>
@@ -1681,7 +1681,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 {hStats.embajadores}
                               </strong>
                             </div>
-                            <div className="rounded-xl border border-rose-500/20 bg-rose-500/8 px-1.5 py-1.5">
+                            <div className="rounded-xl border border-rose-500/20 bg-rose-500/8 px-1.5 py-1.5 min-w-0">
                               <span className="block text-[9.5px] font-semibold text-[#6B5447] truncate">
                                 Prospectos
                               </span>
@@ -1694,56 +1694,56 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
                         {renderRevealedPasswordRow(admin.id)}
 
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#C8962E]/15">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-2 border-t border-[#C8962E]/15">
                           <button
                             type="button"
                             disabled={isBusy || revealingPasswordId === admin.id}
                             onClick={() => void handleToggleRevealPassword(admin)}
-                            className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                            className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                               admin.id in revealedPasswords
                                 ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
                                 : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
                             }`}
                           >
                             {revealingPasswordId === admin.id ? (
-                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                              <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
                             ) : admin.id in revealedPasswords ? (
-                              <EyeOff className="h-3.5 w-3.5" />
+                              <EyeOff className="h-3.5 w-3.5 shrink-0" />
                             ) : (
-                              <Eye className="h-3.5 w-3.5" />
+                              <Eye className="h-3.5 w-3.5 shrink-0" />
                             )}
-                            {admin.id in revealedPasswords ? 'Ocultar' : 'Ver clave'}
+                            <span className="truncate">{admin.id in revealedPasswords ? 'Ocultar' : 'Ver clave'}</span>
                           </button>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => openEditCredentialsModal(admin)}
-                            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-2.5 py-1.5 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[40px] sm:min-h-[36px] sm:flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-2.5 py-1.5 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            <KeyRound className="h-3.5 w-3.5" />
-                            Cambiar Clave / PIN
+                            <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">Clave / PIN</span>
                           </button>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleRevokeSession(admin)}
-                            className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-500/20 transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-500/20 transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            <LogOut className="h-3.5 w-3.5" />
-                            Expulsar sesión
+                            <LogOut className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">Expulsar sesión</span>
                           </button>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleToggleAccountActive(admin)}
-                            className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                            className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                               admin.active
                                 ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18'
                                 : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/18'
                             }`}
                           >
-                            <Power className="h-3.5 w-3.5" />
-                            {admin.active ? 'Desactivar' : 'Activar'}
+                            <Power className="h-3.5 w-3.5 shrink-0" />
+                            <span>{admin.active ? 'Desactivar' : 'Activar'}</span>
                           </button>
                         </div>
                       </div>
@@ -1811,10 +1811,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     return (
                       <div
                         key={acc.id}
-                        className="dsb-glass-subtle flex flex-col gap-2.5 rounded-2xl border border-white/15 px-3.5 py-3"
+                        className="dsb-glass-subtle min-w-0 max-w-full flex flex-col gap-2.5 rounded-2xl border border-white/15 px-3.5 py-3"
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                          <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
                             <span
                               data-dsb-role-label={acc.role}
                               className={`inline-flex items-center gap-1.5 font-role-fraktur text-[18px] leading-none shrink-0 ${roleBadge.className}`}
@@ -1826,19 +1826,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               />
                               {roleBadge.label}
                             </span>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs sm:text-sm font-bold text-[#22150E] truncate">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+                                <span className="text-xs sm:text-sm font-bold text-[#22150E] break-words">
                                   {acc.displayName}
                                 </span>
-                                <span className="font-mono text-[11px] text-[#6B5447]">
+                                <span className="font-mono text-[11px] text-[#6B5447] break-all">
                                   @{acc.username}
                                 </span>
-                                <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#594133]">
+                                <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#594133] break-all">
                                   {acc.tag}
                                 </span>
                                 <span
-                                  className={`inline-flex items-baseline gap-1 text-[11.5px] font-bold ${
+                                  className={`inline-flex max-w-full flex-wrap items-baseline gap-1 text-[11.5px] font-bold ${
                                     currentLeaderInfo.isGlobal
                                       ? 'text-[#0B4F6C]'
                                       : currentLeaderInfo.isUnassigned
@@ -1852,29 +1852,29 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                   >
                                     Líder
                                   </span>
-                                  <span>: {currentLeaderInfo.label}</span>
+                                  <span className="break-words">: {currentLeaderInfo.label}</span>
                                 </span>
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto shrink-0">
                             <button
                               type="button"
                               disabled={isBusy || revealingPasswordId === acc.id}
                               onClick={() => void handleToggleRevealPassword(acc)}
-                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                                 acc.id in revealedPasswords
                                   ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
                                   : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
                               }`}
                             >
                               {revealingPasswordId === acc.id ? (
-                                <RefreshCw className="h-3 w-3 animate-spin" />
+                                <RefreshCw className="h-3 w-3 shrink-0 animate-spin" />
                               ) : acc.id in revealedPasswords ? (
-                                <EyeOff className="h-3 w-3" />
+                                <EyeOff className="h-3 w-3 shrink-0" />
                               ) : (
-                                <Eye className="h-3 w-3" />
+                                <Eye className="h-3 w-3 shrink-0" />
                               )}
                               {acc.id in revealedPasswords ? 'Ocultar' : 'Ver clave'}
                             </button>
@@ -1882,31 +1882,31 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => openEditCredentialsModal(acc)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
+                              className="inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
                             >
-                              <KeyRound className="h-3 w-3" />
+                              <KeyRound className="h-3 w-3 shrink-0" />
                               Clave
                             </button>
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleRevokeSession(acc)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-500/18 cursor-pointer disabled:opacity-50"
+                              className="inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-500/18 cursor-pointer disabled:opacity-50"
                             >
-                              <LogOut className="h-3 w-3" />
+                              <LogOut className="h-3 w-3 shrink-0" />
                               Expulsar
                             </button>
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleToggleAccountActive(acc)}
-                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                              className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                                 acc.active
                                   ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/18'
                                   : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/18'
                               }`}
                             >
-                              <Power className="h-3 w-3" />
+                              <Power className="h-3 w-3 shrink-0" />
                               {acc.active ? 'Desactivar' : 'Activar'}
                             </button>
                           </div>
@@ -1915,13 +1915,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         {renderRevealedPasswordRow(acc.id)}
 
                         {/* 1-Click Leader Reassignment Control */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15">
-                          <span className="text-[11px] font-semibold text-[#6B5447]">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15 min-w-0">
+                          <span className="text-[11px] font-semibold text-[#6B5447] min-w-0 break-words">
                             {acc.role === 'vendedor'
                               ? 'Reasignar equipo de Líder (cascada a embajadores, prospectos y QRs):'
                               : 'Asignación de Líder (o Global para todos los Líderes):'}
                           </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-1.5 w-full sm:w-auto min-w-0 shrink-0">
                             <DsbSelect
                               ariaLabel={`Líder destino para ${acc.displayName}`}
                               disabled={isBusy}
@@ -1934,7 +1934,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               }
                               searchable
                               size="sm"
-                              className="min-w-[190px]"
+                              className="w-full sm:w-auto sm:min-w-[190px] min-w-0"
                               options={[
                                 {
                                   value: '',
@@ -1962,7 +1962,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               }
                               data-preserve-surface={!leaderUnchanged && !isBusy ? 'true' : undefined}
                               data-dsb-disabled-control={leaderUnchanged || isBusy ? 'true' : undefined}
-                              className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold transition-all ${
+                              className={`inline-flex min-h-[42px] sm:min-h-[36px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 sm:py-1 text-[11px] font-bold transition-all ${
                                 leaderUnchanged || isBusy
                                   ? 'border border-stone-300/80 bg-stone-100/80 text-stone-500 cursor-not-allowed'
                                   : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border border-[#F5D67B]/55 shadow-sm hover:brightness-105 cursor-pointer'
@@ -2515,12 +2515,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
                   disabled={purgingAlerts !== null}
                   onClick={() => void handlePurgeAlerts('resolved')}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-3 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-[42px] sm:min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-3 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {purgingAlerts === 'resolved' ? 'Purgando...' : 'Solo Resueltas'}
                 </button>
@@ -2529,7 +2529,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   disabled={purgingAlerts !== null}
                   onClick={() => void handlePurgeAlerts('all')}
                   onBlur={() => setConfirmPurgeAllAlerts(false)}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-500/20 transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-[42px] sm:min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-500/20 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {purgingAlerts === 'all'
@@ -2625,23 +2625,23 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             </div>
 
             <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/25 p-3.5 space-y-2 text-xs text-[#594133]">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="text-[#6B5447]">Autenticación:</span>
-                <span className="font-bold text-[#8A5610]">2FA Cognitivo (Pregunta Aleatoria)</span>
+                <span className="font-bold text-[#8A5610] text-right">2FA Cognitivo (Pregunta Aleatoria)</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="text-[#6B5447]">Banco Activo:</span>
-                <span className="font-bold text-[#22150E]">
+                <span className="font-bold text-[#22150E] text-right">
                   {secQuestions.length > 0 ? `${secQuestions.length} preguntas cifradas` : '5 preguntas cifradas'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="text-[#6B5447]">Privilegios:</span>
-                <span className="font-bold text-emerald-700">Supremo · 0 Claves</span>
+                <span className="font-bold text-emerald-700 text-right">Supremo · 0 Claves</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="text-[#6B5447]">Visibilidad ante Líderes:</span>
-                <span className="font-bold text-[#22150E]">Oculta (Silenciosa)</span>
+                <span className="font-bold text-[#22150E] text-right">Oculta (Silenciosa)</span>
               </div>
             </div>
           </div>
@@ -2799,8 +2799,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     key={q.id}
                     className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/25 p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
                         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#C8962E]/18 font-mono text-[11px] font-extrabold text-[#8A5610]">
                           #{idx + 1}
                         </span>
@@ -2814,7 +2814,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             );
                           }}
                           size="sm"
-                          className="min-w-[175px]"
+                          className="flex-1 min-w-0 sm:flex-none sm:min-w-[175px]"
                           options={[
                             { value: 'personal', label: 'Origen / Personal' },
                             { value: 'fecha', label: 'Año / Fecha Clave' },
@@ -2900,7 +2900,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => !savingEditCreds && setEditingAccount(null)}
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto"
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
           >
             <motion.form
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -2910,7 +2910,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               onSubmit={handleSaveEditedCredentials}
               autoComplete="off"
               data-preserve-surface="true"
-              className="relative w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
             >
               <div
                 className="absolute inset-x-0 top-0 h-1"
@@ -2920,11 +2920,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               />
 
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F7DC88]">
                     Control Directo AI · Sin Contraseña
                   </span>
-                  <h3 className="font-serif text-lg font-bold text-white">
+                  <h3 className="font-serif text-lg font-bold text-white break-words leading-snug">
                     {editingAccount.displayName}
                   </h3>
                 </div>
@@ -2933,7 +2933,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   disabled={savingEditCreds}
                   onClick={() => setEditingAccount(null)}
                   aria-label="Cerrar editor de credenciales"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -3012,14 +3012,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={savingEditCreds}
                   onClick={() => setEditingAccount(null)}
-                  className="min-h-[42px] rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={savingEditCreds}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   {savingEditCreds ? 'Aplicando...' : 'Aplicar Cambios'}
@@ -3041,7 +3041,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => !creatingAdmin && setCreateAdminOpen(false)}
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto"
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
           >
             <motion.form
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -3051,7 +3051,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               onSubmit={handleCreateAdminSubmit}
               autoComplete="off"
               data-preserve-surface="true"
-              className="relative w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
             >
               <div
                 className="absolute inset-x-0 top-0 h-1"
@@ -3061,11 +3061,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               />
 
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F7DC88]">
                     Alta Suprema · Sin Contraseña Maestra
                   </span>
-                  <h3 className="font-serif text-lg font-bold text-white">
+                  <h3 className="font-serif text-lg font-bold text-white leading-snug">
                     Crear Nuevo Líder
                   </h3>
                 </div>
@@ -3074,7 +3074,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   disabled={creatingAdmin}
                   onClick={() => setCreateAdminOpen(false)}
                   aria-label="Cerrar creación de Líder"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -3160,14 +3160,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={creatingAdmin}
                   onClick={() => setCreateAdminOpen(false)}
-                  className="min-h-[42px] rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={creatingAdmin}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                 >
                   <Crown className="h-3.5 w-3.5" />
                   {creatingAdmin ? 'Creando Líder...' : 'Crear Líder'}
@@ -3189,7 +3189,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => !reassigningLeaderId && setConfirmLeaderReassign(null)}
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto"
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0C0804]/78 px-3 py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -3197,7 +3197,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
               data-preserve-surface="true"
-              className="relative w-full max-w-[450px] rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[450px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
             >
               <div
                 className="absolute inset-x-0 top-0 h-1"
@@ -3207,11 +3207,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               />
 
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F7DC88]">
                     Reasignación de Jerarquía · AI Manager
                   </span>
-                  <h3 className="font-serif text-lg font-bold text-white leading-snug">
+                  <h3 className="font-serif text-lg font-bold text-white leading-snug break-words">
                     Reasignar Líder de {confirmLeaderReassign.account.displayName}
                   </h3>
                 </div>
@@ -3220,20 +3220,24 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   disabled={Boolean(reassigningLeaderId)}
                   onClick={() => setConfirmLeaderReassign(null)}
                   aria-label="Cerrar confirmación de reasignación"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               <div className="rounded-2xl border border-[#F5D67B]/30 bg-white/[0.04] p-3.5 space-y-2 text-xs text-[#EAD5BC]">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[#C8B29A]">Líder actual:</span>
-                  <strong className="text-white">{confirmLeaderReassign.currentLeaderName}</strong>
+                  <strong className="text-white text-right break-words">
+                    {confirmLeaderReassign.currentLeaderName}
+                  </strong>
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[#C8B29A]">Nuevo Líder:</span>
-                  <strong className="text-[#F5D67B]">{confirmLeaderReassign.targetLeaderName}</strong>
+                  <strong className="text-[#F5D67B] text-right break-words">
+                    {confirmLeaderReassign.targetLeaderName}
+                  </strong>
                 </div>
               </div>
 
@@ -3262,7 +3266,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={Boolean(reassigningLeaderId)}
                   onClick={() => setConfirmLeaderReassign(null)}
-                  className="min-h-[42px] rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EAD5BC] hover:bg-white/10 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -3270,7 +3274,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={Boolean(reassigningLeaderId)}
                   onClick={() => void handleConfirmReassignAccountLeader()}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   {reassigningLeaderId ? 'Reasignando...' : 'Confirmar Reasignación'}

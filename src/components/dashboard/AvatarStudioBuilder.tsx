@@ -1425,16 +1425,16 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
   const activeBackdropLabel = BACKDROP_MAP.get(config.backdrop)?.label ?? '';
 
   const chipClass = (selected: boolean) =>
-    `rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+    `min-h-[34px] rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
       selected
         ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] ring-1 ring-[#C88A2B]/40 shadow-xs'
         : 'border-[#E6D5BF] bg-white/80 text-[#4E382B] hover:border-[#C88A2B]/55'
     }`;
 
   return (
-    <div className={compact ? 'space-y-3.5' : 'space-y-4'}>
+    <div className={`${compact ? 'space-y-3.5' : 'space-y-4'} min-w-0 max-w-full`}>
       {/* Live Studio Portrait Preview + Quick Controls */}
-      <div className="dsb-glass-subtle flex flex-col sm:flex-row items-center gap-4 sm:gap-5 rounded-2xl border border-[#E6D5BF] p-3.5 sm:p-4">
+      <div className="dsb-glass-subtle flex flex-col sm:flex-row items-center gap-3.5 sm:gap-5 rounded-2xl border border-[#E6D5BF] p-3 sm:p-4">
         <div
           data-preserve-surface="true"
           className="relative shrink-0 rounded-full p-1.5 bg-gradient-to-tr from-[#8C5E12] via-[#F4CA73] to-[#C88A2B] shadow-[0_16px_36px_-10px_rgba(184,134,30,0.52)]"
@@ -1443,7 +1443,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
             src={previewUrl}
             alt="Vista previa del retrato personalizado"
             className={`${
-              compact ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-32 w-32 sm:h-40 sm:w-40'
+              compact ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-28 w-28 sm:h-36 sm:w-36'
             } rounded-full object-cover block`}
           />
         </div>
@@ -1499,8 +1499,8 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
             </button>
           </div>
 
-          {/* Primary Apply CTA */}
-          <div>
+          {/* Primary Apply CTA (Desktop / Tablet inline; Mobile uses sticky bottom bar below) */}
+          <div className="hidden sm:block">
             <button
               type="button"
               disabled={isBusy}
@@ -1519,7 +1519,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
       <div
         role="tablist"
         aria-label="Categorías de personalización de avatar"
-        className="dsb-glass-subtle grid grid-cols-5 gap-1 rounded-2xl border border-[#E6D5BF] p-1"
+        className="dsb-glass-subtle flex sm:grid sm:grid-cols-5 gap-1 overflow-x-auto overscroll-x-contain rounded-2xl border border-[#E6D5BF] p-1 max-w-full [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {STUDIO_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -1532,21 +1532,21 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
               aria-selected={isActive}
               disabled={isBusy}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1.5 sm:px-2.5 py-2 text-[10.5px] sm:text-[11px] font-bold transition-all cursor-pointer ${
+              className={`flex shrink-0 sm:shrink sm:min-w-0 min-h-[38px] flex-row items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-2 py-2 text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
                 isActive
                   ? 'border border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] shadow-xs'
                   : 'border border-transparent text-[#6B5040] hover:text-[#22150E]'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate leading-tight">{tab.label}</span>
+              <span className="sm:truncate leading-tight">{tab.label}</span>
             </button>
           );
         })}
       </div>
 
       {/* Active Category Panel */}
-      <div className="dsb-glass-subtle rounded-2xl border border-[#E6D5BF] p-3.5 sm:p-4 space-y-4">
+      <div className="dsb-glass-subtle rounded-2xl border border-[#E6D5BF] p-3 sm:p-4 space-y-3.5 sm:space-y-4 min-w-0">
         {activeTab === 'presets' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -1558,7 +1558,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
               {presetPreviews.map(({ preset, url }) => {
                 const isSelected = activePresetId === preset.id;
                 return (
@@ -1567,7 +1567,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleSelectPreset(preset)}
-                    className={`group flex flex-col items-center gap-2 rounded-2xl border p-2.5 text-center transition-all cursor-pointer disabled:opacity-60 ${
+                    className={`group flex min-w-0 flex-col items-center gap-1.5 sm:gap-2 rounded-2xl border p-2 sm:p-2.5 text-center transition-all cursor-pointer disabled:opacity-60 ${
                       isSelected
                         ? 'border-[#C88A2B] bg-[#FFF8E7] ring-2 ring-[#C88A2B]/35 shadow-sm'
                         : 'border-[#E6D5BF] bg-white/80 hover:border-[#C88A2B]/60'
@@ -1727,7 +1727,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => updateTrait('hairStyle', style.id)}
-                    className={`${chipClass(config.hairStyle === style.id)} text-center truncate`}
+                    className={`${chipClass(config.hairStyle === style.id)} min-w-0 text-center truncate`}
                   >
                     {style.label}
                   </button>
@@ -2011,7 +2011,7 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
                       type="button"
                       disabled={isBusy}
                       onClick={() => updateTrait('backdrop', bg.id)}
-                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all cursor-pointer ${
+                      className={`flex min-w-0 min-h-[34px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all cursor-pointer ${
                         selected
                           ? 'border-[#C88A2B] bg-[#FFF8E7] text-[#5A3B08] ring-1 ring-[#C88A2B]/40'
                           : 'border-[#E6D5BF] bg-white/80 text-[#4E382B] hover:border-[#C88A2B]/55'
@@ -2030,6 +2030,27 @@ export const AvatarStudioBuilder: React.FC<AvatarStudioBuilderProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Sticky Mobile Apply CTA Bar */}
+      <div className="sticky bottom-0 z-10 sm:hidden pt-1">
+        <div className="dsb-glass-strong flex items-center gap-2.5 rounded-2xl border border-[#C88A2B]/40 p-2 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)]">
+          <img
+            src={previewUrl}
+            alt="Miniatura del avatar"
+            className="h-10 w-10 shrink-0 rounded-full object-cover border border-[#C88A2B]/60"
+          />
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={handleApplyClick}
+            data-preserve-surface="true"
+            className="inline-flex min-h-[44px] flex-1 min-w-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#A6731A] via-[#E8BD55] to-[#B88324] px-4 py-2 text-xs font-extrabold text-[#1A0E08] shadow-[0_8px_20px_-6px_rgba(184,134,30,0.58)] active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+          >
+            <Wand2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{isBusy ? 'Aplicando avatar...' : effectiveLabel}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

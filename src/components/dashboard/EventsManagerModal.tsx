@@ -198,7 +198,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[9500] flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[9500] flex items-center justify-center p-2.5 sm:p-4 overscroll-contain"
           role="dialog"
           aria-modal="true"
           aria-label="Gestionar eventos"
@@ -216,10 +216,10 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-            className="dsb-glass-strong relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col rounded-[24px] overflow-hidden shadow-2xl"
+            className="dsb-glass-strong relative z-10 w-full max-w-2xl min-w-0 max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col rounded-[20px] sm:rounded-[24px] overflow-hidden shadow-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#DFCBB3]/40">
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#DFCBB3]/40">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
                   data-preserve-surface="true"
@@ -232,7 +232,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                   <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] truncate">
                     Gestión de Eventos
                   </h3>
-                  <p className="text-[11px] sm:text-xs text-[#6E5341]">
+                  <p className="text-[11px] sm:text-xs text-[#6E5341] leading-snug">
                     Agrega, edita el nombre o elimina eventos disponibles para los prospectos.
                   </p>
                 </div>
@@ -248,7 +248,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4">
               {error && (
                 <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
                   {error}
@@ -332,7 +332,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                     disabled={creating || newName.trim().length < 2}
                     data-preserve-surface="true"
                     style={{ background: roleTheme.heroGradient }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 transition-all cursor-pointer"
+                    className="inline-flex min-h-[40px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 transition-all cursor-pointer"
                   >
                     {creating ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -350,7 +350,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                   Eventos registrados ({visibleEvents.length})
                 </p>
                 {isAiManager && activeLeaders.length > 0 && (
-                  <div className="w-48">
+                  <div className="w-full sm:w-52 min-w-0">
                     <DsbSelect
                       value={filterLeaderId}
                       onChange={setFilterLeaderId}
@@ -422,11 +422,11 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                 />
                               </div>
                             </div>
-                            <div className="flex items-center justify-end gap-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
                               <button
                                 type="button"
                                 onClick={() => setEditingId(null)}
-                                className="rounded-full border border-[#DFCBB3] px-3 py-1.5 text-xs font-semibold text-[#594133] cursor-pointer"
+                                className="min-h-[36px] rounded-full border border-[#DFCBB3] px-3.5 py-1.5 text-xs font-semibold text-[#594133] cursor-pointer"
                               >
                                 Cancelar
                               </button>
@@ -436,7 +436,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                 onClick={() => handleSaveEdit(ev.id)}
                                 data-preserve-surface="true"
                                 style={{ background: roleTheme.heroGradient }}
-                                className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[36px] items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                               >
                                 {savingId === ev.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -450,26 +450,26 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                         ) : (
                           <div className="flex flex-wrap items-center justify-between gap-2.5">
                             <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold text-[#22150E] truncate">
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                                <span className="text-sm font-bold text-[#22150E] break-words min-w-0">
                                   {ev.name}
                                 </span>
                                 {isAiManager && ev.leaderName && (
-                                  <span className="rounded-full border border-[#DFCBB3]/70 px-2 py-0.5 text-[10px] font-semibold text-[#6E5341]">
+                                  <span className="rounded-full border border-[#DFCBB3]/70 px-2 py-0.5 text-[10px] font-semibold text-[#6E5341] max-w-full truncate">
                                     Líder: {ev.leaderName}
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#7D6250]">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#7D6250]">
                                 {ev.eventDate && (
                                   <span className="inline-flex items-center gap-1">
-                                    <Calendar className="h-3 w-3" />
+                                    <Calendar className="h-3 w-3 shrink-0" />
                                     {formatAppointmentDate(ev.eventDate)}
                                   </span>
                                 )}
                                 {ev.location && (
-                                  <span className="inline-flex items-center gap-1">
-                                    <MapPin className="h-3 w-3" />
+                                  <span className="inline-flex items-center gap-1 min-w-0 break-words">
+                                    <MapPin className="h-3 w-3 shrink-0" />
                                     {ev.location}
                                   </span>
                                 )}
@@ -477,7 +477,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                             </div>
 
                             {isConfirmingDelete ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-[11px] font-semibold text-rose-600">
                                   ¿Eliminar?
                                 </span>
@@ -486,7 +486,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                   disabled={deletingId === ev.id}
                                   onClick={() => handleConfirmDelete(ev.id)}
                                   data-preserve-surface="true"
-                                  className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
                                 >
                                   {deletingId === ev.id ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -497,7 +497,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="rounded-full border border-[#DFCBB3] px-2.5 py-1 text-[11px] font-semibold text-[#594133] cursor-pointer"
+                                  className="min-h-[32px] rounded-full border border-[#DFCBB3] px-2.5 py-1 text-[11px] font-semibold text-[#594133] cursor-pointer"
                                 >
                                   No
                                 </button>

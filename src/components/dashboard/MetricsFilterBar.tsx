@@ -441,14 +441,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
         </div>
 
         {/* Right: Calendario de Citas Toggle + Clear */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end min-w-0 shrink-0">
           {showCalendarToggle && (
             <button
               type="button"
               onClick={() => setCalendarOpen((prev) => !prev)}
               aria-expanded={calendarOpen}
               data-preserve-surface={hasCalendarFilter ? 'true' : undefined}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+              className={`inline-flex min-h-[38px] max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 sm:px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-2xs ${
                 hasCalendarFilter
                   ? theme.activePillClass
                   : 'bg-white/75 backdrop-blur-md text-slate-800 hover:bg-white/95'
@@ -456,14 +456,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
               style={!hasCalendarFilter ? { borderColor: theme.borderTint } : undefined}
             >
               <Calendar className="h-3.5 w-3.5 shrink-0" />
-              <span>Calendario de Citas</span>
+              <span className="truncate">Calendario de Citas</span>
               {totalScheduledWithDate > 0 && !hasCalendarFilter && (
-                <span className={`rounded-full px-1.5 py-0.25 text-[10px] font-bold tabular-nums ${theme.badgeClass}`}>
+                <span className={`shrink-0 rounded-full px-1.5 py-0.25 text-[10px] font-bold tabular-nums ${theme.badgeClass}`}>
                   {totalScheduledWithDate}
                 </span>
               )}
               {hasCalendarFilter && (
-                <span className="rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold">
+                <span className="shrink-0 rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold">
                   Activo
                 </span>
               )}
@@ -477,11 +477,11 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
             <button
               type="button"
               onClick={onClearFilters}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border bg-white/70 backdrop-blur-md px-3 py-1.5 text-xs font-semibold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border bg-white/70 backdrop-blur-md px-3 py-1.5 text-xs font-semibold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
               style={{ borderColor: theme.borderTint }}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Limpiar
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>Limpiar</span>
             </button>
           )}
         </div>
@@ -489,10 +489,10 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
       {/* Row 2: AI Manager Líder Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
       {(isAiManager || showAmbassadorFilter || onSourceFilterChange) && (
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 pt-2 border-t border-slate-200/60 min-w-0">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-wrap xl:items-center gap-2 sm:gap-2.5 xl:gap-3 pt-2 border-t border-slate-200/60 min-w-0">
           {/* AI Manager Leader Filter */}
           {isAiManager && onLeaderFilterChange && leaderAccounts.length > 0 && (
-            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
               <Crown className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
               <label
                 htmlFor="global-leader-filter"
@@ -508,14 +508,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 ariaLabel="Filtrar por Líder"
                 searchable={leaderAccounts.length > 5}
                 size="sm"
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[190px] sm:max-w-[240px]"
+                className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"
               />
             </div>
           )}
 
           {/* Vendedor / Canal Filter */}
           {showAmbassadorFilter && onAmbassadorFilterChange && (
-            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
               {selectedAmbassadorOption ? (
                 <AmbassadorAvatar
                   name={selectedAmbassadorOption.name}
@@ -541,14 +541,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 ariaLabel={isVendedor ? 'Filtrar por canal' : 'Filtrar por vendedor o embajador'}
                 searchable={allAmbassadorOptions.length > 6}
                 size="sm"
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[200px] sm:max-w-[250px]"
+                className="flex-1 min-w-0 xl:flex-none xl:w-[230px]"
               />
             </div>
           )}
 
           {/* Origen / Evento Filter */}
           {onSourceFilterChange && (
-            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
               <Sparkles className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
               <label
                 htmlFor="global-source-filter"
@@ -564,7 +564,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 ariaLabel="Filtrar por origen o evento"
                 searchable={events.length > 5}
                 size="sm"
-                className="w-full sm:w-auto flex-1 sm:flex-none min-w-0 sm:min-w-[190px] sm:max-w-[240px]"
+                className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"
               />
             </div>
           )}
@@ -597,11 +597,11 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
       {/* Custom Date Range Inputs + Active Calendar Chips + Result Summary */}
       {(datePreset === 'custom' || (hasActiveFilter && totalLeadsCount !== undefined)) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/75 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/75 min-w-0">
           {datePreset === 'custom' ? (
-            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 text-xs w-full sm:w-auto min-w-0">
-              <div className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
-                <span>Desde:</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 text-xs w-full lg:w-auto min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+                <span className="shrink-0">Desde:</span>
                 <DsbDatePicker
                   value={dateFrom}
                   onChange={onDateFromChange}
@@ -609,11 +609,11 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                   ariaLabel="Fecha desde"
                   clearable
                   size="sm"
-                  className="w-full sm:w-auto min-w-[150px]"
+                  className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
                 />
               </div>
-              <div className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
-                <span>Hasta:</span>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+                <span className="shrink-0">Hasta:</span>
                 <DsbDatePicker
                   value={dateTo}
                   onChange={onDateToChange}
@@ -621,7 +621,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                   ariaLabel="Fecha hasta"
                   clearable
                   size="sm"
-                  className="w-full sm:w-auto min-w-[150px]"
+                  className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
                 />
               </div>
             </div>
@@ -676,7 +676,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
           {totalLeadsCount !== undefined && filteredLeadsCount !== undefined && (
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold tabular-nums self-start sm:self-auto shrink-0 ${theme.badgeClass}`}
+              className={`inline-flex max-w-full truncate items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold tabular-nums self-start lg:self-auto shrink-0 ${theme.badgeClass}`}
             >
               Mostrando {filteredLeadsCount} de {totalLeadsCount} prospectos
             </span>

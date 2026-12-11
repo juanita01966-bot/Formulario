@@ -340,8 +340,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-30 dsb-glass-strong border-b transition-colors"
+      className="sticky top-0 z-30 w-full max-w-full dsb-glass-strong border-b transition-colors"
       style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
         borderBottomColor: isDarkSurface
           ? surfaceTheme === 'royal-blue'
             ? 'rgba(186, 212, 245, 0.16)'
@@ -357,11 +358,11 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       {/* Role signature top accent hairline */}
       <div className="h-[2.5px] w-full opacity-95" style={{ background: theme.headerStrip }} />
 
-      <div className="mx-auto max-w-6xl px-3 sm:px-6 py-2.5 sm:py-3">
+      <div className="mx-auto max-w-6xl pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 py-2.5 sm:py-3">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-2.5 lg:gap-4">
           {/* LEFT: User Profile Avatar Medallion + Dashboard Operativo + Adjacent Free Rank + Hola {greetingName} */}
-          <div className="col-start-1 row-start-1 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+          <div className="col-start-1 row-start-1 flex items-center gap-2 sm:gap-3.5 min-w-0">
             {canEditOwnAvatar ? (
               <motion.button
                 type="button"
@@ -454,10 +455,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             )}
 
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap md:flex-nowrap">
+              <div className="flex items-center gap-2 lg:gap-3 flex-wrap md:flex-nowrap min-w-0">
                 <h1
                   data-dsb-title="true"
-                  className="font-sans text-[14px] min-[390px]:text-[15px] sm:text-lg lg:text-xl font-extrabold tracking-[-0.02em] leading-none whitespace-nowrap"
+                  className="font-sans text-[13.5px] min-[380px]:text-[15px] sm:text-lg md:text-[17px] lg:text-xl font-extrabold tracking-[-0.02em] leading-tight truncate"
                   style={{
                     color: '#09090B',
                     WebkitTextStroke: '2px #FFFFFF',
@@ -476,7 +477,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               {greetingName && (
                 <p
                   data-dsb-greeting="true"
-                  className="font-sans text-[11px] sm:text-[13px] font-bold tracking-[0.02em] text-white leading-tight break-words sm:whitespace-nowrap"
+                  title={`Hola ${greetingName}`}
+                  className="font-sans text-[11px] sm:text-[13px] font-bold tracking-[0.02em] text-white leading-tight truncate"
                   style={{
                     WebkitTextStroke: '1.5px #09090B',
                     paintOrder: 'stroke fill',
@@ -490,22 +492,22 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           </div>
 
           {/* Mobile & Small-Tablet (< md): Free Rank right below title, opposite the Theme Switcher */}
-          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0">
+          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0 overflow-hidden">
             <RoleEmblemBadge
               role={userRole}
               size="sm"
-              className="inline-flex shrink-0"
+              className="inline-flex min-w-0 max-w-full"
             />
           </div>
 
           {/* RIGHT: 2-Theme Switcher (Blanco & Negro) + Cerrar sesión + Smart Fraud Bell (Líder only) */}
-          <div className="contents md:flex md:items-center md:gap-2.5 md:shrink-0">
+          <div className="contents md:flex md:items-center md:gap-2 lg:gap-2.5 md:shrink-0">
             {onSurfaceThemeChange && (
               <div
                 role="group"
                 aria-label="Tema de superficie del dashboard"
                 data-preserve-surface="true"
-                className={`col-start-2 row-start-2 justify-self-end md:col-auto md:row-auto md:justify-self-auto inline-flex h-7 md:h-auto items-center gap-0.5 md:gap-1 rounded-full p-0.5 md:p-1 border backdrop-blur-md transition-colors ${
+                className={`col-start-2 row-start-2 justify-self-end md:col-auto md:row-auto md:justify-self-auto inline-flex min-h-[34px] md:min-h-[38px] items-center gap-0.5 md:gap-1 rounded-full p-0.5 md:p-1 border backdrop-blur-md transition-colors ${
                   isDarkSurface
                     ? surfaceTheme === 'royal-blue'
                       ? 'bg-[#07153C]/75 border-[#BAD4F5]/18 shadow-[inset_0_1px_2px_rgba(0,0,0,0.42)]'
@@ -524,7 +526,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                       aria-pressed={isSelected}
                       aria-label={`Tema ${item.label}`}
                       title={`${item.label} — ${item.description}`}
-                      className={`relative inline-flex h-6 w-6 md:h-auto md:w-auto md:min-h-[34px] items-center justify-center gap-1.5 rounded-full p-0 md:px-2.5 lg:px-3 md:py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer ${
+                      className={`relative inline-flex min-h-[30px] min-w-[34px] md:min-h-[34px] md:min-w-[34px] items-center justify-center gap-1 lg:gap-1.5 rounded-full px-2 min-[390px]:px-2.5 md:px-2 lg:px-3 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer ${
                         isSelected
                           ? isDarkSurface
                             ? 'bg-white/[0.13] text-[#F5F2EB] ring-1 ring-[#E2C275]/45 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.5)]'
@@ -544,7 +546,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                         }`}
                         style={{ background: item.swatchStyle }}
                       />
-                      <span className="hidden lg:inline whitespace-nowrap">
+                      <span className="hidden min-[390px]:inline md:hidden lg:inline whitespace-nowrap">
                         {item.shortLabel}
                       </span>
                     </button>
@@ -558,7 +560,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 type="button"
                 data-preserve-surface={isDarkSurface ? 'true' : undefined}
                 onClick={onLogout || onLockNow}
-                className={`inline-flex h-9 sm:h-auto sm:min-h-[42px] items-center justify-center gap-1 sm:gap-1.5 rounded-full border backdrop-blur-md px-2.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-all cursor-pointer shadow-xs whitespace-nowrap ${
+                className={`inline-flex h-9 sm:h-auto sm:min-h-[42px] items-center justify-center gap-1 sm:gap-1.5 rounded-full border backdrop-blur-md px-2.5 sm:px-3.5 lg:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-all cursor-pointer shadow-xs whitespace-nowrap ${
                   isDarkSurface
                     ? 'border-[#E2A8B0]/24 bg-[#6E1224]/24 text-[#E2A8B0] hover:bg-[#8B182E]/36 hover:border-[#E2A8B0]/42 hover:text-[#F2CCD2]'
                     : 'border-[#8B0018]/25 bg-white/75 text-[#8B0018] hover:bg-[#FEE2E2]/60 hover:border-[#8B0018]/40'
@@ -657,7 +659,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                           prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }
                         }
                         transition={{ duration: 0.18 }}
-                        className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-[54px] sm:top-auto sm:mt-2 sm:w-80 max-h-[75dvh] overflow-y-auto rounded-2xl dsb-glass-strong border p-3.5 shadow-2xl z-40"
+                        className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-[calc(env(safe-area-inset-top,0px)+58px)] sm:top-auto sm:mt-2 sm:w-80 max-h-[min(72dvh,520px)] overflow-y-auto dsb-modal-scroll rounded-2xl dsb-glass-strong border p-3.5 shadow-2xl z-40"
                         style={{
                           borderColor: activeBellPalette
                             ? activeBellPalette.borderColor

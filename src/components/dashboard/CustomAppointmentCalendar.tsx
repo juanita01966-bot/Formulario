@@ -477,23 +477,25 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
       as="section"
       role={userRole}
       variant="strong"
-      className={`rounded-[22px] sm:rounded-[26px] ${
-        compact ? 'p-3 sm:p-4' : 'p-4 sm:p-5'
-      } min-w-0 max-w-full`}
+      className={`rounded-[20px] sm:rounded-[26px] ${
+        compact ? 'p-2.5 sm:p-4' : 'p-3 sm:p-5'
+      } min-w-0 max-w-full overflow-x-hidden`}
       style={{ borderColor: theme.borderTint }}
     >
       {/* Top Role Metallic Hairline */}
       <div
         aria-hidden="true"
         className={`pointer-events-none ${
-          compact ? '-mx-3 -mt-3 sm:-mx-4 sm:-mt-4 mb-3' : '-mx-4 -mt-4 sm:-mx-5 sm:-mt-5 mb-4'
+          compact
+            ? '-mx-2.5 -mt-2.5 sm:-mx-4 sm:-mt-4 mb-2.5 sm:mb-3'
+            : '-mx-3 -mt-3 sm:-mx-5 sm:-mt-5 mb-3 sm:mb-4'
         } h-1`}
         style={{ background: theme.headerStrip }}
       />
 
       {/* Calendar Title & Quick Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <span
             data-preserve-surface="true"
             className={`flex shrink-0 items-center justify-center rounded-xl ${
@@ -578,7 +580,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
       {/* Month / Year Navigation Bar */}
       <div
         className={`flex items-center justify-between gap-2 rounded-2xl border bg-white/55 px-2 py-1.5 ${
-          compact ? 'mt-3' : 'mt-3.5'
+          compact ? 'mt-2.5 sm:mt-3' : 'mt-3 sm:mt-3.5'
         }`}
         style={{ borderColor: theme.borderTint }}
       >
@@ -586,20 +588,20 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
           type="button"
           onClick={handlePrevMonth}
           aria-label="Mes anterior"
-          className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-slate-700 hover:bg-white/80 hover:text-slate-950 transition-colors cursor-pointer"
+          className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-white/80 hover:text-slate-950 transition-colors cursor-pointer"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
 
-        <div className="flex items-baseline gap-1.5 text-center select-none">
+        <div className="flex items-baseline justify-center gap-1.5 text-center select-none min-w-0">
           <span
-            className={`font-serif font-bold text-slate-900 tracking-tight ${
+            className={`font-serif font-bold text-slate-900 tracking-tight truncate ${
               compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
             }`}
           >
             {SPANISH_MONTHS[viewMonth]}
           </span>
-          <span className="font-mono text-xs sm:text-sm font-semibold text-slate-500 tabular-nums">
+          <span className="font-mono text-xs sm:text-sm font-semibold text-slate-500 tabular-nums shrink-0">
             {viewYear}
           </span>
         </div>
@@ -608,19 +610,19 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
           type="button"
           onClick={handleNextMonth}
           aria-label="Mes siguiente"
-          className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-slate-700 hover:bg-white/80 hover:text-slate-950 transition-colors cursor-pointer"
+          className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-white/80 hover:text-slate-950 transition-colors cursor-pointer"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
 
       {/* Weekday Header Row (Mon-Sun: L M X J V S D) */}
-      <div className={`grid grid-cols-7 gap-1 ${compact ? 'mt-2.5' : 'mt-3'}`}>
+      <div className={`grid grid-cols-7 gap-1 sm:gap-1.5 ${compact ? 'mt-2.5' : 'mt-3'}`}>
         {WEEKDAYS_MON_FIRST.map((dayLetter, idx) => (
           <div
             key={dayLetter}
             title={WEEKDAYS_FULL[idx]}
-            className="py-1 text-center text-[10.5px] font-bold uppercase tracking-[0.14em] text-slate-500 select-none"
+            className="min-w-0 py-1 text-center text-[10.5px] font-bold uppercase tracking-[0.14em] text-slate-500 select-none"
           >
             {dayLetter}
           </div>
@@ -628,7 +630,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
       </div>
 
       {/* Animated Month Grid */}
-      <div className="relative mt-1 overflow-hidden">
+      <div className="relative mt-1 overflow-hidden p-0.5 -m-0.5">
         <AnimatePresence mode="wait" initial={false} custom={monthDirection}>
           <motion.div
             key={monthKey}
@@ -655,10 +657,10 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                     hasAppointments ? `, ${count} citas` : ''
                   }`}
                   data-preserve-surface={isSelected ? 'true' : undefined}
-                  className={`group relative flex flex-col items-center justify-center rounded-xl transition-all cursor-pointer select-none ${
+                  className={`group relative flex min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer select-none ${
                     compact
-                      ? 'min-h-[38px] sm:min-h-[42px] py-1'
-                      : 'min-h-[44px] sm:min-h-[48px] py-1.5'
+                      ? 'min-h-[38px] sm:min-h-[42px] py-1 px-0.5'
+                      : 'min-h-[40px] sm:min-h-[46px] py-1 sm:py-1.5 px-0.5'
                   } ${
                     isSelected
                       ? `${theme.activePillClass} scale-[1.02]`
@@ -689,17 +691,17 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   {cell.isToday && !isSelected && !hasAppointments && (
                     <span
                       aria-hidden="true"
-                      className="mt-1 h-1 w-1 rounded-full"
+                      className="h-1 w-1 rounded-full shrink-0"
                       style={{ backgroundColor: theme.bright }}
                     />
                   )}
 
                   {/* Filter Mode: Glowing Indicator Dot + Count Badge */}
                   {hasAppointments && (
-                    <span className="mt-1 inline-flex items-center gap-0.5 leading-none">
+                    <span className="inline-flex max-w-full items-center justify-center leading-none">
                       <span
                         data-preserve-surface="true"
-                        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-[1px] font-mono text-[9px] font-bold tabular-nums leading-tight ${
+                        className={`inline-flex max-w-full items-center justify-center gap-0.5 rounded-full px-1 sm:px-1.5 py-[1px] font-mono text-[8.5px] sm:text-[9px] font-bold tabular-nums leading-none ${
                           isSelected
                             ? 'bg-white/25 text-white border border-white/40'
                             : 'bg-amber-500/90 text-white shadow-[0_0_8px_rgba(245,158,11,0.55)]'
@@ -707,11 +709,11 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                       >
                         <span
                           aria-hidden="true"
-                          className={`h-1 w-1 rounded-full ${
+                          className={`hidden sm:inline-block h-1 w-1 rounded-full shrink-0 ${
                             isSelected ? 'bg-white' : 'bg-amber-100'
                           }`}
                         />
-                        {count > 99 ? '99+' : count}
+                        <span className="truncate">{count > 99 ? '99+' : count}</span>
                       </span>
                     </span>
                   )}
@@ -751,13 +753,13 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
               onClick={() => onSelectSlot?.(null)}
               aria-pressed={!selectedSlot}
               data-preserve-surface={!selectedSlot ? 'true' : undefined}
-              className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`inline-flex min-h-[36px] min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 sm:px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                 !selectedSlot
                   ? `${theme.activePillClass}`
                   : 'bg-white/60 text-slate-700 hover:bg-white/90 hover:text-slate-950 border-white/70'
               }`}
             >
-              <span>Todas</span>
+              <span className="truncate">Todas</span>
             </button>
 
             {TIME_SLOT_OPTIONS.map((slot) => {
@@ -771,7 +773,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   onClick={() => onSelectSlot?.(isSelected ? null : slot.value)}
                   aria-pressed={isSelected}
                   data-preserve-surface={isSelected ? 'true' : undefined}
-                  className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  className={`inline-flex min-h-[36px] min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 sm:px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                     isSelected
                       ? visual.filterActiveClass
                       : 'bg-white/60 text-slate-700 hover:bg-white/90 hover:text-slate-950 border-white/70'
@@ -782,7 +784,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                       isSelected ? 'text-white' : ''
                     }`}
                   />
-                  <span>{slot.label}</span>
+                  <span className="truncate">{slot.label}</span>
                 </button>
               );
             })}
@@ -797,9 +799,9 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
             compact ? 'mt-3 pt-3' : 'mt-4 pt-4'
           } space-y-2.5`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <Clock className={`h-3.5 w-3.5 ${theme.textAccent}`} />
+              <Clock className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
               Franja horaria de la cita
             </span>
             {preferredSlot && (
@@ -832,8 +834,8 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   }}
                   aria-pressed={isSelected}
                   data-preserve-surface={isSelected ? 'true' : undefined}
-                  className={`group relative flex w-full items-center justify-between gap-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                    compact ? 'px-3 py-2.5' : 'px-3.5 py-3'
+                  className={`group relative flex w-full min-w-0 items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                    compact ? 'px-2.5 sm:px-3 py-2.5' : 'px-3 sm:px-3.5 py-2.5 sm:py-3'
                   } ${
                     isSelected
                       ? `${visual.selectedCardClass} scale-[1.01]`
@@ -951,7 +953,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
 
             {/* 30-Minute Quick Time Chips */}
             {selectedSlot ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
                 {TIME_SLOT_HOURS[selectedSlot].map((item) => {
                   const isChipSelected = selectedTime === item.value;
                   const slotVisual = SLOT_VISUALS[selectedSlot];
@@ -962,7 +964,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                       onClick={() => handleTimeChipClick(item.value)}
                       aria-pressed={isChipSelected}
                       data-preserve-surface={isChipSelected ? 'true' : undefined}
-                      className={`inline-flex min-h-[32px] items-center justify-center rounded-xl border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
+                      className={`inline-flex min-h-[34px] sm:min-h-[32px] min-w-0 items-center justify-center rounded-xl border px-1.5 sm:px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums whitespace-nowrap transition-all cursor-pointer ${
                         isChipSelected
                           ? `${slotVisual.filterActiveClass} scale-[1.02]`
                           : 'bg-white/65 text-slate-700 hover:bg-white/95 hover:text-slate-950 border-white/80'
@@ -984,7 +986,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                         <SlotIcon className="h-3 w-3 shrink-0" />
                         <span>{slot.label}</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
                         {TIME_SLOT_HOURS[slot.value].map((item) => {
                           const isChipSelected = selectedTime === item.value;
                           return (
@@ -994,7 +996,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                               onClick={() => handleTimeChipClick(item.value)}
                               aria-pressed={isChipSelected}
                               data-preserve-surface={isChipSelected ? 'true' : undefined}
-                              className={`inline-flex min-h-[30px] items-center justify-center rounded-xl border px-2 py-1 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer ${
+                              className={`inline-flex min-h-[32px] sm:min-h-[30px] min-w-0 items-center justify-center rounded-xl border px-1.5 sm:px-2 py-1 font-mono text-[11px] font-bold tabular-nums whitespace-nowrap transition-all cursor-pointer ${
                                 isChipSelected
                                   ? `${slotVisual.filterActiveClass} scale-[1.02]`
                                   : 'bg-white/65 text-slate-700 hover:bg-white/95 hover:text-slate-950 border-white/80'
@@ -1018,7 +1020,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   Ajuste fino (ej. 2:15 PM · 7:45 PM)
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5 min-w-0">
                 <DsbSelect
                   size="sm"
                   searchable={false}
@@ -1027,6 +1029,8 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   value={parsedSelectedTime?.hour12 ?? ''}
                   onChange={handleCustomHourChange}
                   options={HOUR_12_OPTIONS}
+                  className="min-w-0"
+                  buttonClassName="px-2 sm:px-3 gap-1 sm:gap-2"
                 />
                 <DsbSelect
                   size="sm"
@@ -1036,6 +1040,8 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   value={parsedSelectedTime?.minute ?? ''}
                   onChange={handleCustomMinuteChange}
                   options={minuteOptions}
+                  className="min-w-0"
+                  buttonClassName="px-2 sm:px-3 gap-1 sm:gap-2"
                 />
                 <DsbSelect
                   size="sm"
@@ -1045,6 +1051,8 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   value={parsedSelectedTime?.period ?? ''}
                   onChange={handleCustomPeriodChange}
                   options={PERIOD_OPTIONS}
+                  className="min-w-0"
+                  buttonClassName="px-2 sm:px-3 gap-1 sm:gap-2"
                 />
               </div>
             </div>

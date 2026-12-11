@@ -21,11 +21,14 @@ export interface LocationNavMenuProps {
 interface PopoverCoords {
   top: number;
   left: number;
+  width: number;
+  maxHeight: number;
   placement: 'bottom' | 'top';
 }
 
 const POPOVER_WIDTH = 280;
-const VIEWPORT_MARGIN = 12;
+const VIEWPORT_MARGIN = 8;
+const GAP = 8;
 
 export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
   address,
@@ -58,30 +61,45 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
     if (!btn || typeof window === 'undefined') return;
 
     const rect = btn.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const popWidth = Math.min(POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? window.innerWidth;
+    const vh = vv?.height ?? window.innerHeight;
+    const vvOffsetLeft = vv?.offsetLeft ?? 0;
+    const vvOffsetTop = vv?.offsetTop ?? 0;
+
+    const width = Math.min(POPOVER_WIDTH, Math.max(180, vw - VIEWPORT_MARGIN * 2));
     const estimatedHeight = popoverRef.current?.offsetHeight || 226;
 
     // Prefer opening below the trigger; flip above if insufficient room below
-    const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN;
-    const spaceAbove = rect.top - VIEWPORT_MARGIN;
+    const spaceBelow = vvOffsetTop + vh - rect.bottom - GAP;
+    const spaceAbove = rect.top - vvOffsetTop - GAP;
     const placement: 'bottom' | 'top' =
       spaceBelow >= estimatedHeight || spaceBelow >= spaceAbove ? 'bottom' : 'top';
 
-    const top =
-      placement === 'bottom'
-        ? Math.min(rect.bottom + 8, vh - estimatedHeight - VIEWPORT_MARGIN)
-        : Math.max(VIEWPORT_MARGIN, rect.top - estimatedHeight - 8);
+    const availableHeight = placement === 'bottom' ? spaceBelow : spaceAbove;
+    const maxViewportHeight = Math.max(160, vh - VIEWPORT_MARGIN * 2);
+    const maxHeight = Math.min(
+      maxViewportHeight,
+      Math.max(160, Math.min(320, availableHeight - 12))
+    );
 
-    // Align left edge with trigger, clamped safely inside viewport
+    const renderedHeight = Math.min(estimatedHeight, maxHeight);
+    const idealTop =
+      placement === 'bottom' ? rect.bottom + GAP : rect.top - renderedHeight - GAP;
+    const maxTop = vvOffsetTop + vh - renderedHeight - VIEWPORT_MARGIN;
+    const top = Math.max(vvOffsetTop + VIEWPORT_MARGIN, Math.min(idealTop, maxTop));
+
+    // Align left edge with trigger, clamped safely inside visual viewport
     let left = rect.left;
-    if (left + popWidth > vw - VIEWPORT_MARGIN) {
-      left = rect.right - popWidth;
+    if (left + width > vvOffsetLeft + vw - VIEWPORT_MARGIN) {
+      left = rect.right - width;
     }
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - popWidth - VIEWPORT_MARGIN));
+    left = Math.max(
+      vvOffsetLeft + VIEWPORT_MARGIN,
+      Math.min(left, vvOffsetLeft + vw - width - VIEWPORT_MARGIN)
+    );
 
-    setPopoverPos({ top, left, placement });
+    setPopoverPos({ top, left, width, maxHeight, placement });
   }, []);
 
   useLayoutEffect(() => {
@@ -92,6 +110,13 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
       setPortalTarget(themeRoot || document.body);
     }
     updatePosition();
+  }, [open, updatePosition]);
+
+  // Re-measure once popover mounts so height-based clamping is exact
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(updatePosition);
+    return () => cancelAnimationFrame(raf);
   }, [open, updatePosition]);
 
   useEffect(() => {
@@ -119,11 +144,14 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
       rafId = requestAnimationFrame(updatePosition);
     };
 
+    const vv = window.visualViewport;
     document.addEventListener('mousedown', handlePointerDown, true);
     document.addEventListener('touchstart', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleReposition, { passive: true });
     window.addEventListener('scroll', handleReposition, { passive: true, capture: true });
+    vv?.addEventListener('resize', handleReposition);
+    vv?.addEventListener('scroll', handleReposition);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
@@ -132,6 +160,8 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
       document.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
+      vv?.removeEventListener('resize', handleReposition);
+      vv?.removeEventListener('scroll', handleReposition);
     };
   }, [open, updatePosition]);
 
@@ -213,10 +243,11 @@ export const LocationNavMenu: React.FC<LocationNavMenuProps> = ({
             position: 'fixed',
             top: popoverPos.top,
             left: popoverPos.left,
-            width: `min(${POPOVER_WIDTH}px, calc(100vw - ${VIEWPORT_MARGIN * 2}px))`,
-            zIndex: 80,
+            width: popoverPos.width,
+            maxHeight: popoverPos.maxHeight,
+            zIndex: 9999,
           }}
-          className="dsb-glass-strong rounded-2xl p-3 shadow-2xl border border-sky-200/70"
+          className="dsb-glass-strong rounded-2xl p-3 overflow-y-auto overscroll-contain shadow-2xl border border-sky-200/70"
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-200/70">

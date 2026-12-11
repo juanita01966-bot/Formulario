@@ -1855,7 +1855,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div
-      className="relative min-h-[100dvh] pb-10 sm:pb-14 overflow-x-clip dsb-theme-root"
+      className="relative min-h-[100dvh] pb-24 sm:pb-16 overflow-x-clip dsb-theme-root"
       data-dsb-surface={surfaceTheme}
     >
       <DashboardBackdrop
@@ -1887,7 +1887,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           onLogout={handleLockNow}
         />
 
-        <main className="mx-auto max-w-6xl px-3 sm:px-6 pt-2.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+        <main className="mx-auto max-w-6xl min-w-0 px-3 sm:px-6 pt-2.5 sm:pt-4 space-y-3.5 sm:space-y-4">
           {userRole === 'telemarketing' ? (
             <TelemarketingProspectsView
               leads={appState.leads}
@@ -1952,7 +1952,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     />
 
                     <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 min-w-0">
-                      <div className="flex items-center sm:items-start gap-3 sm:gap-3.5 min-w-0">
+                      <div className="flex items-center sm:items-start gap-3 sm:gap-3.5 min-w-0 flex-1">
                         <div className="relative shrink-0">
                           <AmbassadorAvatar
                             name={currentUser?.displayName || currentUser?.username || vendedorTag}
@@ -1977,7 +1977,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               <span className="font-role-fraktur text-sm font-normal">Vendedor</span>
                             </span>
                             {vendedorTag && (
-                              <span className="rounded-md bg-[#C8A85B]/18 border border-[#C8A85B]/55 px-1.5 sm:px-2 py-0.5 font-mono text-[10.5px] sm:text-[11px] font-bold text-[#F3E2B3] shadow-2xs">
+                              <span className="max-w-full break-all rounded-md bg-[#C8A85B]/18 border border-[#C8A85B]/55 px-1.5 sm:px-2 py-0.5 font-mono text-[10.5px] sm:text-[11px] font-bold text-[#F3E2B3] shadow-2xs">
                                 Tag: {vendedorTag}
                               </span>
                             )}
@@ -1991,7 +1991,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+                      <div className="w-full md:w-auto grid grid-cols-1 min-[350px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                         <RoleEmblemBadge
                           role="vendedor"
                           tag={vendedorTag || undefined}
@@ -2004,7 +2004,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <button
                               type="button"
                               onClick={handleCopyVendedorUrl}
-                              className="inline-flex min-h-[40px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-[#C8A85B]/40 bg-white/10 hover:bg-white/16 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#F5F7F2] backdrop-blur-md transition-colors cursor-pointer"
+                              className="inline-flex min-h-[44px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-[#C8A85B]/40 bg-white/10 hover:bg-white/16 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#F5F7F2] backdrop-blur-md transition-colors cursor-pointer"
                             >
                               {vendedorCopied ? (
                                 <>
@@ -2023,7 +2023,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               disabled={vendedorDownloadingQr}
                               onClick={handleDownloadVendedorQr}
                               data-preserve-surface="true"
-                              className="inline-flex min-h-[40px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full bg-gradient-to-r from-[#B59245] via-[#E2C87E] to-[#C8A85B] px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#1B2516] shadow-[0_8px_20px_-6px_rgba(200,168,91,0.55)] hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
+                              className="inline-flex min-h-[44px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full bg-gradient-to-r from-[#B59245] via-[#E2C87E] to-[#C8A85B] px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#1B2516] shadow-[0_8px_20px_-6px_rgba(200,168,91,0.55)] hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
                             >
                               <Download className="h-3.5 w-3.5 shrink-0" />
                               <span className="truncate">
@@ -2270,44 +2270,44 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {/* Sub-tabs: Estudio QR · Embajadores · Ranking y Premios */}
                   <div className="flex items-center justify-center sm:justify-start">
                     <div
-                      className="dsb-glass-subtle grid grid-cols-3 sm:inline-flex gap-1 w-full sm:w-auto rounded-2xl p-1 border shadow-xs"
+                      className="dsb-glass-subtle grid grid-cols-3 sm:inline-flex gap-1 w-full sm:w-auto max-w-full rounded-2xl p-1 border shadow-xs"
                       style={{ borderColor: activeRoleTheme.borderTint }}
                     >
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('studio')}
-                        className={`inline-flex min-h-[40px] sm:min-h-[40px] items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                        className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'studio'
                             ? activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
                         <QrCode className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span>Estudio QR</span>
+                        <span className="truncate">Estudio QR</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('embajadores')}
-                        className={`inline-flex min-h-[40px] sm:min-h-[40px] items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                        className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'embajadores'
                             ? activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
                         <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span>Embajadores</span>
+                        <span className="truncate">Embajadores</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('ranking')}
-                        className={`inline-flex min-h-[40px] sm:min-h-[40px] items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                        className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'ranking'
                             ? activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
                         <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span className="sm:hidden">Ranking</span>
+                        <span className="sm:hidden truncate">Ranking</span>
                         <span className="hidden sm:inline">Ranking y Premios</span>
                       </button>
                     </div>
@@ -2498,7 +2498,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             aria-label="Volver arriba"
             title="Volver arriba"
-            className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-40 flex h-11 w-11 items-center justify-center rounded-full dsb-glass-strong border shadow-lg hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+            className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:bottom-6 sm:right-6 z-40 flex h-11 w-11 items-center justify-center rounded-full dsb-glass-strong border shadow-lg hover:scale-105 active:scale-95 transition-transform cursor-pointer"
             style={{
               borderColor: activeRoleTheme.borderTint,
               boxShadow: `0 12px 28px -8px ${activeRoleTheme.glowRgba}`,

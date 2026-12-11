@@ -712,7 +712,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
 
       {/* Filter Pills + Directory */}
       <section className="dsb-glass rounded-[22px] sm:rounded-[26px] p-3.5 sm:p-5 space-y-3.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap border-b border-slate-900/10 pb-3 -mx-0.5 px-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain max-w-full sm:flex-wrap border-b border-slate-900/10 pb-3 -mx-0.5 px-0.5">
           {(
             [
               { id: 'all', label: `Todas (${counts.all})`, roleKey: userRole },
@@ -787,7 +787,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   style={{
                     borderColor: acc.active ? accTheme.borderTint : undefined,
                   }}
-                  className={`relative overflow-hidden rounded-2xl border p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-all duration-200 ${
+                  className={`relative overflow-hidden min-w-0 max-w-full rounded-2xl border p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-all duration-200 ${
                     !acc.active
                       ? 'border-stone-300/80 bg-stone-100/65 backdrop-blur-md opacity-80'
                       : 'dsb-glass-subtle bg-white/70 hover:bg-white/85 hover:shadow-sm'
@@ -800,7 +800,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     style={{ background: acc.active ? accTheme.heroGradient : '#a8a29e' }}
                   />
 
-                  <div className="flex items-start gap-3 min-w-0 pl-1.5">
+                  <div className="flex items-start gap-3 min-w-0 flex-1 pl-1.5">
                     {acc.role === 'vendedor' ? (
                       <div className="relative shrink-0">
                         <AmbassadorAvatar
@@ -827,11 +827,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     )}
 
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                        <h3 className="text-[14.5px] font-bold text-[#22150E] break-words">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
+                        <h3 className="text-[14.5px] font-bold text-[#22150E] min-w-0 max-w-full break-words">
                           {acc.displayName}
                         </h3>
-                        <span className="font-mono text-xs text-[#594133] bg-white/80 border border-slate-900/10 rounded-md px-2 py-0.5 max-w-full truncate">
+                        <span className="font-mono text-xs text-[#594133] bg-white/80 border border-slate-900/10 rounded-md px-2 py-0.5 max-w-full break-all sm:truncate">
                           @{acc.username}
                         </span>
                         <RoleEmblemBadge
@@ -844,7 +844,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           const leaderInfo = resolveAccountLeaderLabel(acc);
                           return (
                             <span
-                              className={`inline-flex items-baseline gap-1 text-xs font-bold ${
+                              className={`inline-flex max-w-full flex-wrap items-baseline gap-1 text-xs font-bold ${
                                 leaderInfo.isGlobal
                                   ? 'text-[#0B4F6C]'
                                   : leaderInfo.isUnassigned
@@ -858,7 +858,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                               >
                                 Líder
                               </span>
-                              <span>: {leaderInfo.label}</span>
+                              <span className="break-words">: {leaderInfo.label}</span>
                             </span>
                           );
                         })()}
@@ -904,16 +904,16 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => openPasswordModal(acc)}
-                          className="inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-[#FAF3E8] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#594133] hover:bg-[#F3E4CE] transition-colors cursor-pointer whitespace-nowrap"
+                          className="inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-[#FAF3E8] px-3 py-1.5 text-xs font-bold text-[#594133] hover:bg-[#F3E4CE] transition-colors cursor-pointer"
                         >
                           <KeyRound className="h-3.5 w-3.5 text-[#B84A27] shrink-0" />
-                          Cambiar contraseña
+                          <span className="truncate">Cambiar contraseña</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => openEditModal(acc)}
-                          className="inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
+                          className="inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
                         >
                           <Edit3 className="h-3.5 w-3.5 shrink-0" />
                           Editar
@@ -922,7 +922,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => openSecretAction('toggle', acc)}
-                          className={`inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                             acc.active
                               ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
                               : 'border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200'
@@ -938,7 +938,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                             onClick={() => openSecretAction('delete', acc)}
                             title="Eliminar cuenta"
                             aria-label={`Eliminar cuenta ${acc.displayName}`}
-                            className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                            className="inline-flex min-h-[42px] min-w-[42px] sm:min-h-[36px] sm:min-w-[36px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -950,16 +950,16 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           <button
                             type="button"
                             onClick={onGoToAiControl}
-                            className="inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer whitespace-nowrap"
+                            className="inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
                           >
                             <Crown className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                            Clave / PIN en Centro AI
+                            <span className="truncate">Clave / PIN en Centro AI</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => openEditModal(acc)}
-                          className="inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
+                          className="inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
                         >
                           <Edit3 className="h-3.5 w-3.5 shrink-0" />
                           Editar
@@ -967,7 +967,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => openSecretAction('toggle', acc)}
-                          className={`inline-flex min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                             acc.active
                               ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
                               : 'border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200'
@@ -982,7 +982,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                             onClick={() => openSecretAction('delete', acc)}
                             title="Eliminar cuenta de Líder"
                             aria-label={`Eliminar cuenta ${acc.displayName}`}
-                            className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                            className="inline-flex min-h-[42px] min-w-[42px] sm:min-h-[36px] sm:min-w-[36px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1057,7 +1057,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onMouseDown={(e) => {
               createBackdropDownRef.current = e.target === e.currentTarget;
             }}
@@ -1077,10 +1077,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               onSubmit={handleCreateSubmit}
               noValidate
               autoComplete="off"
-              className="dsb-glass-strong w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6315]">
                     Nueva Cuenta de Equipo
                   </span>
@@ -1093,7 +1093,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   disabled={cSubmitting || Boolean(pendingCreateDraft)}
                   onClick={() => setCreateOpen(false)}
                   aria-label="Cerrar modal"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer disabled:opacity-50"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer disabled:opacity-50"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1406,7 +1406,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onMouseDown={(e) => {
               editBackdropDownRef.current = e.target === e.currentTarget;
             }}
@@ -1425,10 +1425,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               onSubmit={handleEditSubmit}
               noValidate
               autoComplete="off"
-              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#9A6315] block truncate">
                     Editar Cuenta (@{editingAccount.username})
                   </span>
@@ -1440,7 +1440,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   type="button"
                   disabled={eSubmitting}
                   onClick={() => setEditingAccount(null)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer"
+                  aria-label="Cerrar modal"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1612,7 +1613,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3 sm:px-4 py-3 sm:py-4 backdrop-blur-sm overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3 sm:px-4 py-3 sm:py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
             onMouseDown={(e) => {
               passBackdropDownRef.current = e.target === e.currentTarget;
             }}
@@ -1630,12 +1631,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               onClick={(e) => e.stopPropagation()}
               onSubmit={handlePasswordSubmit}
               autoComplete="off"
-              className="relative w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4"
             >
               <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#8C3318] via-[#F4CA73] to-[#C88A2B]" />
 
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   {passwordModalAccount.role === 'vendedor' ? (
                     <AmbassadorAvatar
                       name={passwordModalAccount.displayName}
@@ -1649,7 +1650,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     </div>
                   )}
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F4CA73] block">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F4CA73] block truncate">
                       Cambio de Contraseña · @{passwordModalAccount.username}
                     </span>
                     <h3
@@ -1665,7 +1666,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   disabled={pSubmitting}
                   onClick={() => setPasswordModalAccount(null)}
                   aria-label="Cerrar modal"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1796,7 +1797,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3 sm:px-4 py-3 sm:py-4 backdrop-blur-sm overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3 sm:px-4 py-3 sm:py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
             onMouseDown={(e) => {
               secretBackdropDownRef.current = e.target === e.currentTarget;
             }}
@@ -1814,12 +1815,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleSecretActionSubmit}
               autoComplete="off"
-              className="relative w-full max-w-[430px] max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[430px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4"
             >
               <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#8C3318] via-[#F4CA73] to-[#C88A2B]" />
 
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F4CA73]">
                     {isAiManager ? 'Autoridad AI Manager · Sin Contraseña' : 'Autorización de Líder'}
                   </span>
@@ -1835,7 +1836,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   type="button"
                   disabled={sSubmitting}
                   onClick={() => setSecretActionModal(null)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
+                  aria-label="Cerrar modal"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>

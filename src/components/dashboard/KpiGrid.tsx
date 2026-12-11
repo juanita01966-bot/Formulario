@@ -43,9 +43,15 @@ interface KpiGridProps {
 }
 
 function AnimatedNumber({ value, prefix = '' }: { value: number; prefix?: string }) {
+  const prefersReducedMotion = useReducedMotion();
   const [display, setDisplay] = useState(value);
 
   useEffect(() => {
+    if (prefersReducedMotion) {
+      setDisplay(value);
+      return;
+    }
+
     const startVal = display;
     const diff = value - startVal;
     if (diff === 0) return;
@@ -64,7 +70,7 @@ function AnimatedNumber({ value, prefix = '' }: { value: number; prefix?: string
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [value]);
+  }, [value, prefersReducedMotion]);
 
   return (
     <span className="tabular-nums">
@@ -87,6 +93,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const prefersReducedMotion = useReducedMotion();
 
   const handleCardPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch') return;
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
     el.style.setProperty('--spot-x', `${(event.clientX - rect.left).toFixed(1)}px`);
@@ -236,11 +243,11 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           <button
             type="button"
             onClick={onOpenMasterReset}
-            className={`inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-2 rounded-full dsb-glass-subtle border px-3.5 py-1.5 text-xs font-bold shadow-sm hover:bg-white/85 transition-all cursor-pointer shrink-0 ${theme.textAccent}`}
+            className={`inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-2 rounded-full dsb-glass-subtle border px-3.5 py-2 sm:py-1.5 text-xs font-bold shadow-sm hover:bg-white/85 transition-all cursor-pointer shrink-0 ${theme.textAccent}`}
             style={{ borderColor: theme.borderTint }}
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-            Restablecer clientes a 0
+            <span className="leading-tight whitespace-nowrap">Restablecer clientes a 0</span>
           </button>
         )}
       </div>
@@ -261,7 +268,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
               transition={{ delay: prefersReducedMotion ? 0 : idx * 0.04, duration: 0.3 }}
               whileHover={prefersReducedMotion ? undefined : { y: -2, scale: 1.01 }}
               whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
-              className={`group relative overflow-hidden rounded-[18px] sm:rounded-[20px] dsb-glass p-2.5 sm:p-3.5 text-left border transition-all cursor-pointer ${
+              className={`group relative flex flex-col justify-between h-full overflow-hidden rounded-[18px] sm:rounded-[20px] dsb-glass p-2.5 sm:p-3.5 text-left border transition-all cursor-pointer ${
                 idx === 4 ? 'col-span-2 sm:col-span-1' : ''
               } ${isSelected ? theme.ringClass : 'hover:border-white/95'}`}
               style={{
@@ -288,34 +295,36 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
                 className={`pointer-events-none hidden sm:block absolute -right-8 -top-8 h-24 w-24 rounded-full bg-gradient-to-br ${card.glowBg} blur-2xl opacity-35 group-hover:opacity-65 transition-opacity`}
               />
 
-              <div className="relative z-10 flex items-center justify-between gap-1 sm:gap-2">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <div className="relative z-10 w-full">
+                <div className="flex items-center justify-between gap-1 sm:gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span
+                      data-dsb-icon-tile={card.tileTone}
+                      className={`flex h-6.5 w-6.5 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-lg sm:rounded-xl shadow-xs group-hover:scale-105 transition-transform ${card.iconBg}`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="text-[11.5px] sm:text-xs font-semibold text-slate-700 leading-tight truncate">
+                      {card.title}
+                    </span>
+                  </div>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
+                </div>
+
+                <div className="mt-2 sm:mt-2.5 flex items-baseline justify-between gap-1 sm:gap-1.5">
+                  <div className="text-xl sm:text-[28px] font-bold tracking-tight leading-none text-slate-900">
+                    <AnimatedNumber value={card.count} />
+                  </div>
                   <span
-                    data-dsb-icon-tile={card.tileTone}
-                    className={`flex h-6.5 w-6.5 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-lg sm:rounded-xl shadow-xs group-hover:scale-105 transition-transform ${card.iconBg}`}
+                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] font-bold tabular-nums border ${theme.badgeClass}`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="text-[11.5px] sm:text-xs font-semibold text-slate-700 truncate">
-                    {card.title}
+                    <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                    {card.percent}%
                   </span>
                 </div>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
               </div>
 
-              <div className="relative z-10 mt-2 sm:mt-2.5 flex items-baseline justify-between gap-1 sm:gap-1.5">
-                <div className="text-xl sm:text-[28px] font-bold tracking-tight leading-none text-slate-900">
-                  <AnimatedNumber value={card.count} />
-                </div>
-                <span
-                  className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] font-bold tabular-nums border ${theme.badgeClass}`}
-                >
-                  <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                  {card.percent}%
-                </span>
-              </div>
-
-              <div className="relative z-10 mt-1.5 sm:mt-2">
+              <div className="relative z-10 w-full mt-2">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/10">
                   <motion.div
                     className={`relative h-full rounded-full bg-gradient-to-r ${card.barColor}`}
@@ -323,12 +332,12 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
                     animate={{ width: `${Math.min(100, Math.max(card.count > 0 ? 6 : 0, card.percent))}%` }}
                     transition={{ duration: prefersReducedMotion ? 0.01 : 0.65, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-shimmer" />
+                    <span className="hidden sm:block absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-shimmer" />
                   </motion.div>
                 </div>
-                <div className="mt-1 sm:mt-1.5 flex items-center justify-between gap-1 sm:gap-1.5 text-[10px] sm:text-[10.5px] text-slate-600">
-                  <span className="font-medium truncate">{card.sublabel}</span>
-                  <span className={`text-[9.5px] sm:text-[10px] font-semibold shrink-0 ${theme.textAccent}`}>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[10.5px] leading-snug text-slate-600">
+                  <span className="font-medium break-words min-w-0">{card.sublabel}</span>
+                  <span className={`text-[9.5px] sm:text-[10px] font-semibold shrink-0 ml-auto ${theme.textAccent}`}>
                     {isSelected ? 'Activo' : 'Filtrar'}
                   </span>
                 </div>
@@ -359,7 +368,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -left-12 -top-16 h-40 w-48 rounded-full bg-white/[0.06] blur-2xl"
+            className="pointer-events-none hidden sm:block absolute -left-12 -top-16 h-40 w-48 rounded-full bg-white/[0.06] blur-2xl"
           />
           <div
             aria-hidden="true"
@@ -377,8 +386,8 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
               <ReceiptText className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-[#F5F2EB] tracking-wide truncate">Ticket promedio</p>
-              <p className={`text-[11px] sm:text-xs line-clamp-1 ${heroSubColor}`}>
+              <p className="text-xs sm:text-sm font-semibold text-[#F5F2EB] tracking-wide leading-tight">Ticket promedio</p>
+              <p className={`text-[11px] sm:text-xs leading-snug break-words ${heroSubColor}`}>
                 {orderAmounts.length > 0
                   ? `${orderAmounts.length} ${orderAmounts.length === 1 ? 'orden con monto' : 'órdenes con monto'} · Total $${totalVolume.toLocaleString('en-US')}`
                   : ordenesCount > 0
@@ -406,7 +415,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           transition={{ delay: prefersReducedMotion ? 0 : 0.2, duration: 0.35 }}
           whileHover={prefersReducedMotion ? undefined : { y: -2, scale: 1.005 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
-          className={`group relative overflow-hidden lg:col-span-5 flex min-h-[54px] sm:min-h-[60px] items-center justify-between gap-2.5 sm:gap-3 rounded-[18px] sm:rounded-[20px] dsb-glass border px-3.5 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer ${
+          className={`group relative overflow-hidden lg:col-span-5 flex min-h-[56px] sm:min-h-[60px] items-center justify-between gap-2.5 sm:gap-3 rounded-[18px] sm:rounded-[20px] dsb-glass border px-3.5 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer ${
             activeFilter === 'vip'
               ? theme.ringClass
               : 'hover:border-[#68AB8E]/45'
@@ -433,8 +442,8 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
               <Flame className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">Buen Crédito (VIP)</p>
-              <p className="text-[11px] sm:text-xs text-slate-600 truncate">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">Buen Crédito (VIP)</p>
+              <p className="text-[11px] sm:text-xs text-slate-600 leading-snug break-words">
                 {pct(vipLeads, totalLeads)}% con alto potencial crediticio
               </p>
             </div>

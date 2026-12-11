@@ -463,12 +463,14 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                             />
 
                             {/* Quick contact actions: Llamar, WhatsApp, Ubicación */}
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
                               <a
                                 href={cleanTel ? `tel:${cleanTel}` : undefined}
-                                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-orange-300/75 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors"
+                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-orange-300/75 bg-orange-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors ${
+                                  whatsappUrl ? '' : 'col-span-2 sm:col-span-1'
+                                }`}
                               >
-                                <Phone className="h-3 w-3 shrink-0 text-orange-600" />
+                                <Phone className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-orange-600" />
                                 <span>Llamar</span>
                               </a>
                               {whatsappUrl && (
@@ -476,27 +478,28 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                   href={whatsappUrl}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/80 bg-emerald-50/85 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                                  className="inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-300/80 bg-emerald-50/85 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                                 >
-                                  <MessageCircle className="h-3 w-3 shrink-0" />
+                                  <MessageCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                                   <span>WhatsApp</span>
                                 </a>
                               )}
                               <LocationNavMenu
                                 address={lead.address}
                                 coords={lead.qualification?.addressCoords}
-                                size="sm"
+                                size="md"
+                                className="col-span-2 sm:col-span-1 w-full sm:w-auto [&>button]:w-full sm:[&>button]:w-auto"
                               />
                             </div>
                           </div>
 
                           {isLeaderLike && onUpdateLead && (
-                            <div className="relative z-10 grid grid-cols-1 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
+                            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
                               <button
                                 type="button"
                                 disabled={Boolean(busyId)}
                                 onClick={() => handleTransitionPending(lead)}
-                                className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-3.5 py-2 text-xs font-bold text-[#8B0018] hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-[#8B0018] text-center leading-snug hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
                                 <span>{isBusy ? 'Actualizando...' : 'Reactivar a Pendiente'}</span>
@@ -506,7 +509,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                 disabled={Boolean(busyId)}
                                 data-preserve-surface="true"
                                 onClick={() => openScheduleModal(lead)}
-                                className="inline-flex min-h-[42px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
                                 <span>{isBusy ? 'Actualizando...' : 'Agendar Cita'}</span>
@@ -534,7 +537,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={() => !busyId && setScheduleLead(null)}
           >
             <motion.div
@@ -542,10 +545,10 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
-              className="dsb-glass-strong w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] border p-4 sm:p-6 shadow-2xl space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border p-4 sm:p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">
                     Pasar de Reposo a Cita Agendada
                   </span>
@@ -561,7 +564,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   disabled={Boolean(busyId)}
                   onClick={() => setScheduleLead(null)}
                   aria-label="Cerrar calendario"
-                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-slate-500 hover:bg-black/5 cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-black/5 cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>

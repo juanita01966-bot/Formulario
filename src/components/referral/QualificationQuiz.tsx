@@ -421,9 +421,9 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <div>
-                        <p className="text-base font-semibold text-[#22150E]">{opt.label}</p>
-                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341]">{opt.sublabel}</p>}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-base font-semibold text-[#22150E] break-words">{opt.label}</p>
+                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341] break-words">{opt.sublabel}</p>}
                       </div>
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
@@ -471,9 +471,9 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <div>
-                        <p className="text-base font-semibold text-[#22150E]">{opt.label}</p>
-                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341]">{opt.sublabel}</p>}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-base font-semibold text-[#22150E] break-words">{opt.label}</p>
+                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341] break-words">{opt.sublabel}</p>}
                       </div>
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
@@ -559,15 +559,15 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                       whileHover={{ y: -1.5 }}
                       whileTap={{ scale: 0.985 }}
                       onClick={() => handleSelectYesFutureProduct(opt)}
-                      className={`min-h-[60px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`min-h-[68px] sm:min-h-[74px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 sm:gap-3.5 ${
                         selected
                           ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
                         <span
-                          className={`flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                          className={`flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                             selected
                               ? 'border-[#D9A75A] bg-[#FFFDF9] shadow-xs'
                               : 'border-[#EAD9C2] bg-[#FAF3E8]'
@@ -575,12 +575,17 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                         >
                           <RoyalProductIcon
                             productKey={opt.productKey}
-                            className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+                            className="h-10 w-10 sm:h-11 sm:w-11 shrink-0"
                           />
                         </span>
-                        <span className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug min-w-0 break-words">
-                          {opt.label}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-sm sm:text-[15px] font-bold text-[#22150E] leading-snug break-words">
+                            {opt.shortLabel}
+                          </span>
+                          <span className="mt-0.5 block text-[11.5px] sm:text-xs font-medium text-[#6E5341] leading-snug break-words">
+                            {opt.description}
+                          </span>
+                        </div>
                       </div>
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
@@ -628,7 +633,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <span className="text-sm sm:text-[15px] font-semibold text-[#22150E]">{opt.label}</span>
+                      <span className="min-w-0 flex-1 text-sm sm:text-[15px] font-semibold text-[#22150E] break-words">{opt.label}</span>
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
                           selected ? 'border-[#8C3318] bg-[#8C3318] text-white' : 'border-[#C6A787] bg-white'
@@ -657,7 +662,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                 initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.92 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 340, damping: 22 }}
-                className="relative inline-flex items-center gap-2 overflow-hidden rounded-full border border-[#E5AE4E] bg-gradient-to-r from-[#2A150A] via-[#593112] to-[#2A150A] px-3.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-[#FEF08A] shadow-[0_10px_24px_-10px_rgba(140,74,25,0.65)] mb-3"
+                className="relative inline-flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2 overflow-hidden rounded-full border border-[#E5AE4E] bg-gradient-to-r from-[#2A150A] via-[#593112] to-[#2A150A] px-3 sm:px-3.5 py-1.5 text-[10px] sm:text-[10.5px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#FEF08A] shadow-[0_10px_24px_-10px_rgba(140,74,25,0.65)] mb-3"
               >
                 {!prefersReduced && (
                   <motion.span
@@ -798,15 +803,15 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                       whileHover={{ y: -1.5 }}
                       whileTap={{ scale: 0.985 }}
                       onClick={() => handleSelectNoFutureProduct(opt)}
-                      className={`min-h-[60px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`min-h-[68px] sm:min-h-[74px] w-full rounded-2xl border px-3 sm:px-4 py-2.5 sm:py-3 text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 sm:gap-3.5 ${
                         selected
                           ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
                         <span
-                          className={`flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                          className={`flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                             selected
                               ? 'border-[#D9A75A] bg-[#FFFDF9] shadow-xs'
                               : 'border-[#EAD9C2] bg-[#FAF3E8]'
@@ -814,12 +819,17 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                         >
                           <RoyalProductIcon
                             productKey={opt.productKey}
-                            className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+                            className="h-10 w-10 sm:h-11 sm:w-11 shrink-0"
                           />
                         </span>
-                        <span className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug min-w-0 break-words">
-                          {opt.label}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-sm sm:text-[15px] font-bold text-[#22150E] leading-snug break-words">
+                            {opt.shortLabel}
+                          </span>
+                          <span className="mt-0.5 block text-[11.5px] sm:text-xs font-medium text-[#6E5341] leading-snug break-words">
+                            {opt.description}
+                          </span>
+                        </div>
                       </div>
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
@@ -870,9 +880,9 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                           : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
                       }`}
                     >
-                      <div>
-                        <p className="text-sm sm:text-[15px] font-semibold text-[#22150E]">{opt.label}</p>
-                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341]">{opt.sublabel}</p>}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm sm:text-[15px] font-semibold text-[#22150E] break-words">{opt.label}</p>
+                        {opt.sublabel && <p className="mt-1 text-xs text-[#6E5341] break-words">{opt.sublabel}</p>}
                       </div>
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${

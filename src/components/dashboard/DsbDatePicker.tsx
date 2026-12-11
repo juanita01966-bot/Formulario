@@ -17,14 +17,15 @@ export interface DsbDatePickerProps {
 }
 
 interface PopoverCoords {
-  top?: number;
-  bottom?: number;
+  top: number;
   left: number;
+  width: number;
+  maxHeight: number;
   placement: 'bottom' | 'top';
 }
 
 const POPOVER_WIDTH = 348;
-const VIEWPORT_MARGIN = 12;
+const VIEWPORT_MARGIN = 8;
 const GAP = 8;
 
 export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
@@ -54,36 +55,47 @@ export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
     if (!anchor || typeof window === 'undefined') return;
 
     const rect = anchor.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const popWidth = Math.min(POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
-    const estimatedHeight = popoverRef.current?.offsetHeight || 430;
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? window.innerWidth;
+    const vh = vv?.height ?? window.innerHeight;
+    const vvOffsetLeft = vv?.offsetLeft ?? 0;
+    const vvOffsetTop = vv?.offsetTop ?? 0;
 
-    const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN - GAP;
-    const spaceAbove = rect.top - VIEWPORT_MARGIN - GAP;
+    const width = Math.min(POPOVER_WIDTH, Math.max(240, vw - VIEWPORT_MARGIN * 2));
+    const estimatedHeight = popoverRef.current?.offsetHeight || 420;
+
+    const spaceBelow = vvOffsetTop + vh - rect.bottom - GAP;
+    const spaceAbove = rect.top - vvOffsetTop - GAP;
 
     const placement: 'bottom' | 'top' =
       spaceBelow >= estimatedHeight || spaceBelow >= spaceAbove ? 'bottom' : 'top';
 
-    let left = rect.left;
-    if (left + popWidth > vw - VIEWPORT_MARGIN) {
-      left = rect.right - popWidth;
-    }
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - popWidth - VIEWPORT_MARGIN));
+    const availableHeight = placement === 'bottom' ? spaceBelow : spaceAbove;
+    const maxViewportHeight = Math.max(160, vh - VIEWPORT_MARGIN * 2);
+    const maxHeight = Math.min(
+      maxViewportHeight,
+      Math.max(
+        Math.min(estimatedHeight, maxViewportHeight),
+        Math.max(160, Math.min(480, availableHeight - 12))
+      )
+    );
 
-    if (placement === 'bottom') {
-      const top = Math.max(
-        VIEWPORT_MARGIN,
-        Math.min(rect.bottom + GAP, vh - estimatedHeight - VIEWPORT_MARGIN)
-      );
-      setPopoverPos({ top, left, placement });
-    } else {
-      const bottom = Math.max(
-        VIEWPORT_MARGIN,
-        Math.min(vh - rect.top + GAP, vh - estimatedHeight - VIEWPORT_MARGIN)
-      );
-      setPopoverPos({ bottom, left, placement });
+    let left = rect.left;
+    if (left + width > vvOffsetLeft + vw - VIEWPORT_MARGIN) {
+      left = rect.right - width;
     }
+    left = Math.max(
+      vvOffsetLeft + VIEWPORT_MARGIN,
+      Math.min(left, vvOffsetLeft + vw - width - VIEWPORT_MARGIN)
+    );
+
+    const renderedHeight = Math.min(estimatedHeight, maxHeight);
+    const idealTop =
+      placement === 'bottom' ? rect.bottom + GAP : rect.top - renderedHeight - GAP;
+    const maxTop = vvOffsetTop + vh - renderedHeight - VIEWPORT_MARGIN;
+    const top = Math.max(vvOffsetTop + VIEWPORT_MARGIN, Math.min(idealTop, maxTop));
+
+    setPopoverPos({ top, left, width, maxHeight, placement });
   }, []);
 
   useLayoutEffect(() => {
@@ -131,11 +143,14 @@ export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
       rafId = requestAnimationFrame(updatePosition);
     };
 
+    const vv = window.visualViewport;
     document.addEventListener('mousedown', handlePointerDown, true);
     document.addEventListener('touchstart', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleReposition, { passive: true });
     window.addEventListener('scroll', handleReposition, { passive: true, capture: true });
+    vv?.addEventListener('resize', handleReposition);
+    vv?.addEventListener('scroll', handleReposition);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
@@ -144,6 +159,8 @@ export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
       document.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
+      vv?.removeEventListener('resize', handleReposition);
+      vv?.removeEventListener('scroll', handleReposition);
     };
   }, [open, updatePosition]);
 
@@ -187,13 +204,12 @@ export const DsbDatePicker: React.FC<DsbDatePickerProps> = ({
           style={{
             position: 'fixed',
             top: popoverPos.top,
-            bottom: popoverPos.bottom,
             left: popoverPos.left,
-            width: `min(${POPOVER_WIDTH}px, calc(100vw - ${VIEWPORT_MARGIN * 2}px))`,
-            maxHeight: `calc(100vh - ${VIEWPORT_MARGIN * 2}px)`,
+            width: popoverPos.width,
+            maxHeight: popoverPos.maxHeight,
             zIndex: 9999,
           }}
-          className="z-[9999] dsb-glass-strong rounded-[24px] overflow-y-auto shadow-2xl border border-[#E6D5BF]/90 p-1.5"
+          className="z-[9999] dsb-glass-strong rounded-[22px] sm:rounded-[24px] overflow-y-auto overscroll-contain shadow-2xl border border-[#E6D5BF]/90 p-1.5"
         >
           {/* Subtle top gold glint */}
           <div

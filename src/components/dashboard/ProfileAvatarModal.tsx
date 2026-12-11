@@ -167,7 +167,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
           transition={{ duration: 0.18 }}
           onMouseDown={handleBackdropMouseDown}
           onClick={handleBackdropClick}
-          className="fixed inset-0 z-[75] flex items-center justify-center bg-[#0C0806]/70 px-3 sm:px-4 py-4 sm:py-6 backdrop-blur-md overflow-y-auto"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-[#0C0806]/70 p-2.5 sm:p-4 backdrop-blur-md overscroll-contain"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 14 }}
@@ -175,51 +175,53 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
             onClick={(e) => e.stopPropagation()}
-            className={`dsb-glass-strong relative w-full transition-[max-width] duration-200 ${
+            className={`dsb-glass-strong relative w-full min-w-0 transition-[max-width] duration-200 ${
               activeTab === 'studio' ? 'max-w-2xl' : 'max-w-[560px]'
-            } max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/35 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.65)]`}
+            } max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col overflow-hidden rounded-[22px] sm:rounded-[28px] border border-[#C88A2B]/35 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.65)]`}
           >
             {/* Role-tinted top accent strip */}
             <div
               data-preserve-surface="true"
-              className="h-1.5 w-full"
+              className="h-1.5 w-full shrink-0"
               style={{ background: roleTheme.headerStrip }}
             />
 
-            <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
-              {/* Header */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    data-preserve-surface="true"
-                    className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl border border-[#F4CA73]/40 text-[#F7DC88] shadow-sm"
-                    style={{ background: roleTheme.heroGradient }}
-                  >
-                    <Camera className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#9A6B16] block">
-                      Perfil · {roleTheme.label}
-                    </span>
-                    <h3
-                      id="profile-avatar-modal-title"
-                      className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-tight truncate"
-                    >
-                      {userName ? `Foto de ${userName}` : 'Foto de perfil o avatar'}
-                    </h3>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={saving || compressing}
-                  onClick={handleClose}
-                  aria-label="Cerrar selector de perfil"
-                  className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/70 bg-white/70 text-[#5C4434] hover:bg-[#F5E9D6] transition-colors cursor-pointer disabled:opacity-50"
+            {/* Pinned Header */}
+            <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3 sm:pb-4 border-b border-[#DFCBB3]/40">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div
+                  data-preserve-surface="true"
+                  className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl border border-[#F4CA73]/40 text-[#F7DC88] shadow-sm"
+                  style={{ background: roleTheme.heroGradient }}
                 >
-                  <X className="h-4.5 w-4.5" />
-                </button>
+                  <Camera className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#9A6B16] block truncate">
+                    Perfil · {roleTheme.label}
+                  </span>
+                  <h3
+                    id="profile-avatar-modal-title"
+                    className="font-serif text-base sm:text-xl font-bold text-[#22150E] leading-tight truncate"
+                  >
+                    {userName ? `Foto de ${userName}` : 'Foto de perfil o avatar'}
+                  </h3>
+                </div>
               </div>
+
+              <button
+                type="button"
+                disabled={saving || compressing}
+                onClick={handleClose}
+                aria-label="Cerrar selector de perfil"
+                className="flex min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/70 bg-white/70 text-[#5C4434] hover:bg-[#F5E9D6] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-4 sm:space-y-5">
 
               {/* Tabs */}
               <div className="dsb-glass-subtle grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E6D5BF] p-1">

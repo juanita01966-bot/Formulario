@@ -2041,13 +2041,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
                       />
                     )}
-                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
+                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-2 min-w-0 max-w-full">
                       {/* Clickable Compact Summary Info */}
                       <button
                         type="button"
                         onClick={() => toggleCompactRowExpanded(lead.id)}
                         aria-expanded={false}
-                        className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1 text-left cursor-pointer group"
+                        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0 flex-1 max-w-full text-left cursor-pointer group"
                       >
                         <span
                           className={`h-2.5 w-2.5 rounded-full shrink-0 ${
@@ -2064,14 +2064,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       : 'bg-slate-400'
                           }`}
                         />
-                        <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] truncate max-w-[180px] sm:max-w-[200px] group-hover:underline">
+                        <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] min-w-0 max-w-full break-words sm:truncate sm:max-w-[220px] group-hover:underline">
                           {lead.name}
                         </span>
-                        <span className="font-mono text-[11.5px] text-[#594133] tabular-nums shrink-0">
+                        <span className="font-mono text-[11.5px] text-[#594133] tabular-nums max-w-full break-all">
                           {lead.phone}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0 ${
+                          className={`inline-flex max-w-full items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums break-all ${
                             promoInvalidated
                               ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
                               : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
@@ -2082,7 +2082,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         {lead.leadSourceType === 'event' && lead.eventName && (
                           <span
                             data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full border border-violet-400/50 bg-violet-600/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 max-w-[140px] truncate shrink-0"
+                            className="inline-flex items-center gap-1 rounded-full border border-violet-400/50 bg-violet-600/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 max-w-full sm:max-w-[160px] min-w-0"
                           >
                             <Sparkles className="h-2.5 w-2.5 shrink-0" />
                             <span className="truncate">{lead.eventName}</span>
@@ -2091,7 +2091,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         {lead.appointmentDate && (
                           <span
                             data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-600/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0"
+                            className="inline-flex flex-wrap max-w-full items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-600/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 min-w-0"
                           >
                             <Calendar className="h-2.5 w-2.5 shrink-0" />
                             <span>{formatAppointmentDate(lead.appointmentDate)}</span>
@@ -2117,19 +2117,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <span
                             data-preserve-surface="true"
                             title="Cita agendada en caliente (directa al Vendedor)"
-                            className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                            className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                           >
                             🔥 En caliente
                           </span>
                         )}
                         {isPendingNeutral && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold text-slate-700 shrink-0">
+                          <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                             <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                            Sin gestionar · Neutro
+                            <span className="break-words">Sin gestionar · Neutro</span>
                           </span>
                         )}
                         {referralSource && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-[140px] truncate shrink-0">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-full sm:max-w-[160px] min-w-0">
                             {referralSource.isEmbajador && (
                               <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
                             )}
@@ -2146,7 +2146,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 ? `Motivo de Reposo: ${(lead.reposoReason || lead.qualification?.reposoReason || '').trim()}`
                                 : 'En Reposo'
                             }
-                            className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                           >
                             <PauseCircle className="h-2.5 w-2.5 shrink-0" />
                             En Reposo
@@ -2196,14 +2196,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </button>
 
                       {/* Right: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden Checkboxes) + Verify + Expand */}
-                      <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 shrink-0">
+                      <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 w-full md:w-auto min-w-0 max-w-full shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-900/8">
                         {isLeader && isOrderPendingVerify && (
                           <button
                             type="button"
                             disabled={isVerifyingThis}
                             data-preserve-surface="true"
                             onClick={() => handleVerifyOrder(lead)}
-                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
                             <span>{isVerifyingThis ? 'Verificando...' : 'Verificar Orden'}</span>
@@ -2215,7 +2215,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <div
                             role="group"
                             aria-label="Etapa Cita o En Reposo"
-                            className="inline-flex items-center rounded-xl p-0.5 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80"
+                            className="inline-flex max-w-full items-center rounded-xl p-0.5 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80"
                           >
                             <button
                               type="button"
@@ -2228,7 +2228,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? 'Reprogramar fecha, franja y hora de la cita'
                                   : 'Agendar fecha, franja y hora de la cita'
                               }
-                              className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isInCitaStage
                                   ? 'bg-rose-600 text-white shadow-xs'
                                   : 'text-[#594133] hover:bg-white/80'
@@ -2248,7 +2248,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? 'Mover a En Reposo (requiere contraseña de Líder o AI Manager)'
                                   : 'Mover a En Reposo'
                               }
-                              className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isReposo
                                   ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
                                   : 'text-[#6E5341] hover:bg-orange-50 hover:text-orange-700'
@@ -2266,9 +2266,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             disabled={isUpdatingStatusThis}
                             onClick={() => handleOpenCitaModal(lead)}
                             title="Reprogramar fecha, franja u hora de la cita"
-                            className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2.5 sm:px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
                           >
-                            <CalendarClock className="h-3 w-3 shrink-0 text-[#B84A27]" />
+                            <CalendarClock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                             <span className="hidden xl:inline">Reprogramar</span>
                           </button>
                         )}
@@ -2278,7 +2278,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <div
                             role="group"
                             aria-label="Casillas de Demo y Orden"
-                            className="inline-flex items-center gap-1.5"
+                            className="inline-flex flex-wrap max-w-full items-center gap-1.5"
                           >
                             <button
                               type="button"
@@ -2292,7 +2292,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? 'Desmarcar Demo (libre, sin contraseña)'
                                   : 'Marcar Demo (libre, sin contraseña)'
                               }
-                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasDemo
                                   ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
                                   : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
@@ -2320,7 +2320,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
                                   : 'Marcar Orden (ingresar monto)'
                               }
-                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 hasOrder
                                   ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
                                   : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
@@ -2339,51 +2339,53 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </div>
                         )}
 
-                        {isLeader && onDeleteLead && (
-                          isAiManager && confirmDeleteId === lead.id ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] shrink-0">
+                        <div className="inline-flex items-center gap-1.5 ml-auto md:ml-0 shrink-0">
+                          {isLeader && onDeleteLead && (
+                            isAiManager && confirmDeleteId === lead.id ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={deletingLeadId === lead.id}
+                                  onClick={() => handleDeleteLeadClick(lead.id)}
+                                  className="min-h-[32px] font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
+                                >
+                                  {deletingLeadId === lead.id ? 'Eliminando...' : 'Eliminar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="min-h-[32px] text-[#6E5341] hover:text-[#22150E] cursor-pointer"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={deletingLeadId === lead.id}
-                                onClick={() => handleDeleteLeadClick(lead.id)}
-                                className="font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
+                                onClick={() => openDeleteLeadFlow(lead)}
+                                title={
+                                  isAiManager
+                                    ? 'Eliminar prospecto (sin restricciones · AI Manager)'
+                                    : 'Eliminar prospecto (requiere contraseña de Líder o AI Manager)'
+                                }
+                                aria-label={`Eliminar a ${lead.name}`}
+                                className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/70 text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
                               >
-                                {deletingLeadId === lead.id ? 'Eliminando...' : 'Eliminar'}
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="text-[#6E5341] hover:text-[#22150E] cursor-pointer"
-                              >
-                                No
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => openDeleteLeadFlow(lead)}
-                              title={
-                                isAiManager
-                                  ? 'Eliminar prospecto (sin restricciones · AI Manager)'
-                                  : 'Eliminar prospecto (requiere contraseña de Líder o AI Manager)'
-                              }
-                              aria-label={`Eliminar a ${lead.name}`}
-                              className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/70 text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )
-                        )}
+                            )
+                          )}
 
-                        <button
-                          type="button"
-                          onClick={() => toggleCompactRowExpanded(lead.id)}
-                          aria-label={`Expandir detalles de ${lead.name}`}
-                          title="Ver detalles completos"
-                          className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
-                        >
-                          <ChevronDown className="h-4 w-4" />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompactRowExpanded(lead.id)}
+                            aria-label={`Expandir detalles de ${lead.name}`}
+                            title="Ver detalles completos"
+                            className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
+                          >
+                            <ChevronDown className="h-4 w-4" />
+                          </button>
+                        </div>
 
                         <AnimatePresence>
                           {showLockHint && (
@@ -2391,7 +2393,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               initial={{ opacity: 0, y: 4 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0 }}
-                              className="absolute right-0 -bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-lg whitespace-nowrap"
+                              className="w-full md:w-auto md:absolute md:right-0 md:-bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-lg text-center md:whitespace-nowrap"
                             >
                               Primero selecciona “Cita” para marcar Demo u Orden
                             </motion.div>
@@ -2435,14 +2437,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   )}
                   <div className="relative z-10">
                   {viewMode === 'compact' && (
-                    <div className="mb-2.5 pb-2 border-b border-slate-900/10 flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B5D4A]">
+                    <div className="mb-2.5 pb-2 border-b border-slate-900/10 flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B5D4A] truncate min-w-0 flex-1">
                         Vista expandida · {lead.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleCompactRowExpanded(lead.id)}
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#594133] cursor-pointer"
+                        className="inline-flex min-h-[34px] sm:min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#594133] cursor-pointer"
                       >
                         <span>Contraer</span>
                         <ChevronDown className="h-3.5 w-3.5 rotate-180" />
@@ -2633,7 +2635,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         <div className="pt-1 flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                           <a
                             href={`tel:${cleanTel}`}
-                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-[#E6D5BF] bg-[#FAF3E8]/70 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#4E382B] hover:bg-[#F3E4CE] transition-colors"
+                            className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-[#E6D5BF] bg-[#FAF3E8]/70 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#4E382B] hover:bg-[#F3E4CE] transition-colors"
                           >
                             <Phone className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                             <span>Llamar</span>
@@ -2642,7 +2644,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             href={whatsappUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                            className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-200 bg-emerald-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                           >
                             <MessageCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                             <span>WhatsApp</span>
@@ -2650,7 +2652,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <LocationNavMenu
                             address={lead.address}
                             coords={lead.qualification?.addressCoords}
-                            size="sm"
+                            size="md"
                           />
 
                           {isLeader && (
@@ -2663,7 +2665,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 setExpandedNotesId(notesOpen ? null : lead.id);
                                 setNotesDraft((prev) => ({ ...prev, [lead.id]: lead.notes }));
                               }}
-                              className={`inline-flex min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold transition-colors ${
+                              className={`inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold transition-colors ${
                                 hasStatusLock && !lead.notes
                                   ? 'border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                                   : 'border-[#E6D5BF] bg-white text-[#6E5341] hover:bg-[#FAF3E8] cursor-pointer'
@@ -2678,7 +2680,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => handleOpenReactivateModal(lead)}
-                              className="inline-flex max-w-full min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                              className="inline-flex max-w-full min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300 bg-amber-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                               <span className="break-words text-left">
@@ -2689,7 +2691,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                           {isLeader && onDeleteLead && (
                             isAiManager && confirmDeleteId === lead.id ? (
-                              <span className="inline-flex flex-wrap max-w-full min-h-[38px] sm:min-h-[32px] items-center gap-2 rounded-xl sm:rounded-lg bg-red-50 border border-red-200 px-3 py-1 text-xs sm:text-[11px]">
+                              <span className="inline-flex flex-wrap max-w-full min-h-[42px] sm:min-h-[34px] items-center gap-2 rounded-xl sm:rounded-lg bg-red-50 border border-red-200 px-3 py-1 text-xs sm:text-[11px]">
                                 <button
                                   type="button"
                                   disabled={deletingLeadId === lead.id}
@@ -2710,7 +2712,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <button
                                 type="button"
                                 onClick={() => openDeleteLeadFlow(lead)}
-                                className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] items-center justify-center rounded-xl sm:rounded-lg p-2 sm:p-1 text-[#A48A77] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                                className="inline-flex min-h-[42px] min-w-[42px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-xl sm:rounded-lg p-2 sm:p-1 text-[#A48A77] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                                 title={
                                   isAiManager
                                     ? 'Eliminar prospecto (sin restricciones · AI Manager)'
@@ -3029,7 +3031,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             </div>
 
             {totalPages > 1 && (
-              <div className="flex items-center justify-between sm:justify-end gap-1.5">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
                 <button
                   type="button"
                   disabled={safePage <= 1}
@@ -3067,7 +3069,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs sm:backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={() => !confirmLoading && setConfirmOrderModal(null)}
           >
             <motion.div
@@ -3075,7 +3077,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
-              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -3222,7 +3224,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3.5 sm:px-4 py-4 sm:py-6 backdrop-blur-sm sm:backdrop-blur-md overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/78 px-3 sm:px-4 py-4 sm:py-6 backdrop-blur-sm sm:backdrop-blur-md overflow-y-auto overscroll-contain"
             onClick={() => !leaderLoading && setLeaderRevertModal(null)}
           >
             <motion.form
@@ -3233,7 +3235,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               onSubmit={handleSubmitLeaderRevert}
               autoComplete="off"
               data-preserve-surface="true"
-              className="relative w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.85)] space-y-3.5 sm:space-y-4"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.85)] space-y-3.5 sm:space-y-4"
             >
               <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#8C3318] via-[#F4CA73] to-[#C88A2B]" />
 
@@ -3390,7 +3392,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/60 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/60 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={closeManualModal}
           >
             <motion.form
@@ -3399,11 +3401,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleManualSubmit}
-              className="dsb-glass-strong w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-3xl border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-4"
             >
               {/* Modal Title */}
               <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#E6D5BF]/70">
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#B84A27] block">
                     {manualScheduleNow
                       ? 'Cita en caliente · Pasa directo al Vendedor'
@@ -3566,10 +3568,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       className="overflow-hidden"
                     >
                       <div className="mt-2 rounded-2xl border border-[#DFCBB3] bg-[#FAF3E8]/70 p-3 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <label
                             htmlFor="manual-event-select"
-                            className="text-xs font-bold text-[#4E382B]"
+                            className="text-xs font-bold text-[#4E382B] min-w-0 break-words"
                           >
                             {isAiManager && selectedManualLeader
                               ? `Evento activo (${selectedManualLeader.displayName || selectedManualLeader.username})`
@@ -3950,7 +3952,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           type="button"
                           onClick={() => setManualPreferredSlot(active ? null : opt.value)}
                           data-preserve-surface={active ? 'true' : undefined}
-                          className={`min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          className={`min-h-[40px] sm:min-h-[38px] min-w-0 rounded-xl border px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
                             active
                               ? opt.value === 'manana'
                                 ? 'bg-amber-500 text-white border-amber-400 shadow-xs'
@@ -4198,7 +4200,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
               {/* 4. ¿Cómo ingresa este prospecto? (Cola de Telemarketing Neutro vs Agendar en Caliente) */}
               <div className="rounded-2xl border border-[#DFCBB3] bg-[#FAF3E8]/60 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-[#22150E] flex items-center gap-1.5">
                     <Flame className="h-3.5 w-3.5 text-orange-600" />
                     <span>¿Cómo ingresa este prospecto?</span>
@@ -4385,7 +4387,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9500] flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3.5 sm:p-4 overflow-y-auto"
+                className="fixed inset-0 z-[9500] flex items-center justify-center bg-[#1c1009]/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
                 onClick={handleCloseCitaModal}
               >
                 <motion.div
@@ -4394,7 +4396,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 8 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 30 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="dsb-glass-strong relative w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-[#DFCBB3] p-4 sm:p-6 shadow-2xl space-y-4"
+                  className="dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-[26px] border border-[#DFCBB3] p-4 sm:p-6 shadow-2xl space-y-4"
                 >
                   <div
                     aria-hidden="true"
@@ -4552,7 +4554,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9550] flex items-center justify-center bg-[#180E09]/65 backdrop-blur-sm p-4"
+                className="fixed inset-0 z-[9550] flex items-center justify-center bg-[#180E09]/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
                 onClick={() => {
                   if (!deletingLeadId) {
                     setDeleteModalLead(null);
@@ -4567,18 +4569,18 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   exit={{ scale: 0.95, opacity: 0, y: 8 }}
                   onSubmit={handleSubmitLeaderDeleteModal}
                   onClick={(e) => e.stopPropagation()}
-                  className="dsb-glass-strong w-full max-w-md rounded-3xl border border-rose-300/60 p-5 sm:p-6 shadow-2xl space-y-4"
+                  className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-rose-300/60 p-4 sm:p-6 shadow-2xl space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-50 border border-rose-200 text-rose-600">
                         <Trash2 className="h-5 w-5" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E]">
                           Eliminar prospecto
                         </h3>
-                        <p className="text-xs text-[#6E5341]">
+                        <p className="text-xs text-[#6E5341] break-words">
                           {deleteModalLead.name} ({deleteModalLead.claimCode})
                         </p>
                       </div>
@@ -4592,7 +4594,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         setDeleteModalError(null);
                       }}
                       aria-label="Cerrar"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#DFCBB3]/70 text-[#594133] hover:opacity-80 cursor-pointer"
+                      className="inline-flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full border border-[#DFCBB3]/70 text-[#594133] hover:opacity-80 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -4618,12 +4620,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         }}
                         autoFocus
                         placeholder="Ingresa contraseña de autorización"
-                        className="w-full rounded-xl border border-[#DFCBB3] bg-white/90 px-3.5 py-2.5 pr-10 text-sm text-[#22150E] focus:outline-none focus:ring-2 focus:ring-rose-500/35"
+                        className="w-full min-h-[44px] rounded-xl border border-[#DFCBB3] bg-white/90 px-3.5 py-2.5 pr-11 text-base sm:text-sm text-[#22150E] focus:outline-none focus:ring-2 focus:ring-rose-500/35"
                       />
                       <button
                         type="button"
                         onClick={() => setShowDeleteModalPassword((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7D6250] hover:text-[#22150E] cursor-pointer"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center text-[#7D6250] hover:text-[#22150E] cursor-pointer"
                         aria-label={showDeleteModalPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                       >
                         {showDeleteModalPassword ? (
@@ -4636,7 +4638,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
 
                   {deleteModalError && (
-                    <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 break-words">
                       {deleteModalError}
                     </div>
                   )}
@@ -4650,7 +4652,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         setDeleteModalPassword('');
                         setDeleteModalError(null);
                       }}
-                      className="min-h-[42px] rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#594133] cursor-pointer"
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#594133] cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -4658,7 +4660,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       type="submit"
                       disabled={Boolean(deletingLeadId) || !deleteModalPassword.trim()}
                       data-preserve-surface="true"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-rose-700 to-red-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-rose-700 to-red-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-110 disabled:opacity-50 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>{deletingLeadId ? 'Eliminando...' : 'Autorizar y eliminar'}</span>

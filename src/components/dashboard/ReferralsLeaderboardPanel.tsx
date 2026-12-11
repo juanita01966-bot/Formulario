@@ -1198,9 +1198,17 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
             >
               {(
                 [
-                  { id: 'vendedores', label: `Ranking de Vendedores (${scopeCounts.vendedores})` },
-                  { id: 'embajadores', label: `Ranking de Embajadores (${scopeCounts.embajadores})` },
-                ] as Array<{ id: PartnerScopeFilter; label: string }>
+                  {
+                    id: 'vendedores',
+                    shortLabel: `Vendedores (${scopeCounts.vendedores})`,
+                    label: `Ranking de Vendedores (${scopeCounts.vendedores})`,
+                  },
+                  {
+                    id: 'embajadores',
+                    shortLabel: `Embajadores (${scopeCounts.embajadores})`,
+                    label: `Ranking de Embajadores (${scopeCounts.embajadores})`,
+                  },
+                ] as Array<{ id: PartnerScopeFilter; shortLabel: string; label: string }>
               ).map((tab) => {
                 const active = partnerScope === tab.id;
                 return (
@@ -1210,13 +1218,14 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                     role="tab"
                     aria-selected={active}
                     onClick={() => setPartnerScope(tab.id)}
-                    className={`min-h-[40px] sm:min-h-[36px] rounded-xl px-3 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold whitespace-nowrap truncate transition-all cursor-pointer ${
+                    className={`min-h-[42px] sm:min-h-[36px] min-w-0 rounded-xl px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold whitespace-nowrap truncate transition-all cursor-pointer ${
                       active
                         ? adminTheme.activePillClass
                         : 'text-[#594133] hover:bg-white/75'
                     }`}
                   >
-                    {tab.label}
+                    <span className="sm:hidden">{tab.shortLabel}</span>
+                    <span className="hidden sm:inline">{tab.label}</span>
                   </button>
                 );
               })}
@@ -1897,9 +1906,9 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               />
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
+            <div className="flex items-center gap-2 shrink-0 w-full md:w-auto min-w-0">
               <Filter className="h-4 w-4 text-[#8A6D5B] shrink-0" />
-              <label htmlFor="referrals-sort-select" className="text-xs font-semibold text-[#594133] whitespace-nowrap">
+              <label htmlFor="referrals-sort-select" className="text-xs font-semibold text-[#594133] whitespace-nowrap shrink-0">
                 Ordenar:
               </label>
               <DsbSelect
@@ -1908,7 +1917,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 value={sortMode}
                 onChange={(val) => setSortMode(val as SortMode)}
                 size="sm"
-                className="flex-1 md:flex-none min-w-[180px]"
+                className="flex-1 md:flex-none min-w-0 md:min-w-[180px]"
                 options={[
                   { value: 'prize_rank', label: 'Ranking del premio' },
                   { value: 'leads', label: 'Más registros' },
@@ -1922,7 +1931,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
+          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-1 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(
               [
                 { id: 'all', label: `Todos (${rankedRows.length})` },
@@ -2010,7 +2019,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 <div
                   key={partner.id}
                   data-dsb-card={!partner.active ? 'locked' : row.isWinning ? 'winning' : undefined}
-                  className={`rounded-2xl border p-3.5 sm:p-4 backdrop-blur-md transition-all duration-200 ${
+                  className={`min-w-0 max-w-full overflow-hidden rounded-2xl border p-3.5 sm:p-4 backdrop-blur-md transition-all duration-200 ${
                     !partner.active
                       ? 'border-stone-200/80 bg-stone-50/65 opacity-80'
                       : row.isWinning
@@ -2068,27 +2077,27 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                               isExpanded ? 'rotate-180 text-[#22150E]' : 'group-hover/row:text-[#22150E]'
                             }`}
                           />
-                          <span className="inline-flex items-center gap-1 rounded-md border border-[#E6C99E] bg-[#FAF0E0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#8C4A19]">
+                          <span className="inline-flex max-w-full break-all items-center gap-1 rounded-md border border-[#E6C99E] bg-[#FAF0E0] px-2 py-0.5 font-mono text-[11px] font-bold text-[#8C4A19]">
                             {partner.code}
                           </span>
                           {row.isEmbajador ? (
                             <>
                               <span
                                 data-dsb-role-label="embajador"
-                                className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2.5 py-0.5 font-role-fraktur text-[13.5px] text-[#7A4610]"
+                                className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2.5 py-0.5 font-role-fraktur text-[13.5px] text-[#7A4610]"
                               >
                                 <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
                                 Embajador
                               </span>
                               {isAiManager && row.leaderName && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
-                                  <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
-                                  {row.leaderName}
-                                  {!row.owner?.isDirect && <span className="opacity-70">→</span>}
+                                <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
+                                  <span className="font-role-fraktur text-[13px] shrink-0">Líder</span>:{' '}
+                                  <span className="truncate">{row.leaderName}</span>
+                                  {!row.owner?.isDirect && <span className="opacity-70 shrink-0">→</span>}
                                 </span>
                               )}
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 max-w-full truncate">
-                                De: {formatOwnerLabel(row.owner, row.leaderName)}
+                              <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 max-w-full truncate">
+                                <span className="truncate">De: {formatOwnerLabel(row.owner, row.leaderName)}</span>
                               </span>
                               <span className="inline-flex items-center gap-1 rounded-full dsb-glass-subtle px-2 py-0.5 text-[10.5px] font-bold text-[#594133] tabular-nums">
                                 <QrCode className="h-3 w-3 shrink-0 text-[#8B0018]" />
@@ -2099,7 +2108,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                             <>
                               <span
                                 data-dsb-role-label="vendedor"
-                                className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 tabular-nums"
+                                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-emerald-300/80 bg-[#E6EEDB] px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 tabular-nums break-words"
                               >
                                 <span className="font-role-fraktur text-[13.5px]">Vendedor</span> ·{' '}
                                 {row.embajadoresCount}{' '}
@@ -2107,9 +2116,9 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                                 {row.qrCount === 1 ? 'QR' : 'QRs'}
                               </span>
                               {isAiManager && row.leaderName && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
-                                  <span className="font-role-fraktur text-[13px]">Líder</span>:{' '}
-                                  {row.leaderName}
+                                <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
+                                  <span className="font-role-fraktur text-[13px] shrink-0">Líder</span>:{' '}
+                                  <span className="truncate">{row.leaderName}</span>
                                 </span>
                               )}
                             </>
@@ -2120,15 +2129,15 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                             </span>
                           )}
                           {row.isWinning ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900">
+                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 break-words">
                               🏆 GANANDO · Meta cumplida
                             </span>
                           ) : row.reachedTarget ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
+                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900 break-words">
                               Meta cumplida (Top {prizeRule.maxWinners} lleno)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E6D5BF] bg-[#FAF3E8] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6E5341] tabular-nums">
+                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#E6D5BF] bg-[#FAF3E8] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6E5341] tabular-nums break-words">
                               En progreso ({row.metricValue} / {prizeRule.targetCount})
                             </span>
                           )}
@@ -2243,7 +2252,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                       <button
                         type="button"
                         onClick={() => openQrModal(partner)}
-                        className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl bg-[#22150E] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#F4CA73] hover:bg-[#3A2418] transition-colors cursor-pointer"
+                        className="inline-flex min-h-[42px] sm:min-h-[34px] min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#22150E] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#F4CA73] hover:bg-[#3A2418] transition-colors cursor-pointer"
                       >
                         <QrCode className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Tarjeta QR HD</span>
@@ -2252,7 +2261,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                       <button
                         type="button"
                         onClick={() => handleCopyLink(partner)}
-                        className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-[#FAF3E8] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#F3E4CE] transition-colors cursor-pointer"
+                        className="inline-flex min-h-[42px] sm:min-h-[34px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-[#FAF3E8] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#F3E4CE] transition-colors cursor-pointer"
                       >
                         {copiedId === partner.id ? (
                           <>
@@ -2271,10 +2280,10 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                         href={whatsappHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                        className="inline-flex min-h-[42px] sm:min-h-[34px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                       >
                         <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                        WhatsApp
+                        <span className="truncate">WhatsApp</span>
                       </a>
 
                       <button
@@ -2282,7 +2291,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                         onClick={() =>
                           setExpandedPartnerId((cur) => (cur === partner.id ? null : partner.id))
                         }
-                        className="inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
+                        className="inline-flex min-h-[42px] sm:min-h-[34px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
                       >
                         {isExpanded ? (
                           <ChevronUp className="h-3.5 w-3.5 shrink-0" />
@@ -2293,15 +2302,15 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-end gap-1.5 w-full sm:w-auto">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => openEditModal(partner)}
                         title="Editar embajador"
-                        className="inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
+                        className="inline-flex flex-1 sm:flex-none min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#594133] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Editar</span>
+                        <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Editar</span>
                       </button>
 
                       <button
@@ -2309,18 +2318,18 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                         disabled={isBusy}
                         onClick={() => handleToggleActive(partner)}
                         title={partner.active ? 'Desactivar QR' : 'Activar QR'}
-                        className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        className={`inline-flex flex-1 sm:flex-none min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                           partner.active
                             ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
                             : 'border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200'
                         }`}
                       >
-                        <Power className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">{partner.active ? 'Activo' : 'Activar'}</span>
+                        <Power className="h-3.5 w-3.5 shrink-0" />
+                        <span>{partner.active ? 'Activo' : 'Activar'}</span>
                       </button>
 
                       {confirmDeleteId === partner.id ? (
-                        <span className="inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs">
+                        <span className="inline-flex min-h-[42px] sm:min-h-[34px] items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1 text-xs">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -2343,7 +2352,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                           onClick={() => setConfirmDeleteId(partner.id)}
                           title="Eliminar embajador"
                           aria-label={`Eliminar a ${partner.name}`}
-                          className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/60 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                          className="inline-flex min-h-[42px] min-w-[42px] sm:min-h-[34px] sm:min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/60 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -2460,7 +2469,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               Mostrando {pageStartIdx + 1}–{Math.min(pageStartIdx + RANKING_PAGE_SIZE, visibleRows.length)} de{' '}
               {visibleRows.length}
             </span>
-            <div className="flex items-center justify-between sm:justify-end gap-1.5">
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
               <button
                 type="button"
                 disabled={safePage <= 1}
@@ -2499,7 +2508,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/60 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1c1009]/60 backdrop-blur-xs sm:backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={() => !savingEdit && setEditingPartner(null)}
           >
             <motion.form
@@ -2508,10 +2517,10 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleSaveEdit}
-              className="dsb-glass-strong w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
+              className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#E6D5BF] p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#9A6315]">
                     Editar Embajador
                   </span>
@@ -2522,7 +2531,8 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 <button
                   type="button"
                   onClick={() => setEditingPartner(null)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer"
+                  aria-label="Cerrar edición de embajador"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -2671,7 +2681,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#120804]/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={() => setQrModalPartner(null)}
           >
             <motion.div
@@ -2679,10 +2689,10 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/50 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-3.5 sm:space-y-4"
+              className="w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-[28px] border border-[#C88A2B]/50 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-3.5 sm:space-y-4"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#F4CA73]">
                     Tarjeta QR HD · {qrModalPartner.partnerType === 'embajador' ? 'Embajador' : 'Vendedor'}
                   </span>
@@ -2699,7 +2709,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   type="button"
                   onClick={() => setQrModalPartner(null)}
                   aria-label="Cerrar tarjeta QR"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#C8B29A] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -2755,7 +2765,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 <button
                   type="button"
                   onClick={() => handleCopyLink(qrModalPartner)}
-                  className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[11px] font-bold text-[#F4CA73] cursor-pointer"
+                  className="shrink-0 inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[11px] font-bold text-[#F4CA73] cursor-pointer"
                 >
                   {copiedId === qrModalPartner.id ? (
                     <>

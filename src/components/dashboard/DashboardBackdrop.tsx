@@ -1,8 +1,25 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import type { UserRole } from '../../types/app';
 import { getRoleTheme } from './roleTheme';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isMobile;
+}
 
 interface AutumnLeafSpec {
   id: number;
@@ -226,6 +243,8 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
   surfaceTheme = 'porcelain',
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const isMobileViewport = useIsMobileViewport();
+  const shouldReduceAmbientMotion = Boolean(prefersReducedMotion) || isMobileViewport;
 
   const isGateway = role === 'gateway';
   const isAiManager = role === 'ai_manager';
@@ -273,11 +292,17 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
 
   const watermarkOpacity = isDarkSurface ? 0.34 : isGateway || isVault ? 0.36 : 0.28;
 
-  const watermarkFilter = isObsidian
-    ? 'drop-shadow(0 12px 34px rgba(244, 202, 115, 0.34)) drop-shadow(0 0 22px rgba(255, 248, 232, 0.16)) brightness(1.08) contrast(1.08)'
-    : isRoyalBlue
-      ? 'drop-shadow(0 12px 34px rgba(147, 197, 253, 0.36)) drop-shadow(0 0 24px rgba(244, 202, 115, 0.20)) brightness(1.1) contrast(1.08)'
-      : `drop-shadow(0 12px 32px ${palette.glowRgba}) contrast(1.06) saturate(1.05)`;
+  const watermarkFilter = isMobileViewport
+    ? isObsidian
+      ? 'brightness(1.06) contrast(1.06)'
+      : isRoyalBlue
+        ? 'brightness(1.08) contrast(1.06)'
+        : 'contrast(1.04) saturate(1.04)'
+    : isObsidian
+      ? 'drop-shadow(0 12px 34px rgba(244, 202, 115, 0.34)) drop-shadow(0 0 22px rgba(255, 248, 232, 0.16)) brightness(1.08) contrast(1.08)'
+      : isRoyalBlue
+        ? 'drop-shadow(0 12px 34px rgba(147, 197, 253, 0.36)) drop-shadow(0 0 24px rgba(244, 202, 115, 0.20)) brightness(1.1) contrast(1.08)'
+        : `drop-shadow(0 12px 32px ${palette.glowRgba}) contrast(1.06) saturate(1.05)`;
 
   const haloBackground = isObsidian
     ? 'radial-gradient(circle, rgba(244, 202, 115, 0.18) 0%, rgba(255, 248, 232, 0.08) 38%, transparent 72%)'
@@ -294,12 +319,21 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
   return (
     <div
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      style={{
+        transform: 'translateZ(0)',
+        WebkitBackfaceVisibility: 'hidden',
+        backfaceVisibility: 'hidden',
+        contain: 'layout style paint',
+      }}
       aria-hidden="true"
     >
       {/* Surface & role-tinted atmospheric wash */}
       <div
         className="absolute inset-0 transition-all duration-700"
-        style={{ background: palette.backdropWash }}
+        style={{
+          background: palette.backdropWash,
+          backgroundAttachment: 'scroll',
+        }}
       />
 
       {/* Nero Marquina luxury black marble champagne-gold & ivory veining */}
@@ -325,24 +359,28 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
               <stop offset="68%" stopColor="#F4CA73" stopOpacity="0.16" />
               <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </linearGradient>
-            <filter id="dsb-marble-glow" x="-10%" y="-10%" width="120%" height="120%">
-              <feGaussianBlur stdDeviation="4" />
-            </filter>
+            {!isMobileViewport && (
+              <filter id="dsb-marble-glow" x="-10%" y="-10%" width="120%" height="120%">
+                <feGaussianBlur stdDeviation="4" />
+              </filter>
+            )}
           </defs>
-          {/* Soft golden under-glow veins */}
+          {/* Soft golden under-glow veins (desktop Gaussian blur; lightweight translucent stroke on mobile) */}
           <path
             d="M-60 760 C 180 650, 340 540, 560 470 C 780 400, 960 280, 1220 150 C 1320 100, 1410 55, 1500 10"
             stroke="url(#dsb-marble-gold-a)"
-            strokeWidth="7"
+            strokeWidth={isMobileViewport ? 4.5 : 7}
+            strokeOpacity={isMobileViewport ? 0.35 : 1}
             strokeLinecap="round"
-            filter="url(#dsb-marble-glow)"
+            filter={isMobileViewport ? undefined : 'url(#dsb-marble-glow)'}
           />
           <path
             d="M160 940 C 370 790, 590 700, 810 560 C 1020 425, 1190 365, 1480 240"
             stroke="url(#dsb-marble-ivory)"
-            strokeWidth="5"
+            strokeWidth={isMobileViewport ? 3.5 : 5}
+            strokeOpacity={isMobileViewport ? 0.35 : 1}
             strokeLinecap="round"
-            filter="url(#dsb-marble-glow)"
+            filter={isMobileViewport ? undefined : 'url(#dsb-marble-glow)'}
           />
           {/* Crisp primary champagne-gold & ivory marble fracture veins */}
           <path
@@ -430,28 +468,48 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
         style={{
           backgroundImage: `radial-gradient(${palette.dotColor} 1px, transparent 1px)`,
           backgroundSize: '28px 28px',
+          backgroundAttachment: 'scroll',
         }}
       />
 
-      {/* Drifting aurora light orbs */}
-      <div
-        className="dsb-float-aura absolute -top-20 -left-20 sm:-top-28 sm:-left-24 h-[280px] w-[280px] sm:h-[520px] sm:w-[520px] rounded-full blur-3xl transition-colors duration-700"
-        style={{
-          background: `radial-gradient(circle, ${palette.orbPrimary} 0%, transparent 70%)`,
-        }}
-      />
-      <div
-        className="dsb-float-aura-delayed absolute -bottom-24 -right-20 sm:-bottom-32 sm:-right-24 h-[300px] w-[300px] sm:h-[560px] sm:w-[560px] rounded-full blur-3xl transition-colors duration-700"
-        style={{
-          background: `radial-gradient(circle, ${palette.orbSecondary} 0%, transparent 70%)`,
-        }}
-      />
-      <div
-        className="hidden sm:block dsb-float-aura absolute top-1/3 right-[12%] h-[360px] w-[360px] rounded-full blur-3xl transition-colors duration-700"
-        style={{
-          background: `radial-gradient(circle, ${palette.orbTertiary} 0%, transparent 72%)`,
-        }}
-      />
+      {/* Aurora light orbs: static lightweight radial gradients on mobile/reduced-motion; cinematic drifting blur on desktop */}
+      {shouldReduceAmbientMotion ? (
+        <>
+          <div
+            className="absolute -top-24 -left-24 h-[320px] w-[320px] rounded-full"
+            style={{
+              background: `radial-gradient(circle, ${palette.orbPrimary} 0%, transparent 68%)`,
+            }}
+          />
+          <div
+            className="absolute -bottom-24 -right-24 h-[340px] w-[340px] rounded-full"
+            style={{
+              background: `radial-gradient(circle, ${palette.orbSecondary} 0%, transparent 68%)`,
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <div
+            className="dsb-float-aura absolute -top-28 -left-24 h-[520px] w-[520px] rounded-full blur-3xl transition-colors duration-700"
+            style={{
+              background: `radial-gradient(circle, ${palette.orbPrimary} 0%, transparent 70%)`,
+            }}
+          />
+          <div
+            className="dsb-float-aura-delayed absolute -bottom-32 -right-24 h-[560px] w-[560px] rounded-full blur-3xl transition-colors duration-700"
+            style={{
+              background: `radial-gradient(circle, ${palette.orbSecondary} 0%, transparent 70%)`,
+            }}
+          />
+          <div
+            className="dsb-float-aura absolute top-1/3 right-[12%] h-[360px] w-[360px] rounded-full blur-3xl transition-colors duration-700"
+            style={{
+              background: `radial-gradient(circle, ${palette.orbTertiary} 0%, transparent 72%)`,
+            }}
+          />
+        </>
+      )}
 
       {/* Prominent centered Ciprian Logo Watermark fixed in viewport (NO pointer parallax) */}
       <div className="absolute inset-0 flex items-center justify-center">
@@ -460,17 +518,19 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
         >
           {/* Soft radial luminous halo behind the logo */}
           <div
-            className="absolute inset-[10%] rounded-full blur-3xl transition-all duration-700"
+            className={`absolute inset-[10%] rounded-full transition-all duration-700 ${
+              shouldReduceAmbientMotion ? '' : 'blur-3xl'
+            }`}
             style={{
               background: haloBackground,
             }}
           />
 
-          {/* Outer slow-rotating orbital ring (60s) */}
+          {/* Outer slow-rotating orbital ring (60s desktop; crisp static on mobile/reduced-motion) */}
           <svg
             viewBox="0 0 600 600"
             fill="none"
-            className="dsb-orbit-slow absolute inset-0 h-full w-full"
+            className={`${shouldReduceAmbientMotion ? '' : 'dsb-orbit-slow '}absolute inset-0 h-full w-full`}
           >
             <circle
               cx="300"
@@ -492,11 +552,11 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
             <circle cx="300" cy="586" r="3.5" fill={palette.ringStroke} />
           </svg>
 
-          {/* Inner counter-rotating orbital ring (90s) */}
+          {/* Inner counter-rotating orbital ring (90s desktop; crisp static on mobile/reduced-motion) */}
           <svg
             viewBox="0 0 600 600"
             fill="none"
-            className="dsb-orbit-reverse absolute inset-[11%] h-[78%] w-[78%]"
+            className={`${shouldReduceAmbientMotion ? '' : 'dsb-orbit-reverse '}absolute inset-[11%] h-[78%] w-[78%]`}
           >
             <circle
               cx="300"
@@ -526,12 +586,12 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
         </div>
       </div>
 
-      {/* Falling autumn leaves (maple, oak, ginkgo — capped & subtly scaled on mobile for 60 FPS) */}
-      {!prefersReducedMotion &&
-        AUTUMN_LEAVES.map((leaf, idx) => (
+      {/* Falling autumn leaves (desktop cinematic motion only — skipped on mobile & reduced-motion for locked 60 FPS) */}
+      {!shouldReduceAmbientMotion &&
+        AUTUMN_LEAVES.map((leaf) => (
           <motion.div
             key={leaf.id}
-            className={`absolute -top-20 will-change-transform ${idx >= 4 ? 'hidden sm:block' : ''}`}
+            className="absolute -top-20 will-change-transform"
             style={{
               left: leaf.left,
               opacity: isDarkSurface ? Math.min(0.86, leaf.opacity + 0.12) : leaf.opacity,
@@ -550,24 +610,22 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
               ease: 'linear',
             }}
           >
-            <div className="scale-[0.76] sm:scale-100 opacity-75 sm:opacity-100">
-              <AutumnLeafSvg
-                shape={leaf.shape}
-                color={leaf.color}
-                accent={leaf.accent}
-                size={leaf.size}
-                id={leaf.id}
-              />
-            </div>
+            <AutumnLeafSvg
+              shape={leaf.shape}
+              color={leaf.color}
+              accent={leaf.accent}
+              size={leaf.size}
+              id={leaf.id}
+            />
           </motion.div>
         ))}
 
-      {/* Floating warm golden autumn particles / motes */}
-      {!prefersReducedMotion &&
-        AUTUMN_MOTES.map((mote, idx) => (
+      {/* Floating warm golden autumn particles / motes (desktop cinematic motion only) */}
+      {!shouldReduceAmbientMotion &&
+        AUTUMN_MOTES.map((mote) => (
           <motion.div
             key={mote.id}
-            className={`absolute rounded-full will-change-transform ${idx >= 4 ? 'hidden sm:block' : ''}`}
+            className="absolute rounded-full will-change-transform"
             style={{
               left: mote.left,
               top: mote.top,

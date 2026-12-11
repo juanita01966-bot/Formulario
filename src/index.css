@@ -26,14 +26,27 @@ html,
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
   min-height: 100%;
   min-height: 100dvh;
   background-color: var(--autumn-cream);
   color: var(--autumn-espresso);
   font-family: var(--font-sans);
   overflow-x: clip;
+  overscroll-behavior-y: auto;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+}
+
+.dsb-theme-root {
+  overflow-x: clip;
+  max-width: 100%;
+  background-attachment: scroll;
+}
+
+.dsb-modal-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 button,
@@ -252,6 +265,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass {
   background-color: rgba(15, 14, 20, 0.92);
+  background-attachment: scroll;
   background-image:
     linear-gradient(
       128deg,
@@ -282,6 +296,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-strong {
   background-color: rgba(12, 11, 16, 0.95);
+  background-attachment: scroll;
   background-image:
     linear-gradient(
       124deg,
@@ -312,6 +327,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-subtle {
   background-color: rgba(22, 21, 28, 0.88);
+  background-attachment: scroll;
   background-image:
     linear-gradient(
       132deg,
@@ -340,6 +356,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass {
   background-color: rgba(8, 20, 56, 0.92);
+  background-attachment: scroll;
   background-image:
     linear-gradient(
       132deg,
@@ -362,6 +379,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-strong {
   background-color: rgba(6, 16, 48, 0.95);
+  background-attachment: scroll;
   background-image:
     linear-gradient(
       126deg,
@@ -383,6 +401,7 @@ a {
 
 .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-subtle {
   background-color: rgba(11, 28, 76, 0.88);
+  background-attachment: scroll;
   background-image:
     linear-gradient(135deg, rgba(186, 212, 245, 0.06) 0%, transparent 60%, rgba(24, 62, 152, 0.09) 100%);
   -webkit-backdrop-filter: blur(18px) saturate(152%);
@@ -2233,4 +2252,85 @@ a {
 .dsb-theme-root[data-dsb-surface="royal-blue"] select option {
   background-color: #081845;
   color: #f4f7fc;
+}
+
+/* ==========================================================================
+   Mobile (< 768px) — Anti-Auto-Zoom Guard & 60 FPS GPU Fluidity
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  /* Prevent iOS Safari forced viewport auto-zoom on form control focus */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  /* Lightweight crisp glass blur + higher alpha for zero pinch-zoom flicker */
+  .dsb-glass {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(252, 248, 243, 0.92) 100%);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
+  }
+
+  .dsb-glass-strong {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(252, 248, 243, 0.93) 100%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .dsb-glass-subtle {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.93) 0%, rgba(250, 245, 238, 0.90) 100%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass {
+    background-color: rgba(15, 14, 20, 0.94);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(12px) saturate(125%);
+    backdrop-filter: blur(12px) saturate(125%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-strong {
+    background-color: rgba(12, 11, 16, 0.96);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(130%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-subtle {
+    background-color: rgba(22, 21, 28, 0.94);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(10px) saturate(120%);
+    backdrop-filter: blur(10px) saturate(120%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass {
+    background-color: rgba(8, 20, 56, 0.94);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-strong {
+    background-color: rgba(6, 16, 48, 0.96);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-subtle {
+    background-color: rgba(11, 28, 76, 0.94);
+    background-attachment: scroll;
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+  }
+
+  /* Pause continuous large ambient CSS drift on mobile for locked 60 FPS */
+  .dsb-float-aura,
+  .dsb-float-aura-delayed {
+    animation: none !important;
+  }
 }

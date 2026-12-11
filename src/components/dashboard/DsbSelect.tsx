@@ -39,10 +39,11 @@ interface OptionGroupBucket {
   items: Array<{ option: DsbSelectOption; flatIndex: number }>;
 }
 
-const VIEWPORT_MARGIN = 12;
+const VIEWPORT_MARGIN = 8;
 const GAP = 6;
 const MAX_DROPDOWN_HEIGHT = 320;
-const MIN_DROPDOWN_WIDTH = 210;
+const MIN_DROPDOWN_WIDTH = 160;
+const MIN_SEARCH_DROPDOWN_WIDTH = 220;
 
 function normalizeSearchText(text: string): string {
   return text
@@ -122,16 +123,21 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
     if (!btn || typeof window === 'undefined') return;
 
     const rect = btn.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? window.innerWidth;
+    const vh = vv?.height ?? window.innerHeight;
+    const vvOffsetLeft = vv?.offsetLeft ?? 0;
+    const vvOffsetTop = vv?.offsetTop ?? 0;
+    const layoutVh = window.innerHeight;
 
-    const width = Math.min(
-      Math.max(rect.width, MIN_DROPDOWN_WIDTH),
-      vw - VIEWPORT_MARGIN * 2
+    const desiredWidth = Math.max(
+      rect.width,
+      showSearch ? MIN_SEARCH_DROPDOWN_WIDTH : MIN_DROPDOWN_WIDTH
     );
+    const width = Math.min(desiredWidth, Math.max(120, vw - VIEWPORT_MARGIN * 2));
 
-    const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN - GAP;
-    const spaceAbove = rect.top - VIEWPORT_MARGIN - GAP;
+    const spaceBelow = vvOffsetTop + vh - rect.bottom - GAP;
+    const spaceAbove = rect.top - vvOffsetTop - GAP;
     const estimatedHeight = Math.min(
       popoverRef.current?.offsetHeight || 260,
       MAX_DROPDOWN_HEIGHT
@@ -140,33 +146,51 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
     const placement: 'bottom' | 'top' =
       spaceBelow >= estimatedHeight || spaceBelow >= spaceAbove ? 'bottom' : 'top';
 
-    const availableSpace = placement === 'bottom' ? spaceBelow : spaceAbove;
-    const maxHeight = Math.max(140, Math.min(MAX_DROPDOWN_HEIGHT, availableSpace));
+    const availableHeight = placement === 'bottom' ? spaceBelow : spaceAbove;
+    const maxViewportHeight = Math.max(120, vh - VIEWPORT_MARGIN * 2);
+    const maxHeight = Math.min(
+      maxViewportHeight,
+      Math.max(160, Math.min(MAX_DROPDOWN_HEIGHT, availableHeight - 12))
+    );
 
     let left = rect.left;
-    if (left + width > vw - VIEWPORT_MARGIN) {
+    if (left + width > vvOffsetLeft + vw - VIEWPORT_MARGIN) {
       left = rect.right - width;
     }
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN));
+    left = Math.max(
+      vvOffsetLeft + VIEWPORT_MARGIN,
+      Math.min(left, vvOffsetLeft + vw - width - VIEWPORT_MARGIN)
+    );
 
     if (placement === 'bottom') {
+      const clampedHeight = Math.min(estimatedHeight, maxHeight);
+      const maxTop = vvOffsetTop + vh - clampedHeight - VIEWPORT_MARGIN;
+      const top = Math.max(vvOffsetTop + VIEWPORT_MARGIN, Math.min(rect.bottom + GAP, maxTop));
       setDropdownPos({
-        top: rect.bottom + GAP,
+        top,
         left,
         width,
         maxHeight,
+        placement,
+      });
+    } else if (spaceAbove >= 140) {
+      setDropdownPos({
+        bottom: Math.max(VIEWPORT_MARGIN, layoutVh - rect.top + GAP),
+        left,
+        width,
+        maxHeight: Math.min(maxHeight, Math.max(120, spaceAbove - 4)),
         placement,
       });
     } else {
       setDropdownPos({
-        bottom: vh - rect.top + GAP,
+        top: vvOffsetTop + VIEWPORT_MARGIN,
         left,
         width,
         maxHeight,
         placement,
       });
     }
-  }, []);
+  }, [showSearch]);
 
   const findNextEnabledIndex = useCallback(
     (startIndex: number, direction: 1 | -1): number => {
@@ -210,6 +234,13 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
       setPortalTarget(themeRoot || document.body);
     }
     updatePosition();
+  }, [open, updatePosition]);
+
+  // Re-measure once popover mounts so height-based clamping is exact
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(updatePosition);
+    return () => cancelAnimationFrame(raf);
   }, [open, updatePosition]);
 
   // Initialize active index when opening or when filtered options change
@@ -310,11 +341,14 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
       rafId = requestAnimationFrame(updatePosition);
     };
 
+    const vv = window.visualViewport;
     document.addEventListener('mousedown', handlePointerDown, true);
     document.addEventListener('touchstart', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleReposition, { passive: true });
     window.addEventListener('scroll', handleReposition, { passive: true, capture: true });
+    vv?.addEventListener('resize', handleReposition);
+    vv?.addEventListener('scroll', handleReposition);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
@@ -323,6 +357,8 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
       document.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
+      vv?.removeEventListener('resize', handleReposition);
+      vv?.removeEventListener('scroll', handleReposition);
     };
   }, [open, activeIndex, filteredOptions, findNextEnabledIndex, handleSelectOption, closeDropdown, updatePosition]);
 
@@ -349,7 +385,7 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
 
   const sizeClasses =
     size === 'sm'
-      ? 'min-h-[36px] rounded-xl px-3 py-1.5 text-xs gap-2'
+      ? 'min-h-[36px] rounded-xl px-2.5 sm:px-3 py-1.5 text-xs gap-1.5 sm:gap-2'
       : 'min-h-[42px] rounded-xl px-3.5 py-2 text-sm gap-2';
 
   const motionTransition = prefersReducedMotion
@@ -540,7 +576,7 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
         } ${buttonClassName}`}
       >
         <span
-          className={`truncate ${
+          className={`min-w-0 truncate ${
             selectedOption ? '' : 'text-slate-400 font-normal'
           }`}
         >
@@ -548,7 +584,7 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
         </span>
 
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+          className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 text-slate-400 transition-transform duration-200 ${
             open ? 'rotate-180 text-[#9A6315]' : ''
           }`}
         />

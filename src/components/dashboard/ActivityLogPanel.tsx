@@ -556,7 +556,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         {/* Filter Bar (.dsb-glass-subtle) */}
         <div className="dsb-glass-subtle rounded-2xl border border-slate-200/80 p-3 sm:p-3.5 space-y-3">
           {/* Role Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 sm:pb-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(
               [
                 { id: 'all', label: 'Todos', count: stats.roleCounts.all },
@@ -832,9 +832,9 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                           </div>
                         </div>
 
-                        <div className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0 tabular-nums">
+                        <div className="inline-flex max-w-full flex-wrap items-center gap-1 text-[11px] text-slate-500 shrink-0 tabular-nums">
                           <Clock className="h-3 w-3 shrink-0" />
-                          <span>
+                          <span className="break-words">
                             {relative ? `${relative} · ${formatted}` : formatted}
                           </span>
                         </div>
@@ -898,7 +898,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onJumpToLead(entry.targetId as string)}
-                          className="inline-flex min-h-[38px] sm:min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 px-3 py-1.5 text-xs font-bold text-sky-800 transition-colors cursor-pointer"
+                          className="inline-flex min-h-[42px] sm:min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 px-3 py-1.5 text-xs font-bold text-sky-800 transition-colors cursor-pointer"
                         >
                           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                           <span>Ver prospecto</span>
@@ -916,7 +916,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                   Mostrando {pageStartIdx + 1}–{Math.min(pageStartIdx + PAGE_SIZE, filteredLogs.length)} de{' '}
                   {filteredLogs.length} movimientos
                 </span>
-                <div className="flex items-center justify-between sm:justify-end gap-1.5">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
                   <button
                     type="button"
                     disabled={safePage <= 1}

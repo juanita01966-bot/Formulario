@@ -170,8 +170,8 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
       }
       className={
         embedded
-          ? `${isVendedor ? 'w-full sm:w-fit' : 'w-full'} rounded-xl p-1 transition-colors border`
-          : `${isVendedor ? 'w-full sm:w-fit' : 'w-full'} dsb-glass rounded-2xl p-1.5 transition-colors`
+          ? `${isVendedor ? 'w-full sm:w-fit' : 'w-full'} min-w-0 max-w-full overflow-hidden rounded-xl p-1 transition-colors border`
+          : `${isVendedor ? 'w-full sm:w-fit' : 'w-full'} min-w-0 max-w-full overflow-hidden dsb-glass rounded-2xl p-1.5 transition-colors`
       }
       style={
         embedded
@@ -193,7 +193,7 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
         className={
           isVendedor
             ? 'grid grid-cols-2 sm:inline-flex items-center gap-1.5'
-            : 'flex items-center gap-1 overflow-x-auto overscroll-x-contain lg:overflow-visible md:justify-between [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            : 'flex items-center gap-1 overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch] scroll-px-2 snap-x snap-proximity lg:overflow-visible md:justify-between [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
         }
       >
         {tabs.map((tab) => {
@@ -214,10 +214,10 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
               onClick={() => onTabChange(tab.id)}
               className={`relative flex items-center justify-center rounded-xl font-semibold tracking-tight transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275]/75 ${
                 isVendedor
-                  ? 'min-h-[40px] sm:min-h-[38px] sm:min-w-[152px] px-3 sm:px-5 py-1.5 text-xs sm:text-[13px]'
+                  ? 'min-h-[44px] md:min-h-[40px] sm:min-w-[152px] px-3 sm:px-5 py-1.5 text-xs sm:text-[13px]'
                   : isAiManager
-                    ? 'min-h-[40px] md:min-h-[38px] min-w-[66px] shrink-0 lg:min-w-0 md:flex-auto px-2 md:px-2 lg:px-2.5 xl:px-3 py-1.5 text-[10.5px] md:text-[11.5px] lg:text-xs'
-                    : 'min-h-[40px] md:min-h-[38px] min-w-[68px] shrink-0 lg:min-w-0 md:flex-auto px-2.5 md:px-2 lg:px-3.5 py-1.5 text-[10.5px] md:text-xs lg:text-[13px]'
+                    ? 'snap-start md:snap-none min-h-[44px] md:min-h-[40px] min-w-[70px] shrink-0 lg:min-w-0 md:flex-auto px-2.5 md:px-2 lg:px-2.5 xl:px-3 py-1.5 text-[11px] md:text-[11.5px] lg:text-xs'
+                    : 'snap-start md:snap-none min-h-[44px] md:min-h-[40px] min-w-[72px] shrink-0 lg:min-w-0 md:flex-auto px-2.5 md:px-2 lg:px-3.5 py-1.5 text-[11px] md:text-xs lg:text-[13px]'
               } ${isActive ? 'text-white' : inactiveTabClass}`}
             >
               {isActive && (
@@ -230,6 +230,7 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
               )}
 
               <span
+                data-preserve-surface={isActive ? 'true' : undefined}
                 className={`relative z-10 flex items-center justify-center leading-none whitespace-nowrap ${
                   isVendedor
                     ? 'flex-row gap-1.5 sm:gap-2'
@@ -290,5 +291,9 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
     );
   }
 
-  return <div className="mx-auto max-w-6xl px-3 sm:px-6 pt-3 sm:pt-4">{navContent}</div>;
+  return (
+    <div className="mx-auto max-w-6xl pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 pt-3 sm:pt-4">
+      {navContent}
+    </div>
+  );
 };

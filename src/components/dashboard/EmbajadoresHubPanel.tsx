@@ -1154,8 +1154,8 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
             />
 
             {/* Header & Mode Switch */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div
                   data-preserve-surface="true"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#FDE68A] shadow-sm border border-white/20"
@@ -1167,7 +1167,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                     <Sparkles className="h-4.5 w-4.5" />
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#7B5D4A]">
                     {editingPartner
                       ? 'Modo Edición'
@@ -1351,7 +1351,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                   >
                     Código QR (opcional)
                   </label>
-                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-800">
+                  <span className="inline-flex max-w-full break-all items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-800">
                     ?ref={effectiveDraftCode}
                   </span>
                 </div>
@@ -1595,7 +1595,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                       {previewSubject.code}
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold max-w-full ${
+                      className={`inline-flex min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold max-w-full ${
                         previewSubject.owner.isDirect
                           ? 'bg-white/10 border-white/20 text-[#E8D5BE]'
                           : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-100'
@@ -1608,7 +1608,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                             : 'text-emerald-300'
                         }`}
                       />
-                      <span className="truncate max-w-[200px]">
+                      <span className="truncate min-w-0 max-w-full">
                         Vinculado a:{' '}
                         {previewSubject.owner.isDirect
                           ? formatDirectLeaderName(selectedPreviewPartner)
@@ -2089,7 +2089,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                         </span>
                                       )}
                                       <span
-                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] max-w-full ${
+                                        className={`inline-flex min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] max-w-full ${
                                           effectiveRowOwner.isDirect
                                             ? 'border-[#DFCBB3] bg-amber-50/70 font-semibold text-[#594133]'
                                             : 'border-emerald-200 bg-emerald-50 font-bold text-emerald-900'
@@ -2102,7 +2102,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                               : 'text-[#3F5432]'
                                           }`}
                                         />
-                                        <span className="truncate max-w-[230px]">
+                                        <span className="truncate min-w-0 max-w-full">
                                           {effectiveRowOwner.isDirect
                                             ? formatDirectLeaderName(r)
                                             : `${isAiManager ? 'Vendedor: ' : 'Vinculado a: '}${effectiveRowOwner.name}${
@@ -2175,18 +2175,18 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                         </div>
 
                         {/* Quick Action Buttons */}
-                        <div className="pt-2 border-t border-[#EFE3D2] flex flex-wrap items-center gap-1.5">
+                        <div className="pt-2 border-t border-[#EFE3D2] grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleSelectForPreview(r)}
-                            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs sm:text-[11px] font-bold transition-colors cursor-pointer ${
+                            className={`min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs sm:text-[11px] font-bold transition-colors cursor-pointer ${
                               isSelectedPreview
                                 ? 'border-[#C88A2B] bg-amber-100/85 text-amber-900'
                                 : 'border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] text-[#22150E]'
                             }`}
                           >
                             <QrCode className="h-3.5 w-3.5 text-[#C88A2B] shrink-0" />
-                            Ver QR
+                            <span className="truncate">Ver QR</span>
                           </button>
 
                           <button
@@ -2202,55 +2202,55 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                 styleId: r.qrStyleId || 'classic-gold',
                               })
                             }
-                            className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#22150E] transition-colors cursor-pointer disabled:opacity-50"
+                            className="min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#22150E] transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <Download className="h-3.5 w-3.5 text-[#B84A27] shrink-0" />
-                            {isDownloading ? '...' : 'Descargar QR'}
+                            <span className="truncate">{isDownloading ? '...' : 'Descargar QR'}</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleCopyLink(r.code, `row-${r.id}`)}
-                            className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#594133] transition-colors cursor-pointer"
+                            className="min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#594133] transition-colors cursor-pointer"
                           >
                             {copiedId === `row-${r.id}` ? (
                               <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                             ) : (
                               <Copy className="h-3.5 w-3.5 shrink-0" />
                             )}
-                            {copiedId === `row-${r.id}`
-                              ? 'Copiado'
-                              : 'Copiar enlace'}
+                            <span className="truncate">
+                              {copiedId === `row-${r.id}` ? 'Copiado' : 'Copiar enlace'}
+                            </span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => startEditingPartner(r)}
-                            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer ${
+                            className={`min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer ${
                               isEditingThis
                                 ? 'border-[#C88A2B] bg-amber-50 text-amber-900'
                                 : 'border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] text-[#594133]'
                             }`}
                           >
                             <Edit3 className="h-3.5 w-3.5 shrink-0" />
-                            Editar
+                            <span className="truncate">Editar</span>
                           </button>
 
                           <button
                             type="button"
                             disabled={isToggling}
                             onClick={() => handleToggleActive(r)}
-                            className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#594133] transition-colors cursor-pointer disabled:opacity-50"
+                            className="min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white hover:bg-[#FAF3E8] px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-[#594133] transition-colors cursor-pointer disabled:opacity-50"
                           >
                             {r.active ? (
                               <>
                                 <PauseCircle className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                                {isToggling ? '...' : 'Pausar'}
+                                <span className="truncate">{isToggling ? '...' : 'Pausar'}</span>
                               </>
                             ) : (
                               <>
                                 <PlayCircle className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                                {isToggling ? '...' : 'Activar'}
+                                <span className="truncate">{isToggling ? '...' : 'Activar'}</span>
                               </>
                             )}
                           </button>
@@ -2269,10 +2269,10 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                   setDeleteError(null);
                                 }
                               }}
-                              className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-rose-700 transition-colors cursor-pointer"
+                              className="min-h-[42px] sm:min-h-[34px] min-w-0 inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-rose-700 transition-colors cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                              Eliminar
+                              <span className="truncate">Eliminar</span>
                             </button>
                           )}
                         </div>
@@ -2316,7 +2316,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                       className="flex-1 min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-rose-500 focus:outline-none"
                                     />
                                   )}
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <button
                                       type="button"
                                       disabled={deletingBusy}
@@ -2364,7 +2364,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                   Mostrando {pageStartIdx + 1}–{Math.min(pageStartIdx + EMBAJADORES_PAGE_SIZE, filteredRows.length)} de{' '}
                   {filteredRows.length}
                 </span>
-                <div className="flex items-center justify-between sm:justify-end gap-1.5">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
                   <button
                     type="button"
                     disabled={safePage <= 1}
