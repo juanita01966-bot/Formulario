@@ -7,6 +7,7 @@ import {
   Clock,
   ExternalLink,
   Eye,
+  EyeOff,
   Filter,
   PhoneOff,
   Radio,
@@ -54,10 +55,13 @@ interface SecurityCenterPanelProps {
   onBusyChange?: (busy: boolean) => void;
 }
 
-type StatusFilter = SecurityAlertStatus | 'all';
+type StatusFilter = SecurityAlertStatus | 'all' | 'hidden_by_leader';
 type SeverityFilter = SecurityAlertSeverity | 'all';
 type CategoryFilter = SecurityAlertCategory | 'all';
 type RiskLevel = 'high' | 'medium' | 'low';
+
+const isHiddenFromLeader = (a: SecurityAlert): boolean =>
+  Boolean(a.metadata && a.metadata.hiddenFromLeader);
 
 const SEVERITY_META: Record<
   SecurityAlertSeverity,
@@ -152,12 +156,14 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   leads,
   accounts,
   referrers,
+  userRole,
   onUpdateAlertStatus,
   onBulkAction,
   onSanitizeAccount,
   onJumpToLead,
   onBusyChange,
 }) => {
+  const isAiManager = userRole === 'ai_manager';
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
@@ -579,6 +585,11 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
     return false;
   }, [alerts.length, vendedorRadar, telemarketingRadar.operators]);
 
+  const hiddenFromLeaderCount = useMemo(
+    () => alerts.filter(isHiddenFromLeader).length,
+    [alerts]
+  );
+
   // ---------------------------------------------------------------------------
   // Filtered Forensic Alerts Feed
   // ---------------------------------------------------------------------------
@@ -586,7 +597,11 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return alerts
       .filter((alert) => {
-        if (statusFilter !== 'all' && alert.status !== statusFilter) return false;
+        if (statusFilter === 'hidden_by_leader') {
+          if (!isHiddenFromLeader(alert)) return false;
+        } else if (statusFilter !== 'all' && alert.status !== statusFilter) {
+          return false;
+        }
         if (severityFilter !== 'all' && alert.severity !== severityFilter) return false;
         if (categoryFilter !== 'all' && alert.category !== categoryFilter) return false;
         if (q) {
@@ -601,6 +616,15 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             alert.referralCode,
             alert.phoneMasked,
             alert.ipMasked,
+            ...(isAiManager && isHiddenFromLeader(alert)
+              ? [
+                  'ocultada por lider',
+                  'ocultada por líder',
+                  typeof alert.metadata?.hiddenFromLeaderBy === 'string'
+                    ? alert.metadata.hiddenFromLeaderBy
+                    : '',
+                ]
+              : []),
           ]
             .filter(Boolean)
             .join(' ')
@@ -620,7 +644,13 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
         if (timeB !== timeA) return timeB - timeA;
         return SEVERITY_META[a.severity].order - SEVERITY_META[b.severity].order;
       });
-  }, [alerts, statusFilter, severityFilter, categoryFilter, searchQuery]);
+  }, [alerts, statusFilter, severityFilter, categoryFilter, searchQuery, isAiManager]);
+
+  useEffect(() => {
+    if (!isAiManager && statusFilter === 'hidden_by_leader') {
+      setStatusFilter('open');
+    }
+  }, [isAiManager, statusFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -789,7 +819,11 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
           <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-emerald-300/90 bg-emerald-50/90 px-3.5 py-2.5">
             <div className="flex items-start sm:items-center gap-2 text-xs font-semibold text-emerald-900">
               <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5 sm:mt-0" />
-              <span>¿Limpiar alertas de prueba y dejar cuentas en Riesgo bajo?</span>
+              <span>
+                {isAiManager
+                  ? '¿Purgar permanentemente estas alertas de prueba y dejar las cuentas en Riesgo bajo?'
+                  : '¿Limpiar alertas de tu panel y dejar tus cuentas en Riesgo bajo?'}
+              </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -1231,6 +1265,34 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                 </button>
               );
             })}
+
+            {isAiManager && (
+              <button
+                type="button"
+                data-preserve-surface={statusFilter === 'hidden_by_leader' ? 'true' : undefined}
+                onClick={() => setStatusFilter('hidden_by_leader')}
+                title="Filtrar alertas que un Líder limpió de su panel y se conservan en el registro interno de AI Manager"
+                className={`col-span-2 sm:col-span-1 inline-flex min-h-[38px] items-center justify-between sm:justify-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  statusFilter === 'hidden_by_leader'
+                    ? 'bg-gradient-to-r from-violet-700 to-purple-700 text-white border-white/25 shadow-sm'
+                    : 'border-violet-300 bg-violet-50 text-violet-800 hover:border-violet-400 hover:brightness-95'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Ocultas por Líder</span>
+                </span>
+                <span
+                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    statusFilter === 'hidden_by_leader'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-violet-100 text-violet-800 border border-violet-300/60'
+                  }`}
+                >
+                  {hiddenFromLeaderCount}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Search + Severity + Category Controls */}
@@ -1292,14 +1354,18 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               <ShieldCheck className="h-5 w-5" />
             </div>
             <p className="text-sm font-bold text-slate-900">
-              {statusFilter === 'open' && alerts.length > 0
-                ? 'Sin alertas abiertas en este filtro'
-                : 'No hay alertas que coincidan con tu búsqueda'}
+              {statusFilter === 'hidden_by_leader'
+                ? 'Sin alertas ocultadas por Líder'
+                : statusFilter === 'open' && alerts.length > 0
+                  ? 'Sin alertas abiertas en este filtro'
+                  : 'No hay alertas que coincidan con tu búsqueda'}
             </p>
             <p className="text-xs text-slate-600 max-w-md mx-auto">
-              {statusFilter === 'open' && counts.total > 0
-                ? 'Todas las incidencias están controladas. Puedes cambiar el filtro a "Todas" para consultar el historial forense.'
-                : 'El monitor antifraude permanece activo 24/7 registrando duplicados y anomalías automáticamente.'}
+              {statusFilter === 'hidden_by_leader'
+                ? 'Ningún Líder ha limpiado o saneado alertas de su panel todavía. Cuando lo hagan, permanecerán registradas aquí para auditoría forense.'
+                : statusFilter === 'open' && counts.total > 0
+                  ? 'Todas las incidencias están controladas. Puedes cambiar el filtro a "Todas" para consultar el historial forense.'
+                  : 'El monitor antifraude permanece activo 24/7 registrando duplicados y anomalías automáticamente.'}
             </p>
           </div>
         ) : (
@@ -1307,10 +1373,31 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             {paginatedAlerts.map((alert) => {
               const sevMeta = SEVERITY_META[alert.severity] || SEVERITY_META.info;
               const isRowBusy = busyId === alert.id || Boolean(bulkBusy) || Boolean(sanitizingKey);
+              const showLeaderHiddenStamp = isAiManager && isHiddenFromLeader(alert);
+              const hiddenByLabel =
+                typeof alert.metadata?.hiddenFromLeaderBy === 'string' &&
+                alert.metadata.hiddenFromLeaderBy.trim()
+                  ? alert.metadata.hiddenFromLeaderBy.trim()
+                  : 'Líder';
+              const hiddenAtRaw = alert.metadata?.hiddenFromLeaderAt;
+              const hiddenAtFormatted =
+                typeof hiddenAtRaw === 'string' && hiddenAtRaw.trim()
+                  ? formatAlertTimestamp(hiddenAtRaw)
+                  : null;
               return (
                 <article
                   key={alert.id}
-                  className="dsb-glass-subtle relative min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200/80 p-3 pl-4 sm:p-4 sm:pl-5 shadow-2xs transition-all"
+                  style={
+                    showLeaderHiddenStamp
+                      ? {
+                          borderColor: 'rgba(139, 92, 246, 0.58)',
+                          boxShadow: '0 0 0 1px rgba(167, 139, 250, 0.28)',
+                        }
+                      : undefined
+                  }
+                  className={`dsb-glass-subtle relative min-w-0 max-w-full overflow-hidden rounded-2xl border p-3 pl-4 sm:p-4 sm:pl-5 shadow-2xs transition-all ${
+                    showLeaderHiddenStamp ? 'border-violet-400/75' : 'border-slate-200/80'
+                  }`}
                 >
                   {/* Severity left accent bar */}
                   <span
@@ -1345,6 +1432,18 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                         <span className="max-w-full break-all rounded-md border border-slate-200 bg-white/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
                           {alert.code}
                         </span>
+                        {showLeaderHiddenStamp && (
+                          <span
+                            title="El Líder limpió esta alerta de su panel, pero se conserva intacta en el registro interno de AI Manager."
+                            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-2.5 py-0.5 text-[10.5px] font-bold text-violet-800"
+                          >
+                            <EyeOff className="h-3 w-3 shrink-0" />
+                            <span className="break-words">
+                              Ocultada por Líder: {hiddenByLabel}
+                              {hiddenAtFormatted ? ` · ${hiddenAtFormatted}` : ''}
+                            </span>
+                          </span>
+                        )}
                       </div>
 
                       {/* Title & Description */}

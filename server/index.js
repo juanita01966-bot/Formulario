@@ -340,6 +340,7 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'gift_changed',
   'settings_updated',
   'security_alert_updated',
+  'account_sanitized',
   'master_reset',
   'process_controls_updated',
   'ai_manager_credentials_updated',
@@ -522,7 +523,7 @@ function sanitizeSecurityMetadata(raw) {
   const out = {};
   let count = 0;
   for (const [k, v] of Object.entries(raw)) {
-    if (count >= 24) break;
+    if (count >= 32) break;
     const key = String(k || '').trim().slice(0, 64);
     if (!key) continue;
     if (v === null) {
@@ -3998,6 +3999,35 @@ function isAiManagerHiddenSecurityAlert(alert) {
   return role === 'ai_manager' || actorTag === 'AI-MANAGER';
 }
 
+function isHiddenFromLeaderSecurityAlert(alert) {
+  if (!alert || typeof alert !== 'object') return false;
+  return Boolean(
+    alert.metadata && typeof alert.metadata === 'object' && alert.metadata.hiddenFromLeader
+  );
+}
+
+function markSecurityAlertHiddenFromLeader(alert, { nowIso, actorName, actorId, extraMetadata = null }) {
+  const baseMeta =
+    alert.metadata && typeof alert.metadata === 'object' && !Array.isArray(alert.metadata)
+      ? alert.metadata
+      : {};
+  const extra =
+    extraMetadata && typeof extraMetadata === 'object' && !Array.isArray(extraMetadata)
+      ? extraMetadata
+      : {};
+  return normalizeSecurityAlertRecord({
+    ...alert,
+    metadata: {
+      ...baseMeta,
+      ...extra,
+      hiddenFromLeader: true,
+      hiddenFromLeaderAt: nowIso,
+      hiddenFromLeaderBy: actorName,
+      hiddenFromLeaderId: actorId || null,
+    },
+  });
+}
+
 function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store = null) {
   const list = Array.isArray(alerts) ? alerts : [];
   const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
@@ -4006,14 +4036,16 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
   if (normalizedRole === 'ai_manager') {
     return list;
   }
-  const nonAi = list.filter((alert) => !isAiManagerHiddenSecurityAlert(alert));
+  const visibleToLeader = list.filter(
+    (alert) => !isAiManagerHiddenSecurityAlert(alert) && !isHiddenFromLeaderSecurityAlert(alert)
+  );
   if (isSessionObj && normalizedRole === 'admin' && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
-    return nonAi.filter(
+    return visibleToLeader.filter(
       (alert) => getEffectiveSecurityAlertLeaderId(alert, accounts, store) === leaderId
     );
   }
-  return nonAi;
+  return visibleToLeader;
 }
 
 async function recordActivityLog(input, options = {}) {
@@ -13711,7 +13743,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
 
       const existing = currentAlerts[index];
       if (req.dsbSession?.role !== 'ai_manager') {
-        if (isAiManagerHiddenSecurityAlert(existing)) {
+        if (isAiManagerHiddenSecurityAlert(existing) || isHiddenFromLeaderSecurityAlert(existing)) {
           return res.status(404).json({ error: 'Alerta de seguridad no encontrada.' });
         }
         const alertLeaderId = getEffectiveSecurityAlertLeaderId(existing, accounts, store);
@@ -13721,10 +13753,27 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
       }
       const nowIso = new Date().toISOString();
       const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
+      const actorRole = req.dsbSession?.role || 'admin';
       const cleanedNote =
         typeof reviewNote === 'string'
           ? reviewNote.trim().slice(0, 500) || null
           : existing.reviewNote ?? null;
+
+      const existingMeta =
+        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
+          ? existing.metadata
+          : {};
+      const nextMetadata =
+        status === 'open'
+          ? existingMeta
+          : {
+              ...existingMeta,
+              resolvedBy: reviewerName,
+              resolvedAt: nowIso,
+              resolvedByRole: actorRole,
+              resolvedById: req.dsbSession?.userId || null,
+              resolvedStatus: status,
+            };
 
       const updatedAlert = normalizeSecurityAlertRecord({
         ...existing,
@@ -13732,6 +13781,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
         reviewedBy: status === 'open' ? null : reviewerName,
         reviewedAt: status === 'open' ? null : nowIso,
         reviewNote: cleanedNote,
+        metadata: nextMetadata,
       });
 
       const nextAlerts = [...currentAlerts];
@@ -13740,7 +13790,8 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
       const secUpdateActivity = {
         action: 'security_alert_updated',
         category: 'security',
-        ...buildActorFromSession(req.dsbSession, 'admin', 'Administrador'),
+        ...buildActorFromSession(req.dsbSession, actorRole, 'Administrador'),
+        leaderAccountId: actorRole === 'ai_manager' ? null : req.dsbSession?.userId || null,
         summary: `${reviewerName} cambió el estado de la alerta "${updatedAlert.title}" de ${existing.status} a ${updatedAlert.status}.`,
         fromState: existing.status,
         toState: updatedAlert.status,
@@ -13750,6 +13801,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
         metadata: {
           code: updatedAlert.code,
           severity: updatedAlert.severity,
+          ...(status !== 'open' ? { resolvedBy: reviewerName, resolvedAt: nowIso } : {}),
         },
       };
 
@@ -13765,6 +13817,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
                 reviewed_by: updatedAlert.reviewedBy,
                 reviewed_at: updatedAlert.reviewedAt,
                 review_note: updatedAlert.reviewNote,
+                metadata: updatedAlert.metadata,
               }),
             });
           } catch (err) {
@@ -13777,7 +13830,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
         }
         await recordActivityLog(secUpdateActivity);
         const updatedStore = await getActiveStore();
-        const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', accounts);
+        const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, actorRole, accounts);
         return res.json({
           ok: true,
           alert: updatedAlert,
@@ -13789,7 +13842,7 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
       store.securityAlerts = nextAlerts.slice(0, MAX_SECURITY_ALERTS);
       await recordActivityLog(secUpdateActivity, { store });
       writeStore(store);
-      const sanitized = sanitizeStateForClient(store, req.dsbSession, 'admin', accounts);
+      const sanitized = sanitizeStateForClient(store, req.dsbSession, actorRole, accounts);
       return res.json({
         ok: true,
         alert: updatedAlert,
@@ -13822,54 +13875,98 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
       const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
 
       const isAiManager = req.dsbSession?.role === 'ai_manager';
+      const actorRole = req.dsbSession?.role || 'admin';
       const leaderScopeId = !isAiManager && req.dsbSession?.userId ? String(req.dsbSession.userId) : null;
       const alertInScope = (item) => {
         if (!leaderScopeId) return true;
-        if (isAiManagerHiddenSecurityAlert(item)) return false;
+        if (isAiManagerHiddenSecurityAlert(item) || isHiddenFromLeaderSecurityAlert(item)) return false;
         return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
       };
-      const affectedIds = [];
+      const affectedAlerts = [];
 
       let nextAlerts;
       if (action === 'mark_all_reviewed') {
         nextAlerts = currentAlerts.map((item) => {
           if (item.status === 'open' && alertInScope(item)) {
-            affectedIds.push(item.id);
-            return {
+            const baseMeta =
+              item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+                ? item.metadata
+                : {};
+            const updated = normalizeSecurityAlertRecord({
               ...item,
               status: 'reviewed',
               reviewedBy: reviewerName,
               reviewedAt: nowIso,
-            };
+              metadata: {
+                ...baseMeta,
+                resolvedBy: reviewerName,
+                resolvedAt: nowIso,
+                resolvedByRole: actorRole,
+                resolvedById: req.dsbSession?.userId || null,
+                resolvedStatus: 'reviewed',
+              },
+            });
+            affectedAlerts.push(updated);
+            return updated;
           }
           return item;
         });
-      } else {
+      } else if (isAiManager) {
+        // AI Manager performs true physical purge of resolved alerts
         nextAlerts = currentAlerts.filter((item) => {
           if (item.status !== 'open' && alertInScope(item)) {
-            affectedIds.push(item.id);
+            affectedAlerts.push(item);
             return false;
           }
           return true;
+        });
+      } else {
+        // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+        nextAlerts = currentAlerts.map((item) => {
+          if (item.status !== 'open' && alertInScope(item)) {
+            const updated = markSecurityAlertHiddenFromLeader(item, {
+              nowIso,
+              actorName: reviewerName,
+              actorId: req.dsbSession?.userId || null,
+              extraMetadata: {
+                resolvedBy: item.metadata?.resolvedBy || item.reviewedBy || reviewerName,
+                resolvedAt: item.metadata?.resolvedAt || item.reviewedAt || nowIso,
+              },
+            });
+            affectedAlerts.push(updated);
+            return updated;
+          }
+          return item;
         });
       }
 
       const secBulkActivity = {
         action: 'security_alert_updated',
         category: 'security',
-        ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+        ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
         leaderAccountId: leaderScopeId,
         summary:
           action === 'mark_all_reviewed'
-            ? `${reviewerName} marcó todas las alertas abiertas como revisadas.`
-            : `${reviewerName} limpió todas las alertas revisadas o descartadas.`,
+            ? `${reviewerName} marcó todas las alertas abiertas como revisadas (${affectedAlerts.length}).`
+            : isAiManager
+              ? `${reviewerName} eliminó permanentemente ${affectedAlerts.length} alerta(s) revisadas o descartadas.`
+              : `${reviewerName} limpió ${affectedAlerts.length} alerta(s) revisadas o descartadas (ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
         fromState: null,
-        toState: action === 'mark_all_reviewed' ? 'reviewed' : 'cleared',
+        toState:
+          action === 'mark_all_reviewed'
+            ? 'reviewed'
+            : isAiManager
+              ? 'cleared'
+              : 'cleared_leader_hidden',
         targetType: 'security',
         targetId: null,
         targetLabel: action === 'mark_all_reviewed' ? 'Revisión masiva de alertas' : 'Limpieza de alertas',
         metadata: {
           bulkAction: action,
+          affectedCount: affectedAlerts.length,
+          ...(action === 'clear_resolved' && !isAiManager
+            ? { hiddenFromLeader: true, preservedForAiManager: true }
+            : {}),
         },
       };
 
@@ -13877,37 +13974,30 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
         saveFallbackSecurityAlerts(nextAlerts);
         if (!securityAlertsTableMissing) {
           try {
-            if (!leaderScopeId) {
-              if (action === 'mark_all_reviewed') {
-                await supabaseRest('security_alerts?status=eq.open', {
-                  method: 'PATCH',
-                  headers: { Prefer: 'return=minimal' },
-                  body: JSON.stringify({
-                    status: 'reviewed',
-                    reviewed_by: reviewerName,
-                    reviewed_at: nowIso,
-                  }),
-                });
-              } else {
-                await supabaseRest('security_alerts?status=in.(reviewed,dismissed)', {
-                  method: 'DELETE',
-                });
-              }
+            if (isAiManager && action === 'clear_resolved') {
+              await supabaseRest('security_alerts?status=in.(reviewed,dismissed)', {
+                method: 'DELETE',
+              });
             } else {
-              for (const alertId of affectedIds) {
+              for (const updated of affectedAlerts) {
                 if (action === 'mark_all_reviewed') {
-                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
+                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(updated.id)}`, {
                     method: 'PATCH',
                     headers: { Prefer: 'return=minimal' },
                     body: JSON.stringify({
                       status: 'reviewed',
                       reviewed_by: reviewerName,
                       reviewed_at: nowIso,
+                      metadata: updated.metadata,
                     }),
                   });
                 } else {
-                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
-                    method: 'DELETE',
+                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(updated.id)}`, {
+                    method: 'PATCH',
+                    headers: { Prefer: 'return=minimal' },
+                    body: JSON.stringify({
+                      metadata: updated.metadata,
+                    }),
                   });
                 }
               }
@@ -13922,7 +14012,7 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
         }
         await recordActivityLog(secBulkActivity);
         const updatedStore = await getActiveStore();
-        const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', accounts);
+        const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, actorRole, accounts);
         return res.json({
           ok: true,
           alerts: sanitized.securityAlerts,
@@ -13933,7 +14023,7 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
       store.securityAlerts = nextAlerts.slice(0, MAX_SECURITY_ALERTS);
       await recordActivityLog(secBulkActivity, { store });
       writeStore(store);
-      const sanitized = sanitizeStateForClient(store, req.dsbSession, 'admin', accounts);
+      const sanitized = sanitizeStateForClient(store, req.dsbSession, actorRole, accounts);
       return res.json({
         ok: true,
         alerts: sanitized.securityAlerts,
@@ -13963,14 +14053,16 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
       const currentAlerts = Array.isArray(store.securityAlerts)
         ? store.securityAlerts.map(normalizeSecurityAlertRecord).filter(Boolean)
         : [];
-      const reviewerName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
+      const actorName = req.dsbSession?.displayName || req.dsbSession?.user || 'Admin';
+      const nowIso = new Date().toISOString();
       const isAiManager = req.dsbSession?.role === 'ai_manager';
+      const actorRole = req.dsbSession?.role || 'admin';
       const leaderScopeId =
         !isAiManager && req.dsbSession?.userId ? String(req.dsbSession.userId) : null;
 
       const alertInScope = (item) => {
         if (!leaderScopeId) return true;
-        if (isAiManagerHiddenSecurityAlert(item)) return false;
+        if (isAiManagerHiddenSecurityAlert(item) || isHiddenFromLeaderSecurityAlert(item)) return false;
         return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
       };
 
@@ -13980,17 +14072,37 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
       };
 
       const removedIds = [];
+      const softHiddenAlerts = [];
       let nextAlerts = currentAlerts;
       let sanitizeActivity;
 
       if (isAllScope) {
-        nextAlerts = currentAlerts.filter((item) => {
-          if (alertInScope(item)) {
-            removedIds.push(item.id);
-            return false;
-          }
-          return true;
-        });
+        if (isAiManager) {
+          // AI Manager performs true physical deletion of all alerts
+          nextAlerts = currentAlerts.filter((item) => {
+            if (alertInScope(item)) {
+              removedIds.push(item.id);
+              return false;
+            }
+            return true;
+          });
+        } else {
+          // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+          nextAlerts = currentAlerts.map((item) => {
+            if (alertInScope(item)) {
+              const updated = markSecurityAlertHiddenFromLeader(item, {
+                nowIso,
+                actorName,
+                actorId: req.dsbSession?.userId || null,
+              });
+              softHiddenAlerts.push(updated);
+              return updated;
+            }
+            return item;
+          });
+        }
+
+        const affectedCount = isAiManager ? removedIds.length : softHiddenAlerts.length;
 
         // Clear in-memory fraud rate trackers (global for ai_manager, scoped for admin/Líder)
         if (!leaderScopeId) {
@@ -14039,19 +14151,22 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
         }
 
         sanitizeActivity = {
-          action: 'security_alert_updated',
+          action: 'account_sanitized',
           category: 'security',
-          ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+          ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
           leaderAccountId: leaderScopeId,
-          summary: `${reviewerName} saneó todas las cuentas y eliminó ${removedIds.length} alerta(s) de seguridad.`,
+          summary: isAiManager
+            ? `${actorName} saneó todas las cuentas y purgó permanentemente ${affectedCount} alerta(s) de seguridad.`
+            : `${actorName} saneó todas las cuentas (${affectedCount} alerta(s) ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
           fromState: null,
-          toState: 'sanitized',
+          toState: isAiManager ? 'sanitized' : 'sanitized_leader_hidden',
           targetType: 'security',
           targetId: null,
           targetLabel: 'Saneamiento general de cuentas',
           metadata: {
             scope: 'all',
-            removedCount: removedIds.length,
+            removedCount: affectedCount,
+            ...(isAiManager ? { physicalDelete: true } : { hiddenFromLeader: true, preservedForAiManager: true }),
           },
         };
       } else {
@@ -14162,11 +14277,14 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
 
         // If no account/referrer record was resolved for a Líder, deny if matching alerts belong exclusively to another Líder
         if (leaderScopeId && !matchedAccount && !matchedReferrer) {
+          const isForeignAlert = (item) =>
+            isAiManagerHiddenSecurityAlert(item) ||
+            getEffectiveSecurityAlertLeaderId(item, accounts, store) !== leaderScopeId;
           const hasForeignMatch = currentAlerts.some(
-            (item) => matchesAccountIdentifiers(item) && !alertInScope(item)
+            (item) => matchesAccountIdentifiers(item) && isForeignAlert(item)
           );
           const hasOwnedMatch = currentAlerts.some(
-            (item) => matchesAccountIdentifiers(item) && alertInScope(item)
+            (item) => matchesAccountIdentifiers(item) && !isForeignAlert(item)
           );
           if (hasForeignMatch && !hasOwnedMatch) {
             return res.status(403).json({
@@ -14175,13 +14293,32 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
           }
         }
 
-        nextAlerts = currentAlerts.filter((item) => {
-          if (alertInScope(item) && matchesAccountIdentifiers(item)) {
-            removedIds.push(item.id);
-            return false;
-          }
-          return true;
-        });
+        if (isAiManager) {
+          // AI Manager performs true physical deletion of matching alerts
+          nextAlerts = currentAlerts.filter((item) => {
+            if (alertInScope(item) && matchesAccountIdentifiers(item)) {
+              removedIds.push(item.id);
+              return false;
+            }
+            return true;
+          });
+        } else {
+          // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+          nextAlerts = currentAlerts.map((item) => {
+            if (alertInScope(item) && matchesAccountIdentifiers(item)) {
+              const updated = markSecurityAlertHiddenFromLeader(item, {
+                nowIso,
+                actorName,
+                actorId: req.dsbSession?.userId || null,
+              });
+              softHiddenAlerts.push(updated);
+              return updated;
+            }
+            return item;
+          });
+        }
+
+        const affectedCount = isAiManager ? removedIds.length : softHiddenAlerts.length;
 
         // Clear in-memory fraud rate trackers for this account
         const trackerIds = new Set();
@@ -14222,34 +14359,51 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
           'Cuenta';
 
         sanitizeActivity = {
-          action: 'security_alert_updated',
+          action: 'account_sanitized',
           category: 'security',
-          ...buildActorFromSession(req.dsbSession, req.dsbSession?.role || 'admin', 'Líder'),
+          ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
           leaderAccountId: leaderScopeId,
-          summary: `${reviewerName} saneó la cuenta "${targetLabel}" y eliminó ${removedIds.length} alerta(s) de seguridad.`,
+          summary: isAiManager
+            ? `${actorName} saneó la cuenta "${targetLabel}" y purgó permanentemente ${affectedCount} alerta(s) de seguridad.`
+            : `${actorName} saneó la cuenta "${targetLabel}" (${affectedCount} alerta(s) ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
           fromState: null,
-          toState: 'sanitized',
+          toState: isAiManager ? 'sanitized' : 'sanitized_leader_hidden',
           targetType: 'account',
           targetId: matchedAccount?.id || matchedReferrer?.id || rawAccountId || null,
           targetLabel,
           metadata: {
             scope: 'account',
             tag: targetTagKey || matchedAccount?.tag || matchedReferrer?.code || null,
-            removedCount: removedIds.length,
+            removedCount: affectedCount,
+            ...(isAiManager ? { physicalDelete: true } : { hiddenFromLeader: true, preservedForAiManager: true }),
           },
         };
       }
+
+      const affectedCount = isAiManager ? removedIds.length : softHiddenAlerts.length;
 
       if (USE_SUPABASE) {
         saveFallbackSecurityAlerts(nextAlerts);
         if (!securityAlertsTableMissing) {
           try {
-            if (isAllScope && !leaderScopeId) {
-              await supabaseRest('security_alerts?id=not.is.null', { method: 'DELETE' });
+            if (isAiManager) {
+              if (isAllScope) {
+                await supabaseRest('security_alerts?id=not.is.null', { method: 'DELETE' });
+              } else {
+                for (const alertId of removedIds) {
+                  await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
+                    method: 'DELETE',
+                  });
+                }
+              }
             } else {
-              for (const alertId of removedIds) {
-                await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(alertId)}`, {
-                  method: 'DELETE',
+              for (const updated of softHiddenAlerts) {
+                await supabaseRest(`security_alerts?id=eq.${encodeURIComponent(updated.id)}`, {
+                  method: 'PATCH',
+                  headers: { Prefer: 'return=minimal' },
+                  body: JSON.stringify({
+                    metadata: updated.metadata,
+                  }),
                 });
               }
             }
@@ -14266,12 +14420,12 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
         const sanitized = sanitizeStateForClient(
           updatedStore,
           req.dsbSession,
-          req.dsbSession?.role || 'admin',
+          actorRole,
           accounts
         );
         return res.json({
           ok: true,
-          removedCount: removedIds.length,
+          removedCount: affectedCount,
           alerts: sanitized.securityAlerts,
           state: sanitized,
         });
@@ -14283,12 +14437,12 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
       const sanitized = sanitizeStateForClient(
         store,
         req.dsbSession,
-        req.dsbSession?.role || 'admin',
+        actorRole,
         accounts
       );
       return res.json({
         ok: true,
-        removedCount: removedIds.length,
+        removedCount: affectedCount,
         alerts: sanitized.securityAlerts,
         state: sanitized,
       });

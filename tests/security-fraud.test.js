@@ -985,7 +985,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       });
       assert.strictEqual(crossLeaderSanitize.status, 403);
 
-      // Leader 1 sanitizes CARLOS-SEC only -> removes CARLOS-SEC alerts, preserves MARIA-SEC alerts
+      // Leader 1 sanitizes CARLOS-SEC only -> soft-hides CARLOS-SEC alerts from Líder, preserves MARIA-SEC alerts, and keeps CARLOS-SEC intact for AI Manager
       const sanitizeCarlos = await fetch(`${baseUrl}/api/security/sanitize-account`, {
         method: 'POST',
         headers: {
@@ -997,21 +997,87 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       assert.strictEqual(sanitizeCarlos.status, 200);
       const carlosData = await sanitizeCarlos.json();
       assert.strictEqual(carlosData.ok, true);
-      assert.ok(carlosData.removedCount >= 1, `Expected >= 1 removed alert for CARLOS-SEC`);
+      assert.ok(carlosData.removedCount >= 1, `Expected >= 1 hidden alert for CARLOS-SEC`);
       assert.strictEqual(
         carlosData.state.securityAlerts.some(
           (a) => a.referralCode === 'CARLOS-SEC' || a.actorTag === 'CARLOS-SEC'
         ),
         false,
-        'CARLOS-SEC alerts should be completely purged'
+        'CARLOS-SEC alerts should be hidden from Líder panel'
       );
       assert.strictEqual(
         carlosData.state.securityAlerts.some((a) => a.referralCode === 'MARIA-SEC'),
         true,
-        'MARIA-SEC alerts must remain intact'
+        'MARIA-SEC alerts must remain visible to Líder'
       );
 
-      // Leader 1 calls scope='all' -> purges Leader 1's remaining alerts, does NOT touch Leader 2's LUIS-L2 alert
+      // Verify AdminCiprian's GET /api/security/alerts also hides CARLOS-SEC
+      const leader1AfterCarlos = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          })
+        ).json()
+      ).alerts;
+      assert.strictEqual(
+        leader1AfterCarlos.some((a) => a.referralCode === 'CARLOS-SEC' || a.actorTag === 'CARLOS-SEC'),
+        false,
+        'GET /api/security/alerts for Líder must hide sanitized CARLOS-SEC alerts'
+      );
+
+      // Forensic verification: AI Manager STILL sees CARLOS-SEC alerts with hiddenFromLeader metadata!
+      const aiAlertsAfterCarlos = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${aiToken}` },
+          })
+        ).json()
+      ).alerts;
+      const aiCarlosHidden = aiAlertsAfterCarlos.filter(
+        (a) => a.referralCode === 'CARLOS-SEC' && a.metadata?.hiddenFromLeader === true
+      );
+      assert.ok(
+        aiCarlosHidden.length >= 1,
+        'AI Manager must STILL see CARLOS-SEC alerts stamped with metadata.hiddenFromLeader === true'
+      );
+      assert.ok(
+        typeof aiCarlosHidden[0].metadata?.hiddenFromLeaderBy === 'string' &&
+          aiCarlosHidden[0].metadata.hiddenFromLeaderBy.length > 0,
+        'hiddenFromLeaderBy must record the Líder who cleared the alert'
+      );
+      assert.ok(
+        typeof aiCarlosHidden[0].metadata?.hiddenFromLeaderAt === 'string' &&
+          aiCarlosHidden[0].metadata.hiddenFromLeaderAt.length > 0,
+        'hiddenFromLeaderAt must record ISO timestamp'
+      );
+      assert.ok(
+        typeof aiCarlosHidden[0].metadata?.hiddenFromLeaderId === 'string' &&
+          aiCarlosHidden[0].metadata.hiddenFromLeaderId.length > 0,
+        'hiddenFromLeaderId must record the Líder userId'
+      );
+
+      // Forensic verification on GET /api/state as AI Manager (including forensic activity log)
+      const aiStateAfterCarlos = await (
+        await fetch(`${baseUrl}/api/state`, {
+          headers: { Authorization: `Bearer ${aiToken}` },
+        })
+      ).json();
+      assert.ok(
+        aiStateAfterCarlos.securityAlerts.some(
+          (a) => a.referralCode === 'CARLOS-SEC' && a.metadata?.hiddenFromLeader === true
+        ),
+        'GET /api/state as AI Manager must retain soft-hidden CARLOS-SEC alerts'
+      );
+      assert.ok(
+        aiStateAfterCarlos.activityLogs.some(
+          (log) =>
+            log.action === 'account_sanitized' &&
+            String(log.summary || '').includes('ocultadas en panel de Líder; conservadas en registro interno de AI Manager')
+        ),
+        'Forensic activity log (account_sanitized) must be recorded for Líder sanitize'
+      );
+
+      // Leader 1 calls scope='all' -> soft-hides Leader 1's remaining alerts from Líder, does NOT touch Leader 2's LUIS-L2 alert, and preserves ALL for AI Manager
       const leader1All = await fetch(`${baseUrl}/api/security/sanitize-account`, {
         method: 'POST',
         headers: {
@@ -1026,6 +1092,16 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       assert.ok(leader1AllData.removedCount >= 1);
       assert.strictEqual(leader1AllData.state.securityAlerts.length, 0);
 
+      // AdminCiprian's GET /api/security/alerts now returns 0 visible alerts
+      const leader1AlertsAfterAll = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          })
+        ).json()
+      ).alerts;
+      assert.strictEqual(leader1AlertsAfterAll.length, 0);
+
       // Verify Leader 2 still has LUIS-L2 alert intact
       const l2AlertsRes = await fetch(`${baseUrl}/api/security/alerts`, {
         headers: { Authorization: `Bearer ${leader2Token}` },
@@ -1037,7 +1113,108 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
         'Leader 2 alerts must NOT be affected by Leader 1 scope=all sanitize'
       );
 
-      // ai_manager calls scope='all' -> purges ALL remaining alerts globally (zero password)
+      // Forensic verification: AI Manager STILL sees BOTH CARLOS-SEC and MARIA-SEC alerts with hiddenFromLeader === true, plus LUIS-L2 untouched
+      const aiAlertsAfterLeaderAll = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${aiToken}` },
+          })
+        ).json()
+      ).alerts;
+      assert.ok(
+        aiAlertsAfterLeaderAll.some(
+          (a) =>
+            a.referralCode === 'CARLOS-SEC' &&
+            a.metadata?.hiddenFromLeader === true &&
+            Boolean(a.metadata?.hiddenFromLeaderBy)
+        ),
+        'AI Manager must still see CARLOS-SEC forensic alerts after Leader scope=all'
+      );
+      assert.ok(
+        aiAlertsAfterLeaderAll.some(
+          (a) =>
+            a.referralCode === 'MARIA-SEC' &&
+            a.metadata?.hiddenFromLeader === true &&
+            Boolean(a.metadata?.hiddenFromLeaderBy)
+        ),
+        'AI Manager must still see MARIA-SEC forensic alerts after Leader scope=all'
+      );
+      assert.ok(
+        aiAlertsAfterLeaderAll.some(
+          (a) => a.referralCode === 'LUIS-L2' && !a.metadata?.hiddenFromLeader
+        ),
+        'LUIS-L2 alert must remain non-hidden in AI Manager view'
+      );
+
+      // Verify Líder dismissing + bulk clear_resolved ALSO preserves forensic alerts for AI Manager
+      const l2Target = l2Alerts.find((a) => a.referralCode === 'LUIS-L2');
+      assert.ok(l2Target, 'Expected LUIS-L2 alert for Leader 2');
+      const l2Dismiss = await fetch(`${baseUrl}/api/security/alerts/${l2Target.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${leader2Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status: 'dismissed', reviewNote: 'Descartada por Líder Dos' }),
+      });
+      assert.strictEqual(l2Dismiss.status, 200);
+      const l2DismissData = await l2Dismiss.json();
+      assert.strictEqual(l2DismissData.alert.status, 'dismissed');
+      assert.ok(l2DismissData.alert.metadata?.resolvedBy);
+      assert.ok(l2DismissData.alert.metadata?.resolvedAt);
+
+      const l2BulkClear = await fetch(`${baseUrl}/api/security/alerts/bulk-status`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${leader2Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'clear_resolved' }),
+      });
+      assert.strictEqual(l2BulkClear.status, 200);
+      const l2BulkClearData = await l2BulkClear.json();
+      assert.strictEqual(l2BulkClearData.alerts.length, 0);
+
+      const aiAlertsAfterL2Clear = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${aiToken}` },
+          })
+        ).json()
+      ).alerts;
+      const aiLuisPreserved = aiAlertsAfterL2Clear.find((a) => a.id === l2Target.id);
+      assert.ok(
+        aiLuisPreserved && aiLuisPreserved.metadata?.hiddenFromLeader === true,
+        'AI Manager must retain LUIS-L2 alert even after Leader 2 runs bulk clear_resolved'
+      );
+      assert.ok(aiLuisPreserved.metadata?.resolvedBy, 'resolvedBy audit trail must be preserved');
+      assert.ok(aiLuisPreserved.metadata?.resolvedAt, 'resolvedAt audit trail must be preserved');
+
+      // AI Manager calls scope='account' for CARLOS-SEC -> PHYSICALLY deletes CARLOS-SEC alerts even from AI Manager view
+      const aiPurgeCarlos = await fetch(`${baseUrl}/api/security/sanitize-account`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${aiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tag: 'CARLOS-SEC', scope: 'account' }),
+      });
+      assert.strictEqual(aiPurgeCarlos.status, 200);
+      const aiPurgeCarlosData = await aiPurgeCarlos.json();
+      assert.strictEqual(aiPurgeCarlosData.ok, true);
+      assert.ok(aiPurgeCarlosData.removedCount >= 1);
+      assert.strictEqual(
+        aiPurgeCarlosData.alerts.some((a) => a.referralCode === 'CARLOS-SEC'),
+        false,
+        'AI Manager account sanitize must physically delete CARLOS-SEC alerts'
+      );
+      assert.strictEqual(
+        aiPurgeCarlosData.alerts.some((a) => a.referralCode === 'MARIA-SEC'),
+        true,
+        'AI Manager account sanitize for CARLOS-SEC must leave MARIA-SEC intact'
+      );
+
+      // AI Manager calls scope='all' -> PHYSICALLY deletes ALL remaining alerts globally (zero password)
       const aiAll = await fetch(`${baseUrl}/api/security/sanitize-account`, {
         method: 'POST',
         headers: {
@@ -1051,6 +1228,16 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       assert.strictEqual(aiAllData.ok, true);
       assert.ok(aiAllData.removedCount >= 1);
       assert.strictEqual(aiAllData.state.securityAlerts.length, 0);
+
+      // Verify AI Manager's GET /api/security/alerts now returns 0 alerts
+      const aiFinalAlerts = (
+        await (
+          await fetch(`${baseUrl}/api/security/alerts`, {
+            headers: { Authorization: `Bearer ${aiToken}` },
+          })
+        ).json()
+      ).alerts;
+      assert.strictEqual(aiFinalAlerts.length, 0);
     });
   });
 });
