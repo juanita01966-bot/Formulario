@@ -42,6 +42,7 @@ export interface DashboardSessionUser {
   tag?: string;
   avatarUrl?: string | null;
   role: UserRole;
+  canCreateLeaders?: boolean;
 }
 
 export interface DashboardHeaderProps {
@@ -267,7 +268,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const effectiveAvatarUrl = (avatarUrl !== undefined ? avatarUrl : currentUser?.avatarUrl) ?? null;
   const userInitials = useMemo(() => getInitials(greetingName), [greetingName]);
   const canEditOwnAvatar =
-    (userRole === 'admin' || userRole === 'ai_manager') && Boolean(onUpdateAvatar);
+    (userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') &&
+    Boolean(onUpdateAvatar);
   const pendingLeads = useMemo(
     () =>
       leads.filter(
@@ -275,7 +277,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       ),
     [leads]
   );
-  const isAdminLike = userRole === 'admin' || userRole === 'ai_manager';
+  const isAdminLike = userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager';
 
   const openSecurityAlerts = useMemo(
     () => (securityAlerts ?? []).filter((a) => a.status === 'open'),
@@ -361,7 +363,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       <div className="mx-auto max-w-6xl pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 py-2.5 sm:py-3">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-2.5 lg:gap-4">
-          {/* LEFT: User Profile Avatar Medallion + Dashboard Operativo + Adjacent Free Rank + Hola {greetingName} */}
+          {/* LEFT: User Profile Avatar Medallion + QR Ciprian + Adjacent Free Rank + Hola {greetingName} */}
           <div className="col-start-1 row-start-1 flex items-center gap-2 sm:gap-3.5 min-w-0">
             {canEditOwnAvatar ? (
               <motion.button
@@ -390,12 +392,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                   ) : (
                     <span
                       data-preserve-surface="true"
-                      className="flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider text-[#F7DC88] select-none"
+                      className={`flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider select-none ${
+                        userRole === 'lider' ? 'text-[#EDE9FE]' : 'text-[#F7DC88]'
+                      }`}
                       style={{
                         background:
                           userRole === 'ai_manager'
                             ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
-                            : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
+                            : userRole === 'lider'
+                              ? 'linear-gradient(135deg, #3B0764 0%, #1E0A47 100%)'
+                              : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
                       }}
                     >
                       {userInitials}
@@ -436,7 +442,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 ) : (
                   <span
                     data-preserve-surface="true"
-                    className="flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider text-[#F7DC88] select-none"
+                    className={`flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider select-none ${
+                      userRole === 'lider' ? 'text-[#EDE9FE]' : 'text-[#F7DC88]'
+                    }`}
                     style={{
                       background:
                         userRole === 'vendedor'
@@ -445,7 +453,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                             ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
                             : userRole === 'ai_manager'
                               ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
-                              : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
+                              : userRole === 'lider'
+                                ? 'linear-gradient(135deg, #3B0764 0%, #1E0A47 100%)'
+                                : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
                     }}
                   >
                     {userInitials}
@@ -466,7 +476,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                     textShadow: '0 2px 8px rgba(0,0,0,0.28)',
                   }}
                 >
-                  Dashboard Operativo
+                  QR Ciprian
                 </h1>
                 <RoleEmblemBadge
                   role={userRole}

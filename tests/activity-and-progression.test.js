@@ -51,6 +51,33 @@ async function loginAdmin(baseUrl, username = 'AdminCiprian', password = ADMIN_D
   return (await step2.json()).sessionToken;
 }
 
+const AI_MGR_PASS = 'PoloNorte121966@';
+const AI_SECURITY_ANSWERS = {
+  'sq-test-1': 'resp-uno',
+  'sq-test-2': '2099',
+  'sq-test-3': 'clave-tres',
+  'sq-test-4': 'codigo-cuatro',
+  'sq-test-5': 'gusto-cinco',
+};
+
+async function loginAiManager(baseUrl) {
+  const step1 = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'JuanOrozco', password: AI_MGR_PASS }),
+  });
+  assert.strictEqual(step1.status, 200);
+  const d1 = await step1.json();
+  const answer = AI_SECURITY_ANSWERS[d1.securityChallenge.questionId];
+  const step2 = await fetch(`${baseUrl}/api/auth/verify-security-question`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preAuthToken: d1.preAuthToken, answer }),
+  });
+  assert.strictEqual(step2.status, 200);
+  return (await step2.json()).sessionToken;
+}
+
 async function loginDirect(baseUrl, username, password) {
   const res = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
@@ -82,16 +109,16 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
 
     admin1Token = await loginAdmin(baseUrl);
     teleToken = await loginDirect(baseUrl, 'Telemarketing', 'UsuCa2026@');
+    const aiManagerToken = await loginAiManager(baseUrl);
 
-    // Create a second Admin account (Kevin y Karen) via logged-in Admin's own password + PIN
+    // Create a second Distribuidor account (Kevin y Karen) via AI Manager (exclusive role=admin creation)
     const createAdmin2 = await fetch(`${baseUrl}/api/accounts`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${admin1Token}`,
+        Authorization: `Bearer ${aiManagerToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        adminPassword: ADMIN_DEFAULT_PASSWORD,
         username: 'KevinKaren',
         displayName: 'Kevin y Karen',
         role: 'admin',
@@ -334,7 +361,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       });
       assert.strictEqual(backToDemo.status, 200);
 
-      // demo -> orden (without password; locks for Líder order verification)
+      // demo -> orden (without password; locks for Propietario order verification)
       const toOrden = await fetch(`${baseUrl}/api/leads/${leadStepId}`, {
         method: 'PATCH',
         headers: {
@@ -362,7 +389,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       });
       assert.strictEqual(jumpDemo.status, 200);
 
-      // Once at orden (sellerLocked=true), vendedor is blocked from ANY edit/downgrade without own Líder password (403 ADMIN_PASSWORD_REQUIRED)
+      // Once at orden (sellerLocked=true), vendedor is blocked from ANY edit/downgrade without own Propietario password (403 ADMIN_PASSWORD_REQUIRED)
       for (const [targetCat, expectedStatus] of [
         ['demo', 403],
         ['cita', 403],
@@ -526,7 +553,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       assert.strictEqual(downDemoBody.lead.sellerLocked, false);
       assert.strictEqual(downDemoBody.lead.promoCodeInvalidated, true);
 
-      // Admin 2 (Kevin y Karen) is a DIFFERENT Líder -> cross-leader edit on Admin 1's lead is strictly blocked (403)
+      // Admin 2 (Kevin y Karen) is a DIFFERENT Propietario -> cross-leader edit on Admin 1's lead is strictly blocked (403)
       const a2CrossLeader = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: {
@@ -537,7 +564,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       });
       assert.strictEqual(a2CrossLeader.status, 403);
 
-      // Admin 1 (owning Líder) toggles demo -> cita freely (no password needed for Demo checkbox) -> 200
+      // Admin 1 (owning Propietario) toggles demo -> cita freely (no password needed for Demo checkbox) -> 200
       const a1DownCita = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: {
@@ -552,7 +579,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       assert.strictEqual(a1CitaBody.lead.sellerLocked, false);
       assert.strictEqual(a1CitaBody.lead.promoCodeInvalidated, true);
 
-      // Other Líder's password MUST be rejected on operational lead unlock/revert -> 403
+      // Other Propietario's password MUST be rejected on operational lead unlock/revert -> 403
       const otherLeaderUnlockRejected = await fetch(`${baseUrl}/api/leads/${adminLeadId}`, {
         method: 'PATCH',
         headers: {

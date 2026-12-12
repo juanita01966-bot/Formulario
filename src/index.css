@@ -136,7 +136,7 @@ a {
 }
 
 /* ==========================================================================
-   Dashboard Operativo (#/dsb) — Crystalline Frosted Porcelain Glass & Motion
+   QR Ciprian (#/dsb) — Crystalline Frosted Porcelain Glass & Motion
    ========================================================================== */
 
 .dsb-glass {
@@ -245,7 +245,7 @@ a {
 }
 
 /* ==========================================================================
-   Dashboard Operativo (#/dsb) — Luxury Dark Surface Themes (Scoped ONLY)
+   QR Ciprian (#/dsb) — Luxury Dark Surface Themes (Scoped ONLY)
    1) obsidian-marble (Nero Marquina Black Marble + Champagne Gold Veining)
    2) royal-blue      (Imperial Royal Blue / Sapphire Crystal)
    Public ReferralFlow is 100% untouched.
@@ -1242,14 +1242,31 @@ a {
   .bg-indigo-50\/85,
   .bg-indigo-100,
   .bg-violet-50,
+  .bg-violet-50\/70,
+  .bg-violet-50\/75,
+  .bg-violet-50\/80,
   .bg-violet-50\/85,
+  .bg-violet-50\/90,
   .bg-violet-100,
+  .bg-violet-100\/80,
+  .bg-violet-100\/85,
   .bg-purple-50,
+  .bg-purple-50\/80,
   .bg-purple-50\/85,
-  .bg-purple-100
+  .bg-purple-100,
+  .bg-purple-100\/80,
+  .bg-\[\#EDE9FE\],
+  .bg-\[\#EDE9FE\]\/70,
+  .bg-\[\#ede9fe\],
+  .bg-\[\#ede9fe\]\/70,
+  .bg-\[\#F3E8FF\],
+  .bg-\[\#f3e8ff\],
+  .bg-\[\#7C3AED\]\/12:not(.blur-2xl),
+  .bg-\[\#7C3AED\]\/10:not(.blur-2xl),
+  .bg-\[\#5B21B6\]\/10:not(.blur-2xl)
 ):not([data-preserve-surface]):not([data-preserve-surface] *) {
-  background-color: rgba(99, 102, 241, 0.18) !important;
-  border-color: rgba(165, 180, 252, 0.30) !important;
+  background-color: rgba(124, 58, 237, 0.20) !important;
+  border-color: rgba(196, 181, 253, 0.34) !important;
   box-shadow: none !important;
 }
 
@@ -1482,6 +1499,17 @@ a {
 }
 
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
+  .hover\:bg-violet-50,
+  .hover\:bg-violet-100,
+  .hover\:bg-purple-50,
+  .hover\:bg-purple-100,
+  .hover\:bg-\[\#EDE9FE\],
+  .hover\:bg-\[\#F3E8FF\]
+):hover:not([data-preserve-surface]):not([data-preserve-surface] *) {
+  background-color: rgba(124, 58, 237, 0.30) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
   .hover\:bg-stone-200,
   .hover\:bg-slate-200,
   .hover\:bg-slate-200\/70
@@ -1606,6 +1634,19 @@ a {
   .border-\[\#E6C99E\]
 ):not([data-preserve-surface]) {
   border-color: rgba(232, 204, 130, 0.30) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
+  .border-violet-200,
+  .border-violet-200\/80,
+  .border-violet-300,
+  .border-violet-300\/80,
+  .border-purple-200,
+  .border-purple-300,
+  .border-\[\#7C3AED\]\/26,
+  .border-\[\#7C3AED\]\/30
+):not([data-preserve-surface]):not([data-preserve-surface] *) {
+  border-color: rgba(196, 181, 253, 0.36) !important;
 }
 
 /* ---------- 5. LUXURY CALIBRATED TEXT OVERRIDES (WCAG AA/AAA) ---------- */
@@ -2073,19 +2114,30 @@ a {
   color: #9cc7e0 !important;
 }
 
-/* Indigo / Violet / Purple -> Soft Amethyst Mist (#C4B5FD) */
+/* Indigo / Violet / Purple -> Luminous Amethyst Mist (#D8B4FE) */
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
+  .text-indigo-600,
   .text-indigo-700,
   .text-indigo-800,
   .text-indigo-900,
+  .text-violet-600,
   .text-violet-700,
   .text-violet-800,
   .text-violet-900,
+  .text-purple-600,
   .text-purple-700,
   .text-purple-800,
-  .text-purple-900
+  .text-purple-900,
+  .text-\[\#4C1D95\],
+  .text-\[\#4c1d95\],
+  .text-\[\#5B21B6\],
+  .text-\[\#5b21b6\],
+  .text-\[\#6D28D9\],
+  .text-\[\#6d28d9\],
+  .text-\[\#7C3AED\],
+  .text-\[\#7c3aed\]
 ):not([data-dsb-title]):not([data-dsb-greeting]):not([data-preserve-surface]):not([data-preserve-surface] *) {
-  color: #c4b5fd !important;
+  color: #d8b4fe !important;
 }
 
 /* Hover text contrast protection on dark themes */
@@ -2138,6 +2190,12 @@ a {
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="ai_manager"] {
   color: #f7dc88 !important;
 }
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="lider"] {
+  color: #d8b4fe !important;
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.72),
+    0 0 16px rgba(167, 139, 250, 0.42);
+}
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="admin"] {
   color: #f2c6ce !important;
 }
@@ -2159,6 +2217,12 @@ a {
 .dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="ai_manager"] {
   color: #f9e092 !important;
 }
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="lider"] {
+  color: #ddd6fe !important;
+  text-shadow:
+    0 2px 10px rgba(3, 10, 32, 0.78),
+    0 0 16px rgba(196, 181, 253, 0.44);
+}
 .dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="admin"] {
   color: #f5ced5 !important;
 }
@@ -2175,6 +2239,11 @@ a {
   text-shadow:
     0 2px 10px rgba(3, 10, 32, 0.74),
     0 0 16px rgba(186, 212, 245, 0.28);
+}
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="lider"] {
+  background-color: rgba(124, 58, 237, 0.22) !important;
+  border-color: rgba(196, 181, 253, 0.36) !important;
+  color: #ddd6fe !important;
 }
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="admin"] {
   background-color: rgba(148, 28, 56, 0.15) !important;

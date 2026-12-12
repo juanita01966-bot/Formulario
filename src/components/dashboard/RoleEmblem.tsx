@@ -18,11 +18,14 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const allowMotion = animated && !prefersReducedMotion;
 
+  // 1. AI MANAGER — Imperial 24K Gold: Sovereign AI Crown + Neural Diamond-Star Prism with radiant halo facets
   if (role === 'ai_manager') {
     const medallionGrad = `dsb-aimgr-medallion-${uid}`;
     const goldBevelGrad = `dsb-aimgr-bevel-${uid}`;
-    const crownStarGrad = `dsb-aimgr-crown-${uid}`;
+    const goldBrightGrad = `dsb-aimgr-bright-${uid}`;
+    const goldDeepGrad = `dsb-aimgr-deep-${uid}`;
     const sheenGrad = `dsb-aimgr-sheen-${uid}`;
+    const haloGrad = `dsb-aimgr-halo-${uid}`;
 
     return (
       <svg
@@ -33,93 +36,136 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={medallionGrad} cx="35%" cy="25%" r="75%">
-            <stop offset="0%" stopColor="#6B480C" />
-            <stop offset="52%" stopColor="#3B2606" />
-            <stop offset="100%" stopColor="#1B1002" />
+          <radialGradient id={medallionGrad} cx="36%" cy="24%" r="76%">
+            <stop offset="0%" stopColor="#6D480B" />
+            <stop offset="52%" stopColor="#352105" />
+            <stop offset="100%" stopColor="#140B01" />
           </radialGradient>
-          <linearGradient id={goldBevelGrad} x1="4" y1="3" x2="36" y2="37" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFF6D1" />
-            <stop offset="38%" stopColor="#F5D67B" />
-            <stop offset="72%" stopColor="#C8962E" />
+          <linearGradient id={goldBevelGrad} x1="3" y1="2" x2="37" y2="38" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFF9DC" />
+            <stop offset="34%" stopColor="#F5D67B" />
+            <stop offset="70%" stopColor="#C8962E" />
             <stop offset="100%" stopColor="#7A510E" />
           </linearGradient>
-          <linearGradient id={crownStarGrad} x1="10" y1="7" x2="30" y2="33" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFBEB" />
-            <stop offset="42%" stopColor="#F7DC88" />
-            <stop offset="82%" stopColor="#D4A437" />
-            <stop offset="100%" stopColor="#9A6B16" />
+          <linearGradient id={goldBrightGrad} x1="12" y1="6" x2="26" y2="31" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFDF2" />
+            <stop offset="45%" stopColor="#F7DC88" />
+            <stop offset="100%" stopColor="#D4A437" />
           </linearGradient>
-          <linearGradient id={sheenGrad} x1="7" y1="4" x2="29" y2="24" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFF9E6" stopOpacity="0.45" />
+          <linearGradient id={goldDeepGrad} x1="18" y1="12" x2="29" y2="33" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#E8BD55" />
+            <stop offset="55%" stopColor="#B8821D" />
+            <stop offset="100%" stopColor="#7A510E" />
+          </linearGradient>
+          <linearGradient id={sheenGrad} x1="6" y1="3" x2="29" y2="23" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFF9E6" stopOpacity="0.42" />
             <stop offset="100%" stopColor="#F5D67B" stopOpacity="0" />
           </linearGradient>
+          <radialGradient id={haloGrad} cx="50%" cy="56%" r="44%">
+            <stop offset="0%" stopColor="#F5D67B" stopOpacity="0.42" />
+            <stop offset="65%" stopColor="#C8962E" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#C8962E" stopOpacity="0" />
+          </radialGradient>
         </defs>
 
-        {/* Imperial 24K Octagonal Seal */}
+        {/* Imperial 24K Octagonal Jewel Medallion */}
         <path
-          d="M20 2.5L32.4 7.6L37.5 20L32.4 32.4L20 37.5L7.6 32.4L2.5 20L7.6 7.6L20 2.5Z"
+          d="M20 2L32.6 7.4L38 20L32.6 32.6L20 38L7.4 32.6L2 20L7.4 7.4L20 2Z"
           fill={`url(#${medallionGrad})`}
           stroke={`url(#${goldBevelGrad})`}
-          strokeWidth="1.65"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+        />
+        {/* Inner double-bevel hairline */}
+        <path
+          d="M20 4.6L30.8 9.2L35.4 20L30.8 30.8L20 35.4L9.2 30.8L4.6 20L9.2 9.2L20 4.6Z"
+          fill="none"
+          stroke="#F7DC88"
+          strokeOpacity="0.28"
+          strokeWidth="0.7"
           strokeLinejoin="round"
         />
         {/* Specular top-left bevel sheen */}
         <path
-          d="M20 4.2L31.2 8.8L35.4 18.8L6.6 26.2L4.2 20L8.8 8.8L20 4.2Z"
+          d="M20 3.6L31.4 8.5L35.6 18.4L6.2 26.2L3.8 20L8.6 8.5L20 3.6Z"
           fill={`url(#${sheenGrad})`}
         />
-        {/* Subtle orbital neural ring */}
+        {/* Radiant inner halo glow */}
+        <circle cx="20" cy="23.5" r="12.5" fill={`url(#${haloGrad})`} />
+        {/* Diagonal radiant prism facets */}
+        <path
+          d="M12.4 16.4L15.6 19.6M27.6 16.4L24.4 19.6M12.4 31.2L15.6 28M27.6 31.2L24.4 28"
+          stroke="#F5D67B"
+          strokeOpacity="0.42"
+          strokeWidth="0.85"
+          strokeLinecap="round"
+        />
+        {/* Orbital neural halo ring */}
         <circle
           cx="20"
-          cy="21.5"
-          r="12.6"
+          cy="22.8"
+          r="12.8"
           stroke="#F5D67B"
           strokeOpacity="0.34"
-          strokeWidth="0.85"
-          strokeDasharray="2.5 3"
+          strokeWidth="0.8"
+          strokeDasharray="2.4 2.8"
           className={allowMotion ? 'dsb-orbit-slow' : undefined}
-          style={{ transformOrigin: '20px 21.5px' }}
+          style={{ transformOrigin: '20px 22.8px' }}
         />
 
-        {/* Sovereign Imperial Crown (Top Crest) */}
+        {/* Sovereign Imperial Crown (Top Crest, 2-tone sculpted gold) */}
         <path
-          d="M13 15.8L11.8 10.6L16.1 13.1L20 8.6L23.9 13.1L28.2 10.6L27 15.8H13Z"
-          fill={`url(#${crownStarGrad})`}
-          stroke="#5A3B08"
-          strokeOpacity="0.5"
-          strokeWidth="0.6"
+          d="M13 15.2L11.8 9.6L16.2 12.2L20 7.4V15.2H13Z"
+          fill={`url(#${goldBrightGrad})`}
+          stroke="#4A2F06"
+          strokeOpacity="0.45"
+          strokeWidth="0.5"
           strokeLinejoin="round"
         />
-        <circle cx="20" cy="7.4" r="1.25" fill="#FFFBEB" />
-        <circle cx="11.8" cy="9.6" r="0.95" fill="#F7DC88" />
-        <circle cx="28.2" cy="9.6" r="0.95" fill="#F7DC88" />
-
-        {/* Neural 4-Point AI Star Core */}
         <path
-          d="M20 17.2L21.95 22.05L26.8 24L21.95 25.95L20 30.8L18.05 25.95L13.2 24L18.05 22.05L20 17.2Z"
-          fill={`url(#${crownStarGrad})`}
-          stroke="#3D2806"
+          d="M20 7.4L23.8 12.2L28.2 9.6L27 15.2H20V7.4Z"
+          fill={`url(#${goldDeepGrad})`}
+          stroke="#4A2F06"
           strokeOpacity="0.45"
+          strokeWidth="0.5"
+          strokeLinejoin="round"
+        />
+        <rect x="13.2" y="14.9" width="13.6" height="1.5" rx="0.75" fill={`url(#${goldBevelGrad})`} />
+        <circle cx="20" cy="6.2" r="1.25" fill="#FFFDF2" />
+        <circle cx="11.7" cy="8.6" r="0.95" fill="#F7DC88" />
+        <circle cx="28.3" cy="8.6" r="0.95" fill="#F5D67B" />
+
+        {/* Faceted 4-Point Neural Diamond-Star Prism */}
+        <path d="M20 16.8L17.9 21.8L12.6 24L20 24V16.8Z" fill="#FFFDF2" />
+        <path d="M20 16.8L22.1 21.8L27.4 24L20 24V16.8Z" fill={`url(#${goldBrightGrad})`} />
+        <path d="M12.6 24L17.9 26.2L20 31.2V24H12.6Z" fill={`url(#${goldDeepGrad})`} />
+        <path d="M27.4 24L22.1 26.2L20 31.2V24H27.4Z" fill="#9A6B16" />
+        <path
+          d="M20 16.8L22.1 21.8L27.4 24L22.1 26.2L20 31.2L17.9 26.2L12.6 24L17.9 21.8L20 16.8Z"
+          fill="none"
+          stroke="#FFF9DC"
+          strokeOpacity="0.75"
           strokeWidth="0.55"
           strokeLinejoin="round"
         />
-        {/* Neural Constellation Nodes & Filaments */}
+
+        {/* Neural Constellation Filaments & Nodes */}
         <path
-          d="M11 24H13.4M26.6 24H29M20 30.8V33.2"
+          d="M9.8 24H12.8M27.2 24H30.2M20 31.2V33.6"
           stroke="#F7DC88"
-          strokeOpacity="0.8"
-          strokeWidth="1"
+          strokeOpacity="0.88"
+          strokeWidth="1.05"
           strokeLinecap="round"
         />
-        <circle cx="10.2" cy="24" r="1.1" fill="#FFF6D1" />
-        <circle cx="29.8" cy="24" r="1.1" fill="#FFF6D1" />
-        <circle cx="20" cy="33.8" r="1.1" fill="#F5D67B" />
+        <circle cx="9.2" cy="24" r="1.15" fill="#FFF9DC" />
+        <circle cx="30.8" cy="24" r="1.15" fill="#FFF9DC" />
+        <circle cx="20" cy="34.2" r="1.15" fill="#F5D67B" />
+        {/* Pulsing Neural Star Core */}
         <circle
           cx="20"
           cy="24"
-          r="1.7"
-          fill="#FFFBEB"
+          r="1.75"
+          fill="#FFFFFF"
           className={allowMotion ? 'dsb-pulse-ring' : undefined}
           style={{ transformOrigin: '20px 24px' }}
         />
@@ -127,9 +173,168 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     );
   }
 
+  // 2. LÍDER — Royal Events Violet: Regal Amethyst Royal Crown-Diamond Crest with twin laurel wings & faceted amethyst gem core
+  if (role === 'lider') {
+    const bgGrad = `dsb-lider-bg-${uid}`;
+    const rimGrad = `dsb-lider-rim-${uid}`;
+    const silverGrad = `dsb-lider-silver-${uid}`;
+    const gemTopLeft = `dsb-lider-gemtl-${uid}`;
+    const gemTopRight = `dsb-lider-gemtr-${uid}`;
+    const gemBottom = `dsb-lider-gemb-${uid}`;
+    const sheenGrad = `dsb-lider-sheen-${uid}`;
+
+    return (
+      <svg
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className={className}
+        aria-hidden="true"
+      >
+        <defs>
+          <radialGradient id={bgGrad} cx="35%" cy="22%" r="78%">
+            <stop offset="0%" stopColor="#7C3AED" />
+            <stop offset="50%" stopColor="#4C1D95" />
+            <stop offset="100%" stopColor="#1E0A47" />
+          </radialGradient>
+          <linearGradient id={rimGrad} x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="32%" stopColor="#DDD6FE" />
+            <stop offset="68%" stopColor="#A78BFA" />
+            <stop offset="100%" stopColor="#5B21B6" />
+          </linearGradient>
+          <linearGradient id={silverGrad} x1="10" y1="6" x2="30" y2="34" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="48%" stopColor="#EDE9FE" />
+            <stop offset="100%" stopColor="#C4B5FD" />
+          </linearGradient>
+          <linearGradient id={gemTopLeft} x1="14" y1="16" x2="20" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="55%" stopColor="#DDD6FE" />
+            <stop offset="100%" stopColor="#A78BFA" />
+          </linearGradient>
+          <linearGradient id={gemTopRight} x1="20" y1="16" x2="27" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#C4B5FD" />
+            <stop offset="100%" stopColor="#7C3AED" />
+          </linearGradient>
+          <linearGradient id={gemBottom} x1="14" y1="23" x2="26" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#8B5CF6" />
+            <stop offset="100%" stopColor="#3B0764" />
+          </linearGradient>
+          <linearGradient id={sheenGrad} x1="6" y1="4" x2="28" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.38" />
+            <stop offset="100%" stopColor="#C4B5FD" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Regal Diamond-Crest Medallion */}
+        <path
+          d="M20 2.2L34.4 10.6C36.3 15.6 36.4 22.8 34 28.4L20 37.8L6 28.4C3.6 22.8 3.7 15.6 5.6 10.6L20 2.2Z"
+          fill={`url(#${bgGrad})`}
+          stroke={`url(#${rimGrad})`}
+          strokeWidth="1.65"
+          strokeLinejoin="round"
+        />
+        {/* Inner royal filigree contour */}
+        <path
+          d="M20 4.8L32.1 11.9C33.6 16.1 33.7 22.2 31.8 27L20 35L8.2 27C6.3 22.2 6.4 16.1 7.9 11.9L20 4.8Z"
+          fill="none"
+          stroke="#DDD6FE"
+          strokeOpacity="0.3"
+          strokeWidth="0.75"
+          strokeLinejoin="round"
+        />
+        {/* Diagonal crystal sheen */}
+        <path
+          d="M20 3.6L33.2 11.3C34.2 14.1 34.6 16.6 34.6 18.6L6.6 25.4C5.4 21.1 5.4 15.6 6.8 11.3L20 3.6Z"
+          fill={`url(#${sheenGrad})`}
+        />
+
+        {/* Twin Sculpted Silver-Lavender Laurel Wings */}
+        {/* Left laurel wing */}
+        <path
+          d="M15.8 32.2C11.4 30.2 8.4 25.8 8.3 20.6C10.1 21.8 11.4 23.6 12 25.6C10.2 24.4 9.2 22.4 9 20.2C11 21 12.6 22.6 13.4 24.8M11.6 27.6C10.6 27.2 9.4 26.2 8.7 24.8C10.6 25.6 12.4 27.2 13.6 29.4"
+          stroke={`url(#${silverGrad})`}
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M9.6 17.8C11 19 11.8 20.6 12 22.2"
+          stroke="#EDE9FE"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+        {/* Right laurel wing */}
+        <path
+          d="M24.2 32.2C28.6 30.2 31.6 25.8 31.7 20.6C29.9 21.8 28.6 23.6 28 25.6C29.8 24.4 30.8 22.4 31 20.2C29 21 27.4 22.6 26.6 24.8M28.4 27.6C29.4 27.2 30.6 26.2 31.3 24.8C29.4 25.6 27.6 27.2 26.4 29.4"
+          stroke={`url(#${silverGrad})`}
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M30.4 17.8C29 19 28.2 20.6 28 22.2"
+          stroke="#EDE9FE"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+
+        {/* Regal 3-Peak Royal Crown */}
+        <path
+          d="M13.6 14.5L12.4 9.5L16.5 11.9L20 7.5L23.5 11.9L27.6 9.5L26.4 14.5H13.6Z"
+          fill={`url(#${silverGrad})`}
+          stroke="#3B0764"
+          strokeOpacity="0.45"
+          strokeWidth="0.55"
+          strokeLinejoin="round"
+        />
+        <circle cx="20" cy="6.4" r="1.2" fill="#FFFFFF" />
+        <circle cx="12.3" cy="8.5" r="0.9" fill="#EDE9FE" />
+        <circle cx="27.7" cy="8.5" r="0.9" fill="#EDE9FE" />
+
+        {/* Faceted Amethyst Diamond Gem Core */}
+        <polygon points="20,16 13.6,22.8 20,22.8" fill={`url(#${gemTopLeft})`} />
+        <polygon points="20,16 26.4,22.8 20,22.8" fill={`url(#${gemTopRight})`} />
+        <polygon points="13.6,22.8 20,31.4 20,22.8" fill="#7C3AED" />
+        <polygon points="26.4,22.8 20,31.4 20,22.8" fill={`url(#${gemBottom})`} />
+        {/* Inner crown table facet */}
+        <polygon
+          points="20,18.7 23.1,22.8 20,27.2 16.9,22.8"
+          fill="#EDE9FE"
+          fillOpacity="0.32"
+          stroke="#F5F3FF"
+          strokeOpacity="0.72"
+          strokeWidth="0.6"
+        />
+        {/* Outer gem edge highlight */}
+        <polygon
+          points="20,16 26.4,22.8 20,31.4 13.6,22.8"
+          fill="none"
+          stroke="#F5F3FF"
+          strokeOpacity="0.88"
+          strokeWidth="0.75"
+          strokeLinejoin="round"
+        />
+        {/* Radiant jewel sparkle glint */}
+        <path
+          d="M17.2 18.8V21M16.1 19.9H18.3"
+          stroke="#FFFFFF"
+          strokeWidth="1.05"
+          strokeLinecap="round"
+          className={allowMotion ? 'dsb-pulse-ring' : undefined}
+          style={{ transformOrigin: '17.2px 19.9px' }}
+        />
+      </svg>
+    );
+  }
+
+  // 3. DISTRIBUIDOR (admin) — Royal Crimson + Brushed Gold: Faceted Ruby Heraldic Shield with golden distribution-globe/key seal
   if (role === 'admin') {
-    const shieldGrad = `dsb-admin-shield-${uid}`;
-    const crownGrad = `dsb-admin-crown-${uid}`;
+    const shieldLeftGrad = `dsb-admin-left-${uid}`;
+    const shieldRightGrad = `dsb-admin-right-${uid}`;
+    const goldRimGrad = `dsb-admin-goldrim-${uid}`;
+    const goldSealGrad = `dsb-admin-goldseal-${uid}`;
     const sheenGrad = `dsb-admin-sheen-${uid}`;
 
     return (
@@ -141,65 +346,113 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={shieldGrad} x1="6" y1="4" x2="34" y2="37" gradientUnits="userSpaceOnUse">
+          <linearGradient id={shieldLeftGrad} x1="6" y1="3" x2="20" y2="36" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#DC2626" />
-            <stop offset="48%" stopColor="#8B0018" />
-            <stop offset="100%" stopColor="#4A040E" />
+            <stop offset="55%" stopColor="#9B0A20" />
+            <stop offset="100%" stopColor="#5C0512" />
           </linearGradient>
-          <linearGradient id={crownGrad} x1="12" y1="12" x2="28" y2="26" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFF7ED" />
-            <stop offset="50%" stopColor="#FDE68A" />
-            <stop offset="100%" stopColor="#D97706" />
+          <linearGradient id={shieldRightGrad} x1="20" y1="3" x2="34" y2="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#A31629" />
+            <stop offset="52%" stopColor="#7A0617" />
+            <stop offset="100%" stopColor="#3B030B" />
           </linearGradient>
-          <linearGradient id={sheenGrad} x1="8" y1="4" x2="26" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.45" />
+          <linearGradient id={goldRimGrad} x1="5" y1="3" x2="35" y2="37" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFF8DF" />
+            <stop offset="35%" stopColor="#F5D67B" />
+            <stop offset="72%" stopColor="#C8962E" />
+            <stop offset="100%" stopColor="#7C4F0F" />
+          </linearGradient>
+          <linearGradient id={goldSealGrad} x1="12" y1="10" x2="28" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFBEB" />
+            <stop offset="46%" stopColor="#FDE68A" />
+            <stop offset="100%" stopColor="#CA8A04" />
+          </linearGradient>
+          <linearGradient id={sheenGrad} x1="7" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
             <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Imperial Crimson Shield */}
+        {/* Faceted Ruby Heraldic Shield — Left bright half + Right deep crimson half */}
         <path
-          d="M20 3L33.5 8.2V19.2C33.5 27.6 27.8 34.4 20 37.2C12.2 34.4 6.5 27.6 6.5 19.2V8.2L20 3Z"
-          fill={`url(#${shieldGrad})`}
-          stroke="#FCA5A5"
-          strokeOpacity="0.55"
-          strokeWidth="1.2"
+          d="M20 2.6L6 8V18.8C6 27.6 11.9 34.5 20 37.5V2.6Z"
+          fill={`url(#${shieldLeftGrad})`}
         />
-        {/* Inner faceted bevel */}
         <path
-          d="M20 5.6L31 9.8V19C31 26 26.3 31.8 20 34.3C13.7 31.8 9 26 9 19V9.8L20 5.6Z"
+          d="M20 2.6L34 8V18.8C34 27.6 28.1 34.5 20 37.5V2.6Z"
+          fill={`url(#${shieldRightGrad})`}
+        />
+        {/* Metallic Brushed Gold Shield Rim */}
+        <path
+          d="M20 2.6L34 8V18.8C34 27.6 28.1 34.5 20 37.5C11.9 34.5 6 27.6 6 18.8V8L20 2.6Z"
           fill="none"
-          stroke="#FFFFFF"
-          strokeOpacity="0.22"
-          strokeWidth="0.9"
-        />
-        {/* Diagonal metallic sheen */}
-        <path
-          d="M20 4.2L32.2 8.9V16.2L9.4 24.4C8.4 22.8 7.8 21 7.8 19.1V8.9L20 4.2Z"
-          fill={`url(#${sheenGrad})`}
-        />
-        {/* Sovereign Crown Crest */}
-        <path
-          d="M12.2 24.5L11.2 15.8L16 19.4L20 13.2L24 19.4L28.8 15.8L27.8 24.5H12.2Z"
-          fill={`url(#${crownGrad})`}
-          stroke="#7C2D12"
-          strokeOpacity="0.35"
-          strokeWidth="0.7"
+          stroke={`url(#${goldRimGrad})`}
+          strokeWidth="1.65"
           strokeLinejoin="round"
         />
-        <rect x="12.2" y="25.8" width="15.6" height="2.2" rx="1.1" fill={`url(#${crownGrad})`} />
-        <circle cx="20" cy="12" r="1.4" fill="#FEF3C7" />
-        <circle cx="11.2" cy="14.7" r="1.1" fill="#FDE68A" />
-        <circle cx="28.8" cy="14.7" r="1.1" fill="#FDE68A" />
-        {/* Center ruby gem */}
-        <polygon points="20,19.4 21.6,21.5 20,23.6 18.4,21.5" fill="#8B0018" />
+        {/* Inner filigree bevel */}
+        <path
+          d="M20 5.4L31.4 9.8V18.7C31.4 26 26.5 31.8 20 34.4C13.5 31.8 8.6 26 8.6 18.7V9.8L20 5.4Z"
+          fill="none"
+          stroke="#FDE68A"
+          strokeOpacity="0.28"
+          strokeWidth="0.75"
+        />
+        {/* Top metallic sheen */}
+        <path
+          d="M20 3.8L32.6 8.7V15.5L8.4 23.6C7.6 22 7.2 20.4 7.2 18.7V8.7L20 3.8Z"
+          fill={`url(#${sheenGrad})`}
+        />
+
+        {/* Golden Distribution Globe Seal (Upper Center) */}
+        <circle
+          cx="20"
+          cy="17"
+          r="6.6"
+          fill="#5B0512"
+          fillOpacity="0.45"
+          stroke={`url(#${goldSealGrad})`}
+          strokeWidth="1.55"
+        />
+        {/* Globe meridian & latitude network arcs */}
+        <ellipse
+          cx="20"
+          cy="17"
+          rx="3.2"
+          ry="6.4"
+          stroke={`url(#${goldSealGrad})`}
+          strokeWidth="1.05"
+        />
+        <path
+          d="M13.6 17H26.4M14.7 13.7C16.4 14.5 18.2 14.9 20 14.9C21.8 14.9 23.6 14.5 25.3 13.7M14.7 20.3C16.4 19.5 18.2 19.1 20 19.1C21.8 19.1 23.6 19.5 25.3 20.3"
+          stroke={`url(#${goldSealGrad})`}
+          strokeOpacity="0.92"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+        />
+        {/* Sovereign Key Shaft & Heraldic Key Bits descending from the Globe */}
+        <path
+          d="M20 23.6V31.8M20 27.6H23.8M20 30.2H22.8"
+          stroke={`url(#${goldSealGrad})`}
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Key collar diamond */}
+        <polygon points="20,22.4 22.1,24.2 20,26 17.9,24.2" fill={`url(#${goldSealGrad})`} />
+        {/* Center ruby-gold hub gem */}
+        <circle cx="20" cy="17" r="1.7" fill="#FFFBEB" />
+        <circle cx="20" cy="17" r="0.85" fill="#9B0A20" />
       </svg>
     );
   }
 
+  // 4. TELEMARKETING — Sapphire Cyan: Sculpted Executive Headset + Radiant Signal Wave Crest in crystalline ocean-cyan
   if (role === 'telemarketing') {
-    const coreGrad = `dsb-tmk-core-${uid}`;
-    const sweepGrad = `dsb-tmk-sweep-${uid}`;
+    const oceanGrad = `dsb-tmk-ocean-${uid}`;
+    const rimGrad = `dsb-tmk-rim-${uid}`;
+    const iceGrad = `dsb-tmk-ice-${uid}`;
+    const sheenGrad = `dsb-tmk-sheen-${uid}`;
 
     return (
       <svg
@@ -210,77 +463,135 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={coreGrad} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#0891B2" />
-            <stop offset="68%" stopColor="#0B4F6C" />
-            <stop offset="100%" stopColor="#062D3F" />
+          <radialGradient id={oceanGrad} cx="35%" cy="25%" r="76%">
+            <stop offset="0%" stopColor="#0EA5C6" />
+            <stop offset="54%" stopColor="#0B4F6C" />
+            <stop offset="100%" stopColor="#041F2E" />
           </radialGradient>
-          <linearGradient id={sweepGrad} x1="20" y1="6" x2="34" y2="20" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.7" />
-            <stop offset="100%" stopColor="#06B6D4" stopOpacity="0" />
+          <linearGradient id={rimGrad} x1="4" y1="3" x2="36" y2="37" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#ECFEFF" />
+            <stop offset="38%" stopColor="#7CC0DB" />
+            <stop offset="76%" stopColor="#0E7490" />
+            <stop offset="100%" stopColor="#06374D" />
+          </linearGradient>
+          <linearGradient id={iceGrad} x1="10" y1="8" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="48%" stopColor="#CFFAFE" />
+            <stop offset="100%" stopColor="#67E8F9" />
+          </linearGradient>
+          <linearGradient id={sheenGrad} x1="8" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#67E8F9" stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Outer sonar medallion */}
+        {/* Crystalline Ocean-Cyan Circular Medallion */}
         <circle
           cx="20"
           cy="20"
-          r="17"
-          fill={`url(#${coreGrad})`}
-          stroke="#67E8F9"
-          strokeOpacity="0.55"
-          strokeWidth="1.2"
+          r="17.2"
+          fill={`url(#${oceanGrad})`}
+          stroke={`url(#${rimGrad})`}
+          strokeWidth="1.6"
         />
-        {/* Concentric tactical sonar rings */}
+        {/* Inner faceted crystal ring */}
         <circle
           cx="20"
           cy="20"
-          r="13.2"
-          stroke="#22D3EE"
-          strokeOpacity="0.38"
-          strokeWidth="0.9"
-          strokeDasharray="3 2.5"
-          className={allowMotion ? 'dsb-orbit-slow' : undefined}
-          style={{ transformOrigin: '20px 20px' }}
-        />
-        <circle
-          cx="20"
-          cy="20"
-          r="9.2"
+          r="14.5"
           stroke="#A5F3FC"
-          strokeOpacity="0.45"
-          strokeWidth="0.9"
-          className={allowMotion ? 'dsb-pulse-ring' : undefined}
-          style={{ transformOrigin: '20px 20px' }}
-        />
-        {/* Radar sweep sector */}
-        <path
-          d="M20 20L20 6.5A13.5 13.5 0 0 1 33.5 20Z"
-          fill={`url(#${sweepGrad})`}
+          strokeOpacity="0.28"
+          strokeWidth="0.75"
+          strokeDasharray="3 2.6"
           className={allowMotion ? 'dsb-orbit-slow' : undefined}
           style={{ transformOrigin: '20px 20px' }}
         />
-        {/* Cardinal ticks */}
+        {/* Upper glass sheen */}
         <path
-          d="M20 4.5V7.5M20 32.5V35.5M4.5 20H7.5M32.5 20H35.5"
-          stroke="#CFFAFE"
-          strokeOpacity="0.65"
-          strokeWidth="1.1"
+          d="M6.2 15.6C8.1 9.2 13.5 4.8 20 4.8C26.5 4.8 31.9 9.2 33.8 15.6C25.2 18.8 14.8 18.8 6.2 15.6Z"
+          fill={`url(#${sheenGrad})`}
+        />
+
+        {/* Sculpted Executive Headset Band */}
+        <path
+          d="M11 20V18.8C11 13.5 15 9.4 20 9.4C25 9.4 29 13.5 29 18.8V20"
+          stroke={`url(#${iceGrad})`}
+          strokeWidth="2.2"
           strokeLinecap="round"
         />
-        {/* Voice-wave acoustic bars */}
-        <rect x="13" y="17.5" width="2.2" height="5" rx="1.1" fill="#A5F3FC" />
-        <rect x="16.4" y="14" width="2.2" height="12" rx="1.1" fill="#ECFEFF" />
-        <rect x="19.8" y="11.5" width="2.2" height="17" rx="1.1" fill="#FFFFFF" />
-        <rect x="23.2" y="14.8" width="2.2" height="10.4" rx="1.1" fill="#ECFEFF" />
-        <rect x="26.6" y="17.8" width="2.2" height="4.4" rx="1.1" fill="#A5F3FC" />
+        {/* Left & Right Faceted Ear-Cups */}
+        <rect
+          x="8.2"
+          y="17.8"
+          width="4.2"
+          height="7.6"
+          rx="2.1"
+          fill={`url(#${iceGrad})`}
+          stroke="#06374D"
+          strokeOpacity="0.45"
+          strokeWidth="0.55"
+        />
+        <rect
+          x="27.6"
+          y="17.8"
+          width="4.2"
+          height="7.6"
+          rx="2.1"
+          fill={`url(#${iceGrad})`}
+          stroke="#06374D"
+          strokeOpacity="0.45"
+          strokeWidth="0.55"
+        />
+        {/* Ear-cup inner cushion accent */}
+        <path
+          d="M10.3 19.6V23.6M29.7 19.6V23.6"
+          stroke="#0E7490"
+          strokeWidth="1"
+          strokeLinecap="round"
+        />
+        {/* Curved Executive Boom Mic + Voice Capsule */}
+        <path
+          d="M28.8 24.8C28.1 28.4 25.4 30.6 21.8 30.8"
+          stroke={`url(#${iceGrad})`}
+          strokeWidth="1.75"
+          strokeLinecap="round"
+        />
+        <rect
+          x="17.6"
+          y="29.4"
+          width="4.8"
+          height="2.7"
+          rx="1.35"
+          fill="#FFFFFF"
+          stroke="#0E7490"
+          strokeWidth="0.5"
+        />
+
+        {/* Radiant Acoustic Signal Wave Crest */}
+        <rect x="15.1" y="18.2" width="2" height="5.6" rx="1" fill="#A5F3FC" />
+        <rect x="19" y="14.6" width="2" height="11.2" rx="1" fill="#FFFFFF" />
+        <rect x="22.9" y="18.2" width="2" height="5.6" rx="1" fill="#A5F3FC" />
+        {/* Pulsing crystal signal aura */}
+        <circle
+          cx="20"
+          cy="20.2"
+          r="5.6"
+          stroke="#67E8F9"
+          strokeOpacity="0.45"
+          strokeWidth="0.8"
+          className={allowMotion ? 'dsb-pulse-ring' : undefined}
+          style={{ transformOrigin: '20px 20.2px' }}
+        />
       </svg>
     );
   }
 
-  // vendedor: Military Tactical Chevron + Vanguard Star Emblem in olive & brushed brass
+  // 5. VENDEDOR — Forest/Olive Emerald + Brushed Brass: Commercial Vanguard Faceted Compass-Gem / Rising Spearhead with golden laurel accent
   const oliveGrad = `dsb-vnd-olive-${uid}`;
-  const brassGrad = `dsb-vnd-brass-${uid}`;
+  const brassRimGrad = `dsb-vnd-brassrim-${uid}`;
+  const brassBrightGrad = `dsb-vnd-brassbright-${uid}`;
+  const brassDeepGrad = `dsb-vnd-brassdeep-${uid}`;
+  const sheenGrad = `dsb-vnd-sheen-${uid}`;
 
   return (
     <svg
@@ -291,53 +602,103 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={oliveGrad} x1="6" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#556B2F" />
-          <stop offset="50%" stopColor="#3F5432" />
-          <stop offset="100%" stopColor="#1E2919" />
+        <radialGradient id={oliveGrad} cx="35%" cy="22%" r="78%">
+          <stop offset="0%" stopColor="#5C773B" />
+          <stop offset="52%" stopColor="#344829" />
+          <stop offset="100%" stopColor="#162012" />
+        </radialGradient>
+        <linearGradient id={brassRimGrad} x1="5" y1="3" x2="35" y2="37" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFF7D6" />
+          <stop offset="36%" stopColor="#DFC070" />
+          <stop offset="72%" stopColor="#B89342" />
+          <stop offset="100%" stopColor="#6D541E" />
         </linearGradient>
-        <linearGradient id={brassGrad} x1="10" y1="9" x2="30" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F3E2B3" />
-          <stop offset="48%" stopColor="#C8A85B" />
-          <stop offset="100%" stopColor="#8E7232" />
+        <linearGradient id={brassBrightGrad} x1="12" y1="7" x2="22" y2="27" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFBEB" />
+          <stop offset="50%" stopColor="#F0D890" />
+          <stop offset="100%" stopColor="#C8A85B" />
+        </linearGradient>
+        <linearGradient id={brassDeepGrad} x1="20" y1="7" x2="29" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#D6B564" />
+          <stop offset="60%" stopColor="#A68538" />
+          <stop offset="100%" stopColor="#735920" />
+        </linearGradient>
+        <linearGradient id={sheenGrad} x1="7" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F5F7EC" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#C8A85B" stopOpacity="0" />
         </linearGradient>
       </defs>
 
-      {/* Tactical hexagonal olive patch */}
+      {/* Vanguard Hexagonal Emerald-Olive Crest */}
       <path
-        d="M20 3L34 10.6V26.4L20 37L6 26.4V10.6L20 3Z"
+        d="M20 2.4L34.2 10.2V26.8L20 37.6L5.8 26.8V10.2L20 2.4Z"
         fill={`url(#${oliveGrad})`}
-        stroke={`url(#${brassGrad})`}
-        strokeWidth="1.5"
+        stroke={`url(#${brassRimGrad})`}
+        strokeWidth="1.65"
         strokeLinejoin="round"
       />
-      {/* Inner tactical trim */}
+      {/* Inner faceted trim */}
       <path
-        d="M20 5.8L31.4 12V25L20 33.8L8.6 25V12L20 5.8Z"
+        d="M20 5.3L31.6 11.7V25.3L20 34.4L8.4 25.3V11.7L20 5.3Z"
         fill="none"
         stroke="#E6EEDB"
-        strokeOpacity="0.22"
-        strokeWidth="0.85"
-      />
-      {/* Vanguard 5-point brass star */}
-      <path
-        d="M20 9.4L21.55 13.15L25.6 13.48L22.5 16.12L23.46 20.08L20 17.95L16.54 20.08L17.5 16.12L14.4 13.48L18.45 13.15L20 9.4Z"
-        fill={`url(#${brassGrad})`}
-      />
-      {/* Upper tactical chevron */}
-      <path
-        d="M12.2 21.8L20 26.8L27.8 21.8"
-        stroke={`url(#${brassGrad})`}
-        strokeWidth="2.4"
-        strokeLinecap="round"
+        strokeOpacity="0.24"
+        strokeWidth="0.75"
         strokeLinejoin="round"
       />
-      {/* Lower tactical chevron */}
+      {/* Specular diagonal sheen */}
       <path
-        d="M14 26.4L20 30.3L26 26.4"
-        stroke="#E6EEDB"
-        strokeOpacity="0.82"
-        strokeWidth="1.8"
+        d="M20 3.7L32.8 10.7V17.4L7.2 24.4V10.7L20 3.7Z"
+        fill={`url(#${sheenGrad})`}
+      />
+
+      {/* Twin Golden Laurel Sprigs flanking the Vanguard Spearhead */}
+      <path
+        d="M15.4 31.8C11.4 29.4 9.2 25.6 9.4 20.8M11.6 25.4L9.2 23.6M13.2 28.4L10.4 27.1"
+        stroke={`url(#${brassBrightGrad})`}
+        strokeOpacity="0.88"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M24.6 31.8C28.6 29.4 30.8 25.6 30.6 20.8M28.4 25.4L30.8 23.6M26.8 28.4L29.6 27.1"
+        stroke={`url(#${brassBrightGrad})`}
+        strokeOpacity="0.88"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+
+      {/* Rising Faceted Vanguard Spearhead / Compass-Gem */}
+      {/* Bright left brass facet */}
+      <polygon points="20,7.6 12.6,23 20,20.2" fill={`url(#${brassBrightGrad})`} />
+      {/* Burnished right brass facet */}
+      <polygon points="20,7.6 27.4,23 20,20.2" fill={`url(#${brassDeepGrad})`} />
+      {/* Lower compass counter-facets */}
+      <polygon points="12.6,23 20,25.6 20,20.2" fill="#A68538" />
+      <polygon points="27.4,23 20,25.6 20,20.2" fill="#735920" />
+      {/* Crisp highlight rim on spearhead */}
+      <path
+        d="M20 7.6L27.4 23L20 25.6L12.6 23L20 7.6Z"
+        fill="none"
+        stroke="#FFF7D6"
+        strokeOpacity="0.72"
+        strokeWidth="0.6"
+        strokeLinejoin="round"
+      />
+      {/* Embedded Emerald Compass-Gem Core */}
+      <polygon
+        points="20,14.8 22.1,18.2 20,21.2 17.9,18.2"
+        fill="#2B3A24"
+        stroke="#FFF7D6"
+        strokeWidth="0.75"
+      />
+      <circle cx="20" cy="18" r="0.95" fill="#F0D890" />
+
+      {/* Rising Commercial Momentum Chevron */}
+      <path
+        d="M14.2 26.8L20 31.2L25.8 26.8"
+        stroke={`url(#${brassBrightGrad})`}
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -431,6 +792,16 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
   const cleanTag = tag?.trim() || null;
   const cleanName = displayName?.trim() || null;
 
+  const isCustomLabelRole = role === 'ai_manager' || role === 'lider';
+  const customLabelColorClass =
+    role === 'ai_manager' ? 'text-[#8A5610]' : role === 'lider' ? 'text-[#6D28D9]' : '';
+  const customTagClass =
+    role === 'ai_manager'
+      ? 'bg-[#C8962E]/15 border-[#C8962E]/40 text-[#8A5610]'
+      : role === 'lider'
+        ? 'bg-[#7C3AED]/14 border-[#7C3AED]/38 text-[#6D28D9]'
+        : '';
+
   return (
     <motion.div
       initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
@@ -473,21 +844,17 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
               cleanName
                 ? `truncate font-bold tracking-tight ${s.label}`
                 : `whitespace-nowrap font-role-fraktur leading-[1.12] ${s.roleLabel}`
-            } ${role === 'ai_manager' ? 'text-[#8A5610]' : ''}`}
-            style={role === 'ai_manager' ? undefined : { color: theme.primary }}
+            } ${customLabelColorClass}`}
+            style={isCustomLabelRole ? undefined : { color: theme.primary }}
           >
             {cleanName || theme.label}
           </span>
           {cleanTag && (
             <span
               data-dsb-role-tag={role}
-              className={`font-mono font-semibold uppercase tracking-wider rounded-md border ${s.tag} ${
-                role === 'ai_manager'
-                  ? 'bg-[#C8962E]/15 border-[#C8962E]/40 text-[#8A5610]'
-                  : ''
-              }`}
+              className={`font-mono font-semibold uppercase tracking-wider rounded-md border ${s.tag} ${customTagClass}`}
               style={
-                role === 'ai_manager'
+                isCustomLabelRole
                   ? undefined
                   : {
                       backgroundColor: `${theme.primary}14`,
@@ -504,14 +871,20 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
           <span className={`font-medium text-slate-600 truncate ${s.sub}`}>
             {cleanName && showCodename ? (
               <>
-                <span data-dsb-role-label={role} className={`font-role-fraktur ${s.subRole}`}>
+                <span
+                  data-dsb-role-label={role}
+                  className={`font-role-fraktur ${s.subRole} ${customLabelColorClass}`}
+                >
                   {theme.label}
                 </span>
                 {' · '}
                 {theme.codename}
               </>
             ) : cleanName ? (
-              <span data-dsb-role-label={role} className={`font-role-fraktur ${s.subRole}`}>
+              <span
+                data-dsb-role-label={role}
+                className={`font-role-fraktur ${s.subRole} ${customLabelColorClass}`}
+              >
                 {theme.label}
               </span>
             ) : (

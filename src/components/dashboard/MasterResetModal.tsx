@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Crown, Eye, EyeOff, RotateCcw, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react';
+import type { UserRole } from '../../types/app';
 import { DsbAuthError } from '../../services/storeClient';
 
 interface MasterResetModalProps {
   open: boolean;
   bypassPassword?: boolean;
+  userRole?: UserRole;
   onClose: () => void;
   onConfirmReset: (masterPassword: string, resetCatalogAndSettings: boolean) => Promise<void>;
 }
@@ -13,9 +15,12 @@ interface MasterResetModalProps {
 export const MasterResetModal: React.FC<MasterResetModalProps> = ({
   open,
   bypassPassword = false,
+  userRole = 'admin',
   onClose,
   onConfirmReset,
 }) => {
+  const isLider = userRole === 'lider';
+  const roleLabel = isLider ? 'Propietario' : 'Distribuidor';
   const [masterPassword, setMasterPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetCatalogAndSettings, setResetCatalogAndSettings] = useState(true);
@@ -42,7 +47,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
     e.preventDefault();
     setError(null);
     if (!bypassPassword && !masterPassword) {
-      setError('Ingresa tu contraseña de Distribuidor para confirmar el reinicio.');
+      setError(`Ingresa tu contraseña de ${roleLabel} para confirmar el reinicio.`);
       return;
     }
 
@@ -89,7 +94,9 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
               style={{
                 background: bypassPassword
                   ? 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)'
-                  : 'linear-gradient(90deg, #8C3318, #F4CA73, #C88A2B)',
+                  : isLider
+                    ? 'linear-gradient(90deg, #4C1D95 0%, #7C3AED 55%, #C4B5FD 100%)'
+                    : 'linear-gradient(90deg, #8C3318, #F4CA73, #C88A2B)',
               }}
             />
 
@@ -108,7 +115,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                     ) : (
                       <>
                         Autorización de{' '}
-                        <span className="font-role-fraktur text-sm tracking-normal">Distribuidor</span>
+                        <span className="font-role-fraktur text-sm tracking-normal">{roleLabel}</span>
                       </>
                     )}
                   </span>
@@ -141,8 +148,8 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
               ) : (
                 <>
                   Esta acción pondrá en <strong className="text-white">0</strong> únicamente las métricas de{' '}
-                  <strong className="text-white">tu equipo de Distribuidor</strong> (prospectos/leads, llamadas, citas, demos,
-                  órdenes, visitas e historial de códigos QR asignados a tu equipo, sin afectar a otros Distribuidores).
+                  <strong className="text-white">tu equipo de {roleLabel}</strong> (prospectos/leads, llamadas, citas, demos,
+                  órdenes, visitas e historial de códigos QR asignados a tu equipo, sin afectar a otras organizaciones).
                 </>
               )}
             </p>
@@ -186,7 +193,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]">
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    Tu contraseña de Distribuidor
+                    Tu contraseña de {roleLabel}
                   </label>
                   <div className="relative">
                     <input

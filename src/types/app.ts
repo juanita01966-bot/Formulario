@@ -1,4 +1,4 @@
-export type UserRole = 'ai_manager' | 'admin' | 'telemarketing' | 'vendedor';
+export type UserRole = 'ai_manager' | 'lider' | 'admin' | 'telemarketing' | 'vendedor';
 
 export type LeadCategory = 'none' | 'cita' | 'demo' | 'orden' | 'ambas';
 
@@ -110,9 +110,12 @@ export interface UserAccount {
   referrerId?: string | null;
   leaderAccountId?: string | null;
   leaderName?: string | null;
+  canCreateLeaders?: boolean;
   createdAt: string;
   updatedAt: string;
 }
+
+export type DsbAccount = UserAccount;
 
 export interface AuthSessionInfo {
   authenticated: boolean;
@@ -123,7 +126,10 @@ export interface AuthSessionInfo {
   tag?: string;
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
+  canCreateLeaders?: boolean;
 }
+
+export type DsbSessionUser = AuthSessionInfo;
 
 export type SecurityQuestionType =
   | 'personal'
@@ -250,6 +256,7 @@ export interface ProcessControls {
   qualificationQuizEnabled: boolean;
   giftRevealEnabled: boolean;
   clientGuardEnabled: boolean;
+  authorizedLeaderCreatorIds?: string[];
 }
 
 export interface SystemHealthReport {
@@ -259,6 +266,7 @@ export interface SystemHealthReport {
   counts: {
     accounts: number;
     aiManagers: number;
+    liders?: number;
     admins: number;
     vendedores: number;
     telemarketing: number;

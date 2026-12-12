@@ -54,6 +54,8 @@ export interface StoredSessionUser {
   role: UserRole;
   tag: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
+  canCreateLeaders?: boolean;
 }
 
 function getDsbSessionToken(): string | null {
@@ -66,7 +68,7 @@ function getDsbSessionToken(): string | null {
 }
 
 function isElevatedAdminRole(role?: UserRole | null): boolean {
-  return role === 'admin' || role === 'ai_manager';
+  return role === 'admin' || role === 'lider' || role === 'ai_manager';
 }
 
 function getDsbRole(): UserRole | null {
@@ -74,7 +76,13 @@ function getDsbRole(): UserRole | null {
   try {
     const raw = window.sessionStorage.getItem(DSB_ROLE_KEY);
     if (raw === 'caller') return 'telemarketing';
-    if (raw === 'ai_manager' || raw === 'admin' || raw === 'telemarketing' || raw === 'vendedor') {
+    if (
+      raw === 'ai_manager' ||
+      raw === 'lider' ||
+      raw === 'admin' ||
+      raw === 'telemarketing' ||
+      raw === 'vendedor'
+    ) {
       return raw;
     }
     return null;
@@ -97,6 +105,13 @@ export function getStoredSessionUser(): StoredSessionUser | null {
       role: parsed.role,
       tag: parsed.tag || '',
       avatarUrl: typeof parsed.avatarUrl === 'string' && parsed.avatarUrl.trim() ? parsed.avatarUrl.trim() : null,
+      leaderAccountId:
+        typeof parsed.leaderAccountId === 'string' && parsed.leaderAccountId.trim()
+          ? parsed.leaderAccountId.trim()
+          : null,
+      ...(typeof parsed.canCreateLeaders === 'boolean'
+        ? { canCreateLeaders: parsed.canCreateLeaders }
+        : {}),
     };
   } catch {
     return null;
@@ -211,6 +226,7 @@ export function verifySessionStorageIntegrity(): boolean {
     const tokenRoleRaw = payload.role === 'caller' ? 'telemarketing' : payload.role;
     if (
       tokenRoleRaw !== 'ai_manager' &&
+      tokenRoleRaw !== 'lider' &&
       tokenRoleRaw !== 'admin' &&
       tokenRoleRaw !== 'telemarketing' &&
       tokenRoleRaw !== 'vendedor'
@@ -268,6 +284,7 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   qualificationQuizEnabled: true,
   giftRevealEnabled: true,
   clientGuardEnabled: true,
+  authorizedLeaderCreatorIds: [],
 };
 
 export function normalizeProcessControls(
@@ -282,6 +299,16 @@ export function normalizeProcessControls(
     typeof src.publicFormDisabledMessage === 'string' && src.publicFormDisabledMessage.trim()
       ? src.publicFormDisabledMessage.trim().slice(0, 500)
       : DEFAULT_PROCESS_CONTROLS.publicFormDisabledMessage;
+  const authorizedLeaderCreatorIds = Array.isArray(src.authorizedLeaderCreatorIds)
+    ? Array.from(
+        new Set(
+          src.authorizedLeaderCreatorIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'
@@ -305,6 +332,7 @@ export function normalizeProcessControls(
       typeof src.clientGuardEnabled === 'boolean'
         ? src.clientGuardEnabled
         : DEFAULT_PROCESS_CONTROLS.clientGuardEnabled,
+    authorizedLeaderCreatorIds,
   };
 }
 
@@ -360,6 +388,7 @@ const VALID_ACTIVITY_CATEGORIES = new Set<ActivityLogCategory>([
 
 const VALID_ACTIVITY_ACTOR_ROLES = new Set<ActivityLogEntry['actorRole']>([
   'ai_manager',
+  'lider',
   'admin',
   'telemarketing',
   'vendedor',
@@ -1555,6 +1584,39 @@ export async function deleteLead(id: string, adminPassword?: string): Promise<Ap
   }
 }
 
+export interface ReassignLeadPayload {
+  leaderAccountId?: string | null;
+  ownerVendedorAccountId?: string | null;
+  referrerId?: string | null;
+  adminPassword?: string;
+}
+
+export async function reassignLead(
+  leadId: string,
+  payload: ReassignLeadPayload
+): Promise<{ lead: Lead; state: AppState; message?: string }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      lead: Lead;
+      state: AppState;
+      message?: string;
+    }>(`/api/leads/${encodeURIComponent(leadId)}/reassign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      lead: normalizeLead(res.lead),
+      state: normalizedState,
+      ...(res.message ? { message: res.message } : {}),
+    };
+  } finally {
+    endMutation();
+  }
+}
+
 // ----------------------------------------------------------------------------
 // Gifts & Settings API (Protected by Current Admin Password)
 // ----------------------------------------------------------------------------
@@ -2155,7 +2217,7 @@ export interface CreateAccountPayload {
   adminPassword?: string;
   username: string;
   displayName: string;
-  role: 'admin' | 'telemarketing' | 'vendedor';
+  role: 'lider' | 'admin' | 'telemarketing' | 'vendedor';
   tag: string;
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
@@ -2245,6 +2307,8 @@ export async function createAccount(
     endMutation();
   }
 }
+
+export const createDsbAccount = createAccount;
 
 export async function updateAccount(
   id: string,
@@ -2651,6 +2715,8 @@ export interface LoginStep1Result {
   role: UserRole;
   tag: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
+  canCreateLeaders?: boolean;
 }
 
 export async function loginStep1(username: string, password: string): Promise<LoginStep1Result> {
@@ -2693,6 +2759,8 @@ export async function loginStep1(username: string, password: string): Promise<Lo
         role?: UserRole;
         tag?: string;
         avatarUrl?: string | null;
+        leaderAccountId?: string | null;
+        canCreateLeaders?: boolean;
       } & AuthErrorResponse)
     | null;
 
@@ -2707,10 +2775,18 @@ export async function loginStep1(username: string, password: string): Promise<Lo
   const resolvedTag = data.tag || '';
   const resolvedAvatarUrl =
     typeof data.avatarUrl === 'string' && data.avatarUrl.trim() ? data.avatarUrl.trim() : null;
+  const resolvedLeaderAccountId =
+    typeof data.leaderAccountId === 'string' && data.leaderAccountId.trim()
+      ? data.leaderAccountId.trim()
+      : null;
+  const resolvedCanCreateLeaders =
+    typeof data.canCreateLeaders === 'boolean' ? data.canCreateLeaders : undefined;
   const requiresSecurityQuestion = Boolean(data.requiresSecurityQuestion);
   const requiresPin =
     !requiresSecurityQuestion &&
-    (data.requiresPin !== undefined ? Boolean(data.requiresPin) : resolvedRole === 'admin');
+    (data.requiresPin !== undefined
+      ? Boolean(data.requiresPin)
+      : resolvedRole === 'admin' || resolvedRole === 'lider');
 
   if (!requiresPin && !requiresSecurityQuestion) {
     if (!data.sessionToken) {
@@ -2723,6 +2799,10 @@ export async function loginStep1(username: string, password: string): Promise<Lo
       role: resolvedRole,
       tag: resolvedTag,
       avatarUrl: resolvedAvatarUrl,
+      leaderAccountId: resolvedLeaderAccountId,
+      ...(resolvedCanCreateLeaders !== undefined
+        ? { canCreateLeaders: resolvedCanCreateLeaders }
+        : {}),
     });
     stateMutationEpoch += 1;
     latestCommittedState = null;
@@ -2736,6 +2816,10 @@ export async function loginStep1(username: string, password: string): Promise<Lo
       role: resolvedRole,
       tag: resolvedTag,
       avatarUrl: resolvedAvatarUrl,
+      leaderAccountId: resolvedLeaderAccountId,
+      ...(resolvedCanCreateLeaders !== undefined
+        ? { canCreateLeaders: resolvedCanCreateLeaders }
+        : {}),
     };
   }
 
@@ -2754,6 +2838,10 @@ export async function loginStep1(username: string, password: string): Promise<Lo
     role: resolvedRole,
     tag: resolvedTag,
     avatarUrl: resolvedAvatarUrl,
+    leaderAccountId: resolvedLeaderAccountId,
+    ...(resolvedCanCreateLeaders !== undefined
+      ? { canCreateLeaders: resolvedCanCreateLeaders }
+      : {}),
   };
 }
 
@@ -2882,6 +2970,8 @@ export async function verifyPinStep2(
   role: UserRole;
   tag: string;
   avatarUrl?: string | null;
+  leaderAccountId?: string | null;
+  canCreateLeaders?: boolean;
 }> {
   let res: Response;
   try {
@@ -2908,6 +2998,8 @@ export async function verifyPinStep2(
         role?: UserRole;
         tag?: string;
         avatarUrl?: string | null;
+        leaderAccountId?: string | null;
+        canCreateLeaders?: boolean;
       } & AuthErrorResponse)
     | null;
 
@@ -2923,6 +3015,13 @@ export async function verifyPinStep2(
     tag: data.tag || 'ADMIN-CIPRIAN',
     avatarUrl:
       typeof data.avatarUrl === 'string' && data.avatarUrl.trim() ? data.avatarUrl.trim() : null,
+    leaderAccountId:
+      typeof data.leaderAccountId === 'string' && data.leaderAccountId.trim()
+        ? data.leaderAccountId.trim()
+        : null,
+    ...(typeof data.canCreateLeaders === 'boolean'
+      ? { canCreateLeaders: data.canCreateLeaders }
+      : {}),
   };
 
   saveSessionStorage(data.sessionToken, user);
@@ -2960,6 +3059,8 @@ export async function verifyDsbSession(): Promise<AuthSessionInfo> {
       role?: UserRole;
       tag?: string;
       avatarUrl?: string | null;
+      leaderAccountId?: string | null;
+      canCreateLeaders?: boolean;
     };
     if (!data.authenticated && !data.ok) {
       clearSessionStorage();
@@ -2973,6 +3074,13 @@ export async function verifyDsbSession(): Promise<AuthSessionInfo> {
       tag: data.tag || '',
       avatarUrl:
         typeof data.avatarUrl === 'string' && data.avatarUrl.trim() ? data.avatarUrl.trim() : null,
+      leaderAccountId:
+        typeof data.leaderAccountId === 'string' && data.leaderAccountId.trim()
+          ? data.leaderAccountId.trim()
+          : null,
+      ...(typeof data.canCreateLeaders === 'boolean'
+        ? { canCreateLeaders: data.canCreateLeaders }
+        : {}),
     };
     saveSessionStorage(token, user);
     return {
@@ -3005,6 +3113,12 @@ export async function updateMyAvatar(
       role: res.user.role || existing?.role || 'admin',
       tag: res.user.tag || existing?.tag || '',
       avatarUrl: res.user.avatarUrl ?? null,
+      leaderAccountId: res.user.leaderAccountId ?? existing?.leaderAccountId ?? null,
+      ...(typeof res.user.canCreateLeaders === 'boolean'
+        ? { canCreateLeaders: res.user.canCreateLeaders }
+        : existing?.canCreateLeaders !== undefined
+          ? { canCreateLeaders: existing.canCreateLeaders }
+          : {}),
     });
   }
 
@@ -3599,6 +3713,39 @@ export async function aiManagerReassignLeadLeader(
       ok: true,
       lead: normalizeLead(res.lead),
       message: res.message || 'Prospecto reasignado de distribuidor correctamente.',
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function setLeaderCreationAuth(
+  accountId: string,
+  authorized: boolean
+): Promise<{
+  account: UserAccount;
+  authorizedLeaderCreatorIds: string[];
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      account: UserAccount;
+      authorizedLeaderCreatorIds?: string[];
+      state: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/leader-creation-auth`, {
+      method: 'PATCH',
+      body: JSON.stringify({ authorized }),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const authorizedLeaderCreatorIds = Array.isArray(res.authorizedLeaderCreatorIds)
+      ? res.authorizedLeaderCreatorIds
+      : normalizedState.settings?.processControls?.authorizedLeaderCreatorIds ?? [];
+    return {
+      account: res.account,
+      authorizedLeaderCreatorIds,
       state: normalizedState,
     };
   } finally {

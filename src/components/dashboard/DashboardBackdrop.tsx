@@ -217,6 +217,12 @@ const ROLE_DARK_AURAS: Record<
     orbTertiary: 'rgba(247, 220, 136, 0.18)',
     washTint: 'rgba(200, 150, 46, 0.19)',
   },
+  lider: {
+    orbPrimary: 'rgba(124, 58, 237, 0.26)',
+    orbSecondary: 'rgba(196, 181, 253, 0.18)',
+    orbTertiary: 'rgba(91, 33, 182, 0.20)',
+    washTint: 'rgba(124, 58, 237, 0.18)',
+  },
   admin: {
     orbPrimary: 'rgba(185, 28, 28, 0.22)',
     orbSecondary: 'rgba(244, 202, 115, 0.14)',
@@ -248,6 +254,7 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
 
   const isGateway = role === 'gateway';
   const isAiManager = role === 'ai_manager';
+  const isLider = role === 'lider';
   const isVault = stage === 'filter2_pin';
   const isObsidian = surfaceTheme === 'obsidian-marble';
   const isRoyalBlue = surfaceTheme === 'royal-blue';
@@ -260,13 +267,27 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
     ? {
         backdropWash: isAiManager
           ? `radial-gradient(ellipse 82% 62% at 16% 14%, rgba(232, 189, 85, 0.22) 0%, transparent 56%), radial-gradient(ellipse 74% 58% at 84% 84%, rgba(200, 150, 46, 0.16) 0%, transparent 58%), linear-gradient(155deg, #090806 0%, #14110B 48%, #0B0907 100%)`
-          : `radial-gradient(ellipse 80% 60% at 16% 14%, ${darkAura.washTint} 0%, transparent 56%), radial-gradient(ellipse 70% 55% at 84% 84%, rgba(244, 202, 115, 0.10) 0%, transparent 58%), linear-gradient(155deg, #08080A 0%, #111015 48%, #0A090C 100%)`,
+          : isLider
+            ? `radial-gradient(ellipse 82% 62% at 16% 14%, rgba(124, 58, 237, 0.22) 0%, transparent 56%), radial-gradient(ellipse 74% 58% at 84% 84%, rgba(196, 181, 253, 0.13) 0%, transparent 58%), linear-gradient(155deg, #09070F 0%, #140F21 48%, #0B0812 100%)`
+            : `radial-gradient(ellipse 80% 60% at 16% 14%, ${darkAura.washTint} 0%, transparent 56%), radial-gradient(ellipse 70% 55% at 84% 84%, rgba(244, 202, 115, 0.10) 0%, transparent 58%), linear-gradient(155deg, #08080A 0%, #111015 48%, #0A090C 100%)`,
         orbPrimary: darkAura.orbPrimary,
         orbSecondary: darkAura.orbSecondary,
         orbTertiary: darkAura.orbTertiary,
-        ringStroke: isAiManager ? 'rgba(245, 214, 123, 0.44)' : 'rgba(244, 202, 115, 0.30)',
-        glowRgba: isAiManager ? 'rgba(232, 189, 85, 0.34)' : 'rgba(244, 202, 115, 0.24)',
-        dotColor: isAiManager ? 'rgba(245, 214, 123, 0.11)' : 'rgba(244, 202, 115, 0.08)',
+        ringStroke: isAiManager
+          ? 'rgba(245, 214, 123, 0.44)'
+          : isLider
+            ? 'rgba(196, 181, 253, 0.38)'
+            : 'rgba(244, 202, 115, 0.30)',
+        glowRgba: isAiManager
+          ? 'rgba(232, 189, 85, 0.34)'
+          : isLider
+            ? 'rgba(139, 92, 246, 0.30)'
+            : 'rgba(244, 202, 115, 0.24)',
+        dotColor: isAiManager
+          ? 'rgba(245, 214, 123, 0.11)'
+          : isLider
+            ? 'rgba(196, 181, 253, 0.10)'
+            : 'rgba(244, 202, 115, 0.08)',
       }
     : isRoyalBlue
       ? {

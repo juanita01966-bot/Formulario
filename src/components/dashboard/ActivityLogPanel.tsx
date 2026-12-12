@@ -41,7 +41,7 @@ interface ActivityLogPanelProps {
   onJumpToLead?: (leadId: string) => void;
 }
 
-type RoleFilter = 'all' | 'ai_manager' | 'vendedor' | 'telemarketing' | 'admin' | 'public';
+type RoleFilter = 'all' | 'ai_manager' | 'lider' | 'admin' | 'vendedor' | 'telemarketing' | 'public';
 type CategoryFilter = 'all' | ActivityLogCategory;
 
 const PAGE_SIZE = 15;
@@ -87,6 +87,10 @@ const ROLE_META: Record<
     label: 'AI Manager',
     chipClass:
       'border-[#F5D67B]/60 bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-xs',
+  },
+  lider: {
+    label: 'Propietario',
+    chipClass: 'border-violet-200 bg-violet-50 text-[#5B21B6]',
   },
   admin: {
     label: 'Distribuidor',
@@ -281,6 +285,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
     const roleCounts: Record<RoleFilter, number> = {
       all: sortedLogs.length,
       ai_manager: 0,
+      lider: 0,
       vendedor: 0,
       telemarketing: 0,
       admin: 0,
@@ -293,6 +298,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
       if (isSameLocalDay(entry.createdAt, now)) todayCount += 1;
       if (
         entry.actorRole === 'ai_manager' ||
+        entry.actorRole === 'lider' ||
         entry.actorRole === 'vendedor' ||
         entry.actorRole === 'telemarketing' ||
         entry.actorRole === 'admin' ||
@@ -563,16 +569,19 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                 ...(isAiManager
                   ? [{ id: 'ai_manager' as const, label: 'AI Manager', count: stats.roleCounts.ai_manager }]
                   : []),
+                { id: 'lider', label: 'Propietario', count: stats.roleCounts.lider },
+                { id: 'admin', label: 'Distribuidor', count: stats.roleCounts.admin },
                 { id: 'vendedor', label: 'Vendedor', count: stats.roleCounts.vendedor },
                 { id: 'telemarketing', label: 'Telemarketing', count: stats.roleCounts.telemarketing },
-                { id: 'admin', label: 'Distribuidor', count: stats.roleCounts.admin },
                 { id: 'public', label: 'Público', count: stats.roleCounts.public },
               ] as Array<{ id: RoleFilter; label: string; count: number }>
             ).map((pill) => {
               const active = roleFilter === pill.id;
               const isAiPill = pill.id === 'ai_manager';
+              const isLiderPill = pill.id === 'lider';
               const isRankPill =
                 pill.id === 'ai_manager' ||
+                pill.id === 'lider' ||
                 pill.id === 'vendedor' ||
                 pill.id === 'telemarketing' ||
                 pill.id === 'admin';
@@ -589,10 +598,14 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                     active
                       ? isAiPill
                         ? 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border-[#F5D67B]/60 shadow-sm'
-                        : 'bg-gradient-to-r from-[#8B0018] to-[#B91C1C] text-white border-white/25 shadow-sm'
+                        : isLiderPill
+                          ? 'bg-gradient-to-r from-[#4C1D95] via-[#6D28D9] to-[#7C3AED] text-white border-[#DDD6FE]/50 shadow-sm'
+                          : 'bg-gradient-to-r from-[#8B0018] to-[#B91C1C] text-white border-white/25 shadow-sm'
                       : isAiPill
                         ? 'border-[#C8962E]/35 bg-amber-50 text-[#8A5610] hover:bg-amber-100'
-                        : 'border-slate-200 bg-white/65 text-slate-700 hover:bg-white'
+                        : isLiderPill
+                          ? 'border-violet-300/70 bg-violet-50 text-[#5B21B6] hover:bg-violet-100'
+                          : 'border-slate-200 bg-white/65 text-slate-700 hover:bg-white'
                   }`}
                 >
                   {isAiPill && <Crown className="h-3 w-3 shrink-0" />}
@@ -761,6 +774,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
               const { relative, formatted } = formatActivityTimestamp(entry.createdAt);
               const isRoleWithSvg =
                 entry.actorRole === 'ai_manager' ||
+                entry.actorRole === 'lider' ||
                 entry.actorRole === 'admin' ||
                 entry.actorRole === 'telemarketing' ||
                 entry.actorRole === 'vendedor';

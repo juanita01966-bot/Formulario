@@ -213,12 +213,38 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     settingsBusy ||
     securityBusy;
 
-  const isElevated = userRole === 'admin' || userRole === 'ai_manager';
+  const isElevated = userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager';
+
+  const currentAccountCanCreateLeaders = useMemo(() => {
+    if (userRole === 'ai_manager') return true;
+    if (userRole !== 'lider') return false;
+    const uid = currentUser?.userId;
+    if (!uid) return false;
+    const authorizedIds = appState.settings.processControls?.authorizedLeaderCreatorIds;
+    if (Array.isArray(authorizedIds) && authorizedIds.includes(uid)) return true;
+    const selfAcc = accounts.find((a) => a.id === uid);
+    return Boolean(selfAcc?.canCreateLeaders);
+  }, [
+    userRole,
+    currentUser?.userId,
+    appState.settings.processControls?.authorizedLeaderCreatorIds,
+    accounts,
+  ]);
 
   const securityAlerts = useMemo(
     () => (isElevated && Array.isArray(appState.securityAlerts) ? appState.securityAlerts : []),
     [isElevated, appState.securityAlerts]
   );
+
+  // Keep browser tab title synced with QR Ciprian brand while inside dashboard
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevTitle = document.title;
+    document.title = 'QR Ciprian · The Ciprian Company';
+    return () => {
+      document.title = prevTitle;
+    };
+  }, []);
 
   // Keep client-side DevTools / context-menu security guard synced with live AI Manager process controls
   useEffect(() => {
@@ -258,7 +284,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const hydrateAfterAuth = async (role: UserRole) => {
     const fresh = await fetchAppState();
     onStateChange(fresh.state);
-    if (role === 'admin' || role === 'ai_manager') {
+    if (role === 'admin' || role === 'lider' || role === 'ai_manager') {
       if (Array.isArray(fresh.state.accounts) && fresh.state.accounts.length > 0) {
         setAccountsFallback(fresh.state.accounts);
       } else {
@@ -278,9 +304,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setActiveTab('overview');
     } else if (userRole === 'telemarketing' && activeTab !== 'overview') {
       setActiveTab('overview');
-    } else if (userRole === 'admin' && activeTab === 'ai_control') {
+    } else if ((userRole === 'admin' || userRole === 'lider') && activeTab === 'ai_control') {
       setActiveTab('overview');
-    } else if ((userRole === 'admin' || userRole === 'ai_manager') && activeTab === 'embajadores') {
+    } else if (
+      (userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') &&
+      activeTab === 'embajadores'
+    ) {
       setActiveTab('referrals');
       setReferralsSubTab('embajadores');
     }
@@ -309,7 +338,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           const fresh = await fetchAppState();
           if (!cancelled) {
             onStateChange(fresh.state);
-            if (resolvedRole === 'admin' || resolvedRole === 'ai_manager') {
+            if (resolvedRole === 'admin' || resolvedRole === 'lider' || resolvedRole === 'ai_manager') {
               if (Array.isArray(fresh.state.accounts) && fresh.state.accounts.length > 0) {
                 setAccountsFallback(fresh.state.accounts);
               } else {
@@ -343,7 +372,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setPasswordInput('');
       setAuthLoading(false);
       setLockoutSeconds(0);
-      setAuthError(detail?.message || 'Tu sesión fue cerrada por un distribuidor.');
+      setAuthError(detail?.message || 'Tu sesión fue cerrada por seguridad.');
       setSecurityStage('filter1_credentials');
     };
     window.addEventListener(DSB_SESSION_REVOKED_EVENT, handleSessionRevoked);
@@ -1265,6 +1294,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   if (securityStage !== 'authenticated') {
     const isFilter2 = securityStage === 'filter2_pin';
+    const isLiderFilter2 = isFilter2 && userRole === 'lider';
     const isAiChallenge = securityStage === 'filter2_security_question';
     const dialRotation = pinInput.length * 45;
     const slotCount = Math.max(4, pinInput.length);
@@ -1275,7 +1305,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         data-dsb-surface={surfaceTheme}
       >
         <DashboardBackdrop
-          role={isAiChallenge ? 'ai_manager' : isFilter2 ? 'admin' : 'gateway'}
+          role={isAiChallenge ? 'ai_manager' : isFilter2 ? (isLiderFilter2 ? 'lider' : 'admin') : 'gateway'}
           stage={isAiChallenge ? 'filter2_pin' : securityStage}
           surfaceTheme={surfaceTheme}
         />
@@ -1286,14 +1316,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
           className="relative z-10 w-full max-w-[440px]"
         >
-          {/* Ambient halo behind entrance gateway / Imperial Gold AI Vault / Crimson Admin Vault */}
+          {/* Ambient halo behind entrance gateway / Imperial Gold AI Vault / Violet Propietario Vault / Crimson Distribuidor Vault */}
           <div
             className={`pointer-events-none hidden sm:block -inset-2 absolute rounded-[40px] blur-2xl transition-all duration-500 ${
               isAiChallenge
                 ? 'bg-gradient-to-br from-[#D4A437]/40 via-[#F7DC88]/22 to-[#1A1305]/55 opacity-95'
-                : isFilter2
-                  ? 'bg-gradient-to-br from-[#5C0A17]/34 via-[#C8A24A]/18 to-[#121015]/50 opacity-85'
-                  : 'bg-gradient-to-br from-[#D4AF37]/16 via-[#E6C677]/12 to-[#121015]/32 opacity-75'
+                : isLiderFilter2
+                  ? 'bg-gradient-to-br from-[#5B21B6]/42 via-[#A78BFA]/22 to-[#130C24]/55 opacity-90'
+                  : isFilter2
+                    ? 'bg-gradient-to-br from-[#5C0A17]/34 via-[#C8A24A]/18 to-[#121015]/50 opacity-85'
+                    : 'bg-gradient-to-br from-[#D4AF37]/16 via-[#E6C677]/12 to-[#121015]/32 opacity-75'
             }`}
           />
 
@@ -1302,9 +1334,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             className={`relative overflow-hidden rounded-[24px] sm:rounded-[34px] text-[#F5F2EB] backdrop-blur-2xl p-4 sm:p-8 transition-all duration-500 ${
               isAiChallenge
                 ? 'bg-[#171105]/92 border border-[#F5D67B]/48 shadow-[0_32px_74px_-16px_rgba(0,0,0,0.85),0_12px_36px_-10px_rgba(200,150,46,0.45),inset_0_1px_0_rgba(255,244,200,0.34)]'
-                : isFilter2
-                  ? 'bg-[#140E12]/90 border border-[#C8A24A]/34 shadow-[0_30px_70px_-18px_rgba(0,0,0,0.82),0_10px_30px_-12px_rgba(92,10,23,0.44),inset_0_1px_0_rgba(230,198,119,0.22)]'
-                  : 'bg-[#121015]/88 border border-[#D4AF37]/28 shadow-[0_32px_72px_-18px_rgba(0,0,0,0.78),0_10px_28px_-12px_rgba(212,175,55,0.14),inset_0_1px_0_rgba(255,255,255,0.14)]'
+                : isLiderFilter2
+                  ? 'bg-[#130D21]/92 border border-[#C4B5FD]/38 shadow-[0_30px_70px_-18px_rgba(0,0,0,0.84),0_10px_32px_-12px_rgba(109,40,217,0.48),inset_0_1px_0_rgba(221,214,254,0.24)]'
+                  : isFilter2
+                    ? 'bg-[#140E12]/90 border border-[#C8A24A]/34 shadow-[0_30px_70px_-18px_rgba(0,0,0,0.82),0_10px_30px_-12px_rgba(92,10,23,0.44),inset_0_1px_0_rgba(230,198,119,0.22)]'
+                    : 'bg-[#121015]/88 border border-[#D4AF37]/28 shadow-[0_32px_72px_-18px_rgba(0,0,0,0.78),0_10px_28px_-12px_rgba(212,175,55,0.14),inset_0_1px_0_rgba(255,255,255,0.14)]'
             }`}
           >
             {/* Top sculpted luxury foil hairline */}
@@ -1312,9 +1346,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               className={`absolute inset-x-0 top-0 h-[2px] ${
                 isAiChallenge
                   ? 'bg-gradient-to-r from-[#5A3B08] via-[#F7DC88] to-[#5A3B08] opacity-100'
-                  : isFilter2
-                    ? 'bg-gradient-to-r from-[#5C0A17] via-[#C8A24A] to-[#5C0A17] opacity-95'
-                    : 'bg-gradient-to-r from-transparent via-[#E6C677] to-transparent opacity-90'
+                  : isLiderFilter2
+                    ? 'bg-gradient-to-r from-[#4C1D95] via-[#C4B5FD] to-[#4C1D95] opacity-95'
+                    : isFilter2
+                      ? 'bg-gradient-to-r from-[#5C0A17] via-[#C8A24A] to-[#5C0A17] opacity-95'
+                      : 'bg-gradient-to-r from-transparent via-[#E6C677] to-transparent opacity-90'
               }`}
             />
 
@@ -1323,9 +1359,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               className={`pointer-events-none absolute inset-2 sm:inset-2.5 rounded-[18px] sm:rounded-[26px] border ${
                 isAiChallenge
                   ? 'border-[#F5D67B]/26'
-                  : isFilter2
-                    ? 'border-[#C8A24A]/16'
-                    : 'border-[#E6C677]/12'
+                  : isLiderFilter2
+                    ? 'border-[#C4B5FD]/22'
+                    : isFilter2
+                      ? 'border-[#C8A24A]/16'
+                      : 'border-[#E6C677]/12'
               }`}
             />
 
@@ -1334,9 +1372,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               className={`pointer-events-none absolute inset-0 ${
                 isAiChallenge
                   ? 'bg-[radial-gradient(ellipse_at_top,_rgba(247,220,136,0.20),_transparent_58%)]'
-                  : isFilter2
-                    ? 'bg-[radial-gradient(ellipse_at_top,_rgba(200,162,74,0.13),_transparent_56%)]'
-                    : 'bg-[radial-gradient(ellipse_at_top,_rgba(230,198,119,0.11),_transparent_56%)]'
+                  : isLiderFilter2
+                    ? 'bg-[radial-gradient(ellipse_at_top,_rgba(167,139,250,0.18),_transparent_56%)]'
+                    : isFilter2
+                      ? 'bg-[radial-gradient(ellipse_at_top,_rgba(200,162,74,0.13),_transparent_56%)]'
+                      : 'bg-[radial-gradient(ellipse_at_top,_rgba(230,198,119,0.11),_transparent_56%)]'
               }`}
             />
 
@@ -1395,7 +1435,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                     <div>
                       <h1 className="font-serif text-xl sm:text-[26px] font-bold tracking-tight text-[#F5F2EB]">
-                        Dashboard Operativo
+                        QR Ciprian
                       </h1>
                       <div className="mt-1 sm:mt-1.5 flex items-center justify-center gap-2 sm:gap-2.5">
                         <span className="h-px w-6 sm:w-7 bg-gradient-to-r from-transparent to-[#D4AF37]/55" />
@@ -1511,24 +1551,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="relative z-10 space-y-2.5 sm:space-y-4 text-center"
                   autoComplete="off"
                 >
-                  {/* Free-floating Centered Distribuidor Sovereign Rank */}
+                  {/* Free-floating Centered Propietario / Distribuidor Sovereign Rank */}
                   <div className="flex justify-center">
-                    <span className="inline-flex items-center justify-center gap-2.5 text-[#E9D7B0]">
+                    <span
+                      className={`inline-flex items-center justify-center gap-2.5 ${
+                        isLiderFilter2 ? 'text-[#DDD6FE]' : 'text-[#E9D7B0]'
+                      }`}
+                    >
                       <RoleSymbolSvg
-                        role="admin"
-                        className="h-7 w-7 sm:h-8 sm:w-8 drop-shadow-[0_3px_10px_rgba(200,162,74,0.35)]"
+                        role={isLiderFilter2 ? 'lider' : 'admin'}
+                        className={`h-7 w-7 sm:h-8 sm:w-8 ${
+                          isLiderFilter2
+                            ? 'drop-shadow-[0_3px_12px_rgba(139,92,246,0.48)]'
+                            : 'drop-shadow-[0_3px_10px_rgba(200,162,74,0.35)]'
+                        }`}
                         animated={false}
                       />
                       <span className="font-role-fraktur text-xl sm:text-2xl font-normal leading-none">
-                        Distribuidor
+                        {isLiderFilter2 ? 'Propietario' : 'Distribuidor'}
                       </span>
-                      <span className="text-xs font-bold tracking-[0.12em] uppercase text-[#E9D7B0]/85">
+                      <span
+                        className={`text-xs font-bold tracking-[0.12em] uppercase ${
+                          isLiderFilter2 ? 'text-[#DDD6FE]/85' : 'text-[#E9D7B0]/85'
+                        }`}
+                      >
                         · 2FA
                       </span>
                     </span>
                   </div>
 
-                  {/* Rotating Combination Safe Dial (Brushed Crimson + Champagne Gold) */}
+                  {/* Rotating Combination Safe Dial (Royal Violet for Propietario / Brushed Crimson for Distribuidor) */}
                   <div className="relative mx-auto flex h-[76px] w-[76px] sm:h-28 sm:w-28 items-center justify-center">
                     <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full opacity-60">
                       <circle
@@ -1536,21 +1588,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         cy="60"
                         r="56"
                         fill="none"
-                        stroke="#C8A24A"
+                        stroke={isLiderFilter2 ? '#C4B5FD' : '#C8A24A'}
                         strokeOpacity="0.55"
                         strokeWidth="1.2"
                         strokeDasharray="2 4"
                       />
                     </svg>
-                    <div className="absolute inset-1.5 sm:inset-2 rounded-full bg-gradient-to-b from-[#332E36] via-[#1C1920] to-[#100E13] border-[3px] border-[#C8A24A]/45 shadow-[inset_0_4px_12px_rgba(0,0,0,0.85),0_12px_28px_rgba(92,10,23,0.42)]" />
+                    <div
+                      className={`absolute inset-1.5 sm:inset-2 rounded-full bg-gradient-to-b from-[#332E36] via-[#1C1920] to-[#100E13] border-[3px] ${
+                        isLiderFilter2
+                          ? 'border-[#C4B5FD]/45 shadow-[inset_0_4px_12px_rgba(0,0,0,0.85),0_12px_28px_rgba(91,33,182,0.46)]'
+                          : 'border-[#C8A24A]/45 shadow-[inset_0_4px_12px_rgba(0,0,0,0.85),0_12px_28px_rgba(92,10,23,0.42)]'
+                      }`}
+                    />
                     <motion.div
                       animate={{ rotate: dialRotation }}
                       transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                      className="relative flex h-12 w-12 sm:h-[70px] sm:w-[70px] items-center justify-center rounded-full bg-gradient-to-br from-[#8B1528] via-[#5C0A17] to-[#2B060C] border border-[#C8A24A]/60 shadow-[0_6px_20px_rgba(92,10,23,0.5)]"
+                      className={`relative flex h-12 w-12 sm:h-[70px] sm:w-[70px] items-center justify-center rounded-full border ${
+                        isLiderFilter2
+                          ? 'bg-gradient-to-br from-[#7C3AED] via-[#5B21B6] to-[#2E1065] border-[#DDD6FE]/60 shadow-[0_6px_20px_rgba(109,40,217,0.52)]'
+                          : 'bg-gradient-to-br from-[#8B1528] via-[#5C0A17] to-[#2B060C] border-[#C8A24A]/60 shadow-[0_6px_20px_rgba(92,10,23,0.5)]'
+                      }`}
                     >
-                      <span className="absolute -top-1 sm:-top-1.5 h-2.5 sm:h-3 w-1.5 rounded-full bg-[#E9CA7A] shadow" />
-                      <div className="h-7 w-7 sm:h-9 sm:w-9 rounded-full bg-[#140E12] border border-[#C8A24A]/40 flex items-center justify-center shadow-inner">
-                        <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#C84356] shadow-[0_0_8px_rgba(200,67,86,0.75)]" />
+                      <span
+                        className={`absolute -top-1 sm:-top-1.5 h-2.5 sm:h-3 w-1.5 rounded-full shadow ${
+                          isLiderFilter2 ? 'bg-[#DDD6FE]' : 'bg-[#E9CA7A]'
+                        }`}
+                      />
+                      <div
+                        className={`h-7 w-7 sm:h-9 sm:w-9 rounded-full bg-[#140E12] border flex items-center justify-center shadow-inner ${
+                          isLiderFilter2 ? 'border-[#C4B5FD]/45' : 'border-[#C8A24A]/40'
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full ${
+                            isLiderFilter2
+                              ? 'bg-[#A78BFA] shadow-[0_0_8px_rgba(167,139,250,0.85)]'
+                              : 'bg-[#C84356] shadow-[0_0_8px_rgba(200,67,86,0.75)]'
+                          }`}
+                        />
                       </div>
                     </motion.div>
                   </div>
@@ -1558,10 +1634,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div>
                     <h2 className="font-serif text-lg sm:text-2xl font-bold text-[#F5F2EB] tracking-wide">
                       Caja Fuerte · PIN de{' '}
-                      <span className="font-role-fraktur font-normal">Distribuidor</span>
+                      <span className="font-role-fraktur font-normal">
+                        {isLiderFilter2 ? 'Propietario' : 'Distribuidor'}
+                      </span>
                     </h2>
                     <p className="text-[11.5px] sm:text-xs text-[#D5CFC4] mt-0.5">
-                      Marca la combinación numérica de Distribuidor para ingresar.
+                      {isLiderFilter2
+                        ? 'Marca la combinación numérica de Propietario para ingresar.'
+                        : 'Marca la combinación numérica de Distribuidor para ingresar.'}
                     </p>
                   </div>
 
@@ -1657,7 +1737,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <button
                     type="submit"
                     disabled={authLoading || lockoutSeconds > 0 || pinInput.length < 4}
-                    className="relative w-full min-h-[44px] sm:min-h-[48px] overflow-hidden rounded-full bg-gradient-to-r from-[#5C0A17] via-[#8B1528] to-[#5C0A17] py-2.5 sm:py-3.5 text-sm font-bold tracking-wide text-[#F5F2EB] shadow-[0_14px_28px_-8px_rgba(92,10,23,0.58),inset_0_1px_0_rgba(233,202,122,0.3)] border border-[#C8A24A]/42 hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-45"
+                    className={`relative w-full min-h-[44px] sm:min-h-[48px] overflow-hidden rounded-full py-2.5 sm:py-3.5 text-sm font-bold tracking-wide text-[#F5F2EB] border hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-45 ${
+                      isLiderFilter2
+                        ? 'bg-gradient-to-r from-[#4C1D95] via-[#7C3AED] to-[#4C1D95] shadow-[0_14px_28px_-8px_rgba(91,33,182,0.58),inset_0_1px_0_rgba(221,214,254,0.32)] border-[#C4B5FD]/45'
+                        : 'bg-gradient-to-r from-[#5C0A17] via-[#8B1528] to-[#5C0A17] shadow-[0_14px_28px_-8px_rgba(92,10,23,0.58),inset_0_1px_0_rgba(233,202,122,0.3)] border-[#C8A24A]/42'
+                    }`}
                   >
                     <span className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
                     <span className="relative">
@@ -2249,6 +2333,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onUpdateEvent={handleUpdateEvent}
                     onDeleteEvent={handleDeleteEvent}
                     onDeleteLead={handleDeleteLead}
+                    onStateChange={onStateChange}
                     onBusyChange={setProspectsBusy}
                   />
                 </motion.div>
@@ -2372,10 +2457,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     currentUserId={currentUser?.userId}
                     currentUsername={currentUser?.username}
                     currentDisplayName={currentUser?.displayName}
+                    canCreateLeaders={currentAccountCanCreateLeaders}
+                    authorizedLeaderCreatorIds={
+                      appState.settings.processControls?.authorizedLeaderCreatorIds ?? []
+                    }
                     openCreateAdminSignal={createAdminSignal}
                     onGoToAiControl={
                       userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
                     }
+                    onStateChange={onStateChange}
                     onCreateAccount={handleCreateAccount}
                     onUpdateAccount={handleUpdateAccount}
                     onUpdateAccountPassword={handleUpdateAccountPassword}
@@ -2509,6 +2599,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <MasterResetModal
           open={masterResetOpen}
           bypassPassword={userRole === 'ai_manager'}
+          userRole={userRole}
           onClose={() => setMasterResetOpen(false)}
           onConfirmReset={handleConfirmMasterReset}
         />

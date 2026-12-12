@@ -186,8 +186,11 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   const leaderAccounts = useMemo(() => {
     const src = allAccounts ?? accounts;
     return src
-      .filter((acc) => acc.role === 'admin')
-      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+      .filter((acc) => acc.role === 'lider' || acc.role === 'admin')
+      .sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'lider' ? -1 : 1;
+        return a.displayName.localeCompare(b.displayName, 'es');
+      });
   }, [allAccounts, accounts]);
 
   // Compute appointment counts per date from scoped scheduled leads for calendar glow indicators
@@ -321,10 +324,10 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
   const leaderSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
-      { value: 'all', label: `Todos los Distribuidores (${leaderAccounts.length})` },
+      { value: 'all', label: `Todos los Propietarios y Dist. (${leaderAccounts.length})` },
       ...leaderAccounts.map((acc) => ({
         value: acc.id,
-        label: `${acc.displayName} (${acc.username})${acc.active ? '' : ' · Inactivo'}`,
+        label: `[${acc.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${acc.displayName} (${acc.username})${acc.active ? '' : ' · Inactivo'}`,
       })),
     ],
     [leaderAccounts]
@@ -501,17 +504,19 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 htmlFor="global-leader-filter"
                 className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0 flex items-center gap-1"
               >
-                <span className="font-role-fraktur text-sm font-normal">Distribuidor</span>:
+                <span className="font-role-fraktur text-sm font-normal">Propietario</span>
+                <span className="text-[10.5px] opacity-65">/</span>
+                <span className="font-role-fraktur text-sm font-normal">Dist.</span>:
               </label>
               <DsbSelect
                 id="global-leader-filter"
                 value={leaderFilter}
                 onChange={onLeaderFilterChange}
                 options={leaderSelectOptions}
-                ariaLabel="Filtrar por Distribuidor"
+                ariaLabel="Filtrar por Propietario o Distribuidor"
                 searchable={leaderAccounts.length > 5}
                 size="sm"
-                className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"
+                className="flex-1 min-w-0 xl:flex-none xl:w-[240px]"
               />
             </div>
           )}

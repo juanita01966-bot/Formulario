@@ -1280,7 +1280,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               >
                 <span className="inline-flex items-center gap-1.5 truncate">
                   <EyeOff className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Ocultas por Distribuidor</span>
+                  <span className="truncate">Ocultas por Propietario / Dist.</span>
                 </span>
                 <span
                   className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
@@ -1439,7 +1439,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                           >
                             <EyeOff className="h-3 w-3 shrink-0" />
                             <span className="break-words">
-                              Ocultada por Distribuidor: {hiddenByLabel}
+                              Ocultada por Propietario / Dist.: {hiddenByLabel}
                               {hiddenAtFormatted ? ` · ${hiddenAtFormatted}` : ''}
                             </span>
                           </span>
@@ -1463,15 +1463,17 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                             <span className="text-slate-500">Actor:</span>
                             <strong className="text-slate-900 break-words">
                               {alert.actorName ||
-                                (alert.actorRole === 'admin'
-                                  ? 'Distribuidor'
-                                  : alert.actorRole === 'ai_manager'
-                                    ? 'AI Manager'
-                                    : alert.actorRole === 'vendedor'
-                                      ? 'Vendedor'
-                                      : alert.actorRole === 'telemarketing'
-                                        ? 'Telemarketing'
-                                        : alert.actorRole)}
+                                (alert.actorRole === 'lider'
+                                  ? 'Propietario'
+                                  : alert.actorRole === 'admin'
+                                    ? 'Distribuidor'
+                                    : alert.actorRole === 'ai_manager'
+                                      ? 'AI Manager'
+                                      : alert.actorRole === 'vendedor'
+                                        ? 'Vendedor'
+                                        : alert.actorRole === 'telemarketing'
+                                          ? 'Telemarketing'
+                                          : alert.actorRole)}
                             </strong>
                             {alert.actorTag && (
                               <span className="font-mono text-[10px] text-slate-600 break-all">

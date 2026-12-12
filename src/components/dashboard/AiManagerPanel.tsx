@@ -62,6 +62,7 @@ import {
   downloadSystemBackup,
   fetchAiSecurityQuestions,
   fetchSystemHealth,
+  setLeaderCreationAuth,
   updateAiSecurityQuestions,
   updateProcessControlsRemote,
 } from '../../services/storeClient';
@@ -89,7 +90,7 @@ type AiSubTab =
   | 'embajadores_transfer'
   | 'monitoring'
   | 'my_account';
-type AccountFilterRole = 'all' | 'admin' | 'vendedor' | 'telemarketing';
+type AccountFilterRole = 'all' | 'lider' | 'admin' | 'vendedor' | 'telemarketing';
 
 interface ControlToggleItem {
   key: keyof Pick<
@@ -172,6 +173,11 @@ function getRoleBadgeMeta(role: UserRole): { label: string; className: string } 
         label: 'AI Manager',
         className: 'text-[#8A5610]',
       };
+    case 'lider':
+      return {
+        label: 'Propietario',
+        className: 'text-[#6D28D9]',
+      };
     case 'admin':
       return {
         label: 'Distribuidor',
@@ -228,6 +234,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [roleFilter, setRoleFilter] = useState<AccountFilterRole>('all');
   const [otherAccountsPage, setOtherAccountsPage] = useState(1);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
   const [revealedPasswords, setRevealedPasswords] = useState<
     Record<string, { password: string | null; captured: boolean }>
   >({});
@@ -252,8 +259,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [savingEditCreds, setSavingEditCreds] = useState(false);
 
-  // Quick Create Admin Modal (ZERO password confirmation)
+  // Quick Create Propietario / Distribuidor Modal (ZERO password confirmation)
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
+  const [newAdminRole, setNewAdminRole] = useState<'lider' | 'admin'>('lider');
   const [newAdminUsername, setNewAdminUsername] = useState('');
   const [newAdminDisplayName, setNewAdminDisplayName] = useState('');
   const [newAdminTag, setNewAdminTag] = useState('');
@@ -416,34 +424,67 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     return accounts.length > 0 ? accounts : appState.accounts ?? [];
   }, [accounts, appState.accounts]);
 
+  const authorizedLeaderCreatorIds = useMemo(
+    () =>
+      Array.isArray(currentControls.authorizedLeaderCreatorIds)
+        ? currentControls.authorizedLeaderCreatorIds
+        : [],
+    [currentControls.authorizedLeaderCreatorIds]
+  );
+
+  // Organization root accounts: both Propietarios ('lider') and Distribuidores ('admin')
   const adminAccounts = useMemo(
-    () => allAccounts.filter((acc) => acc.role === 'admin'),
+    () =>
+      allAccounts
+        .filter((acc) => acc.role === 'lider' || acc.role === 'admin')
+        .sort((a, b) => {
+          if (a.role !== b.role) return a.role === 'lider' ? -1 : 1;
+          return a.displayName.localeCompare(b.displayName, 'es', { sensitivity: 'base' });
+        }),
     [allAccounts]
   );
 
-  const leaderNameById = useMemo(() => {
-    const map = new Map<string, string>();
+  const leaderMetaById = useMemo(() => {
+    const map = new Map<string, { name: string; role: 'lider' | 'admin' }>();
     for (const acc of adminAccounts) {
-      map.set(acc.id, acc.displayName || acc.username);
+      map.set(acc.id, {
+        name: acc.displayName || acc.username,
+        role: acc.role === 'lider' ? 'lider' : 'admin',
+      });
     }
     return map;
   }, [adminAccounts]);
 
+  const leaderNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [id, meta] of leaderMetaById.entries()) {
+      map.set(id, meta.name);
+    }
+    return map;
+  }, [leaderMetaById]);
+
   const resolveAccountLeaderName = useCallback(
-    (acc: UserAccount): { label: string; isGlobal: boolean; isUnassigned: boolean } => {
+    (
+      acc: UserAccount
+    ): { label: string; leaderRole: 'lider' | 'admin'; isGlobal: boolean; isUnassigned: boolean } => {
+      const meta = acc.leaderAccountId ? leaderMetaById.get(acc.leaderAccountId) : undefined;
       if (acc.leaderName?.trim()) {
-        return { label: acc.leaderName.trim(), isGlobal: false, isUnassigned: false };
+        return {
+          label: acc.leaderName.trim(),
+          leaderRole: meta?.role ?? 'admin',
+          isGlobal: false,
+          isUnassigned: false,
+        };
       }
-      if (acc.leaderAccountId) {
-        const found = leaderNameById.get(acc.leaderAccountId);
-        if (found) return { label: found, isGlobal: false, isUnassigned: false };
+      if (meta) {
+        return { label: meta.name, leaderRole: meta.role, isGlobal: false, isUnassigned: false };
       }
       if (acc.role === 'telemarketing') {
-        return { label: 'Global (Todos)', isGlobal: true, isUnassigned: false };
+        return { label: 'Global (Todos)', leaderRole: 'admin', isGlobal: true, isUnassigned: false };
       }
-      return { label: 'Sin asignar', isGlobal: false, isUnassigned: true };
+      return { label: 'Sin asignar', leaderRole: 'admin', isGlobal: false, isUnassigned: true };
     },
-    [leaderNameById]
+    [leaderMetaById]
   );
 
   const leaderHierarchyStats = useMemo(() => {
@@ -498,10 +539,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   }, [adminAccounts, allAccounts, appState.referrers, appState.leads]);
 
   const filteredAdmins = useMemo(() => {
-    if (roleFilter !== 'all' && roleFilter !== 'admin') return [];
+    if (roleFilter !== 'all' && roleFilter !== 'lider' && roleFilter !== 'admin') return [];
+    const roleMatched =
+      roleFilter === 'lider'
+        ? adminAccounts.filter((acc) => acc.role === 'lider')
+        : roleFilter === 'admin'
+          ? adminAccounts.filter((acc) => acc.role === 'admin')
+          : adminAccounts;
     const q = accountSearch.trim().toLowerCase();
-    if (!q) return adminAccounts;
-    return adminAccounts.filter(
+    if (!q) return roleMatched;
+    return roleMatched.filter(
       (acc) =>
         acc.displayName.toLowerCase().includes(q) ||
         acc.username.toLowerCase().includes(q) ||
@@ -512,7 +559,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const filteredNonAdmins = useMemo(() => {
     const q = accountSearch.trim().toLowerCase();
     return allAccounts.filter((acc) => {
-      if (acc.role === 'admin' || acc.role === 'ai_manager') return false;
+      if (acc.role === 'lider' || acc.role === 'admin' || acc.role === 'ai_manager') return false;
       if (roleFilter !== 'all' && acc.role !== roleFilter) return false;
       if (!q) return true;
       return (
@@ -531,17 +578,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   }, [filteredNonAdmins, otherAccountsPage, totalNonAdminPages]);
 
   const roleCounts = useMemo(() => {
+    let liders = 0;
     let admins = 0;
     let vendedores = 0;
     let telemarketing = 0;
     let aiManagers = 0;
     for (const acc of allAccounts) {
-      if (acc.role === 'admin') admins += 1;
+      if (acc.role === 'lider') liders += 1;
+      else if (acc.role === 'admin') admins += 1;
       else if (acc.role === 'vendedor') vendedores += 1;
       else if (acc.role === 'telemarketing') telemarketing += 1;
       else if (acc.role === 'ai_manager') aiManagers += 1;
     }
-    return { admins, vendedores, telemarketing, aiManagers };
+    return { liders, admins, vendedores, telemarketing, aiManagers };
   }, [allAccounts]);
 
   const vendedorAccounts = useMemo(() => {
@@ -970,21 +1019,51 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
+  const handleToggleLeaderCreationAuth = async (acc: UserAccount) => {
+    if (acc.role !== 'lider' || togglingLeaderAuthId) return;
+    const currentlyAuthorized = Boolean(
+      acc.canCreateLeaders || authorizedLeaderCreatorIds.includes(acc.id)
+    );
+    const nextAuthorized = !currentlyAuthorized;
+    setTogglingLeaderAuthId(acc.id);
+    try {
+      const res = await setLeaderCreationAuth(acc.id, nextAuthorized);
+      onStateUpdated(res.state);
+      showToast(
+        'success',
+        nextAuthorized
+          ? `${acc.displayName} autorizado para crear nuevas cuentas de Propietario.`
+          : `Permiso de creación de Propietarios bloqueado para ${acc.displayName}.`
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar la autorización para crear Propietarios.'
+      );
+    } finally {
+      setTogglingLeaderAuthId(null);
+    }
+  };
+
   const handleCreateAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingAdmin) return;
     const username = newAdminUsername.trim();
     const displayName = newAdminDisplayName.trim();
-    const tag = newAdminTag.trim().toUpperCase() || `DIST-${username.toUpperCase().slice(0, 8)}`;
+    const rolePrefix = newAdminRole === 'lider' ? 'LIDER' : 'DIST';
+    const roleTitle = newAdminRole === 'lider' ? 'Propietario' : 'Distribuidor';
+    const tag = newAdminTag.trim().toUpperCase() || `${rolePrefix}-${username.toUpperCase().slice(0, 8)}`;
     const password = newAdminPassword;
     const pin = newAdminPin.trim();
 
     if (!username || !displayName) {
-      showToast('error', 'Ingresa el usuario y nombre visible del Distribuidor.');
+      showToast('error', `Ingresa el usuario y nombre visible del ${roleTitle}.`);
       return;
     }
     if (password.length < 8) {
-      showToast('error', 'La contraseña del Distribuidor debe tener al menos 8 caracteres.');
+      showToast('error', `La contraseña del ${roleTitle} debe tener al menos 8 caracteres.`);
       return;
     }
     if (!/^\d{4,8}$/.test(pin)) {
@@ -998,7 +1077,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         masterPassword: '',
         username,
         displayName,
-        role: 'admin',
+        role: newAdminRole,
         tag,
         password,
         confirmPassword: password,
@@ -1017,12 +1096,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       setNewAdminTag('');
       setNewAdminPassword('');
       setNewAdminPin('');
-      showToast('success', `Distribuidor "${displayName}" creado sin contraseña maestra.`);
+      showToast('success', `${roleTitle} "${displayName}" creado sin contraseña maestra.`);
       void loadHealth();
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error ? err.message : 'No se pudo crear la cuenta de Distribuidor.'
+        err instanceof Error ? err.message : `No se pudo crear la cuenta de ${roleTitle}.`
       );
     } finally {
       setCreatingAdmin(false);
@@ -1170,6 +1249,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
   const healthCounts = health?.counts;
   const kpiCards = [
+    { label: 'Propietarios', value: healthCounts?.liders ?? roleCounts.liders },
     { label: 'Distribuidores', value: healthCounts?.admins ?? roleCounts.admins },
     { label: 'Vendedores', value: healthCounts?.vendedores ?? roleCounts.vendedores },
     { label: 'Telemarketing', value: healthCounts?.telemarketing ?? roleCounts.telemarketing },
@@ -1205,7 +1285,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     badge?: string | number;
   }> = [
     { id: 'public_controls', label: 'Control Público', icon: Sliders },
-    { id: 'admins_access', label: 'Distribuidores y Accesos', icon: Users, badge: roleCounts.admins },
+    {
+      id: 'admins_access',
+      label: 'Propietarios y Accesos',
+      icon: Users,
+      badge: roleCounts.liders + roleCounts.admins,
+    },
     {
       id: 'embajadores_transfer',
       label: 'Embajadores y Traspasos',
@@ -1533,6 +1618,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 {(
                   [
                     { id: 'all', label: `Todos (${allAccounts.filter((a) => a.role !== 'ai_manager').length})` },
+                    { id: 'lider', label: `Propietarios (${roleCounts.liders})` },
                     { id: 'admin', label: `Distribuidores (${roleCounts.admins})` },
                     { id: 'vendedor', label: `Vendedores (${roleCounts.vendedores})` },
                     { id: 'telemarketing', label: `TMK (${roleCounts.telemarketing})` },
@@ -1544,7 +1630,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     onClick={() => setRoleFilter(f.id)}
                     className={`min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border ${
                       roleFilter === f.id
-                        ? 'border-[#C8962E]/50 bg-[#C8962E]/18 text-[#8A5610]'
+                        ? f.id === 'lider'
+                          ? 'border-violet-500/55 bg-violet-500/18 text-[#6D28D9]'
+                          : 'border-[#C8962E]/50 bg-[#C8962E]/18 text-[#8A5610]'
                         : 'border-transparent bg-black/[0.04] text-[#6B5447] hover:bg-black/[0.08]'
                     }`}
                   >
@@ -1567,39 +1655,53 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setCreateAdminOpen(true)}
+                onClick={() => {
+                  setNewAdminRole('lider');
+                  setCreateAdminOpen(true);
+                }}
                 data-preserve-surface="true"
                 className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/50 hover:brightness-105 transition-all cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                Crear Distribuidor
+                Crear Propietario / Dist.
               </button>
             </div>
           </div>
 
-          {/* Prominent Leaders Section */}
-          {(roleFilter === 'all' || roleFilter === 'admin') && (
+          {/* Prominent Propietarios & Distribuidores Section */}
+          {(roleFilter === 'all' || roleFilter === 'lider' || roleFilter === 'admin') && (
             <div className="dsb-glass rounded-[22px] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <Crown className="h-4 w-4 text-[#8A5610]" />
                   <h3 className="font-serif text-base font-bold text-[#22150E]">
-                    Cuentas de Distribuidor ({filteredAdmins.length})
+                    {roleFilter === 'lider'
+                      ? `Cuentas de Propietario (${filteredAdmins.length})`
+                      : roleFilter === 'admin'
+                        ? `Cuentas de Distribuidor (${filteredAdmins.length})`
+                        : `Propietarios y Distribuidores (${filteredAdmins.length})`}
                   </h3>
                 </div>
                 <span className="text-[11px] font-semibold text-[#6B5447]">
-                  Control exclusivo AI Manager (Clave + PIN 2FA · Jerarquía aislada)
+                  Control exclusivo AI Manager (Clave + PIN 2FA · Permisos de Propietario · Jerarquía aislada)
                 </span>
               </div>
 
               {filteredAdmins.length === 0 ? (
                 <p className="text-xs text-[#6B5447] py-3 text-center">
-                  No se encontraron cuentas de Distribuidor con ese filtro.
+                  No se encontraron cuentas de Propietario o Distribuidor con ese filtro.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {filteredAdmins.map((admin) => {
+                    const isLiderAccount = admin.role === 'lider';
                     const isBusy = busyAccountId === admin.id;
+                    const isTogglingAuth = togglingLeaderAuthId === admin.id;
+                    const isAuthorizedCreator =
+                      isLiderAccount &&
+                      Boolean(
+                        admin.canCreateLeaders || authorizedLeaderCreatorIds.includes(admin.id)
+                      );
                     const hStats = leaderHierarchyStats.get(admin.id) || {
                       vendedores: 0,
                       telemarketing: 0,
@@ -1609,28 +1711,45 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     return (
                       <div
                         key={admin.id}
-                        className="dsb-glass-subtle min-w-0 max-w-full rounded-2xl border border-[#C8962E]/28 p-3.5 flex flex-col justify-between gap-3"
+                        className={`dsb-glass-subtle min-w-0 max-w-full rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                          isLiderAccount ? 'border-violet-500/35' : 'border-[#C8962E]/28'
+                        }`}
                       >
                         <div className="space-y-2.5 min-w-0">
                           <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
-                                <span className="text-sm font-bold text-[#22150E] break-words">
-                                  {admin.displayName}
-                                </span>
-                                <span
-                                  data-dsb-role-label="admin"
-                                  className="inline-flex items-center gap-1 font-role-fraktur text-[18px] leading-none text-[#8B0018]"
-                                >
-                                  Distribuidor
-                                </span>
-                                <span className="rounded-md border border-[#C8962E]/35 bg-[#C8962E]/14 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A5610] break-all">
-                                  {admin.tag}
-                                </span>
+                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                              <RoleSymbolSvg
+                                role={admin.role}
+                                className="h-8 w-8 shrink-0 mt-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)]"
+                                animated={false}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+                                  <span className="text-sm font-bold text-[#22150E] break-words">
+                                    {admin.displayName}
+                                  </span>
+                                  <span
+                                    data-dsb-role-label={admin.role}
+                                    className={`inline-flex items-center gap-1 font-role-fraktur text-[18px] leading-none ${
+                                      isLiderAccount ? 'text-[#6D28D9]' : 'text-[#8B0018]'
+                                    }`}
+                                  >
+                                    {isLiderAccount ? 'Propietario' : 'Distribuidor'}
+                                  </span>
+                                  <span
+                                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold break-all ${
+                                      isLiderAccount
+                                        ? 'border-violet-400/45 bg-violet-500/12 text-[#6D28D9]'
+                                        : 'border-[#C8962E]/35 bg-[#C8962E]/14 text-[#8A5610]'
+                                    }`}
+                                  >
+                                    {admin.tag}
+                                  </span>
+                                </div>
+                                <p className="text-xs font-mono text-[#6B5447] mt-0.5 break-all">
+                                  @{admin.username}
+                                </p>
                               </div>
-                              <p className="text-xs font-mono text-[#6B5447] mt-0.5 break-all">
-                                @{admin.username}
-                              </p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1654,6 +1773,65 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               </span>
                             </div>
                           </div>
+
+                          {/* Violet-Gold AI Manager Authorization Toggle for Creating Propietarios */}
+                          {isLiderAccount && (
+                            <div
+                              className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                                isAuthorizedCreator
+                                  ? 'border-violet-400/45 bg-gradient-to-r from-violet-500/12 via-purple-500/8 to-amber-500/10'
+                                  : 'border-slate-400/25 bg-black/[0.03]'
+                              }`}
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <Crown className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
+                                  <span className="text-[11.5px] font-bold text-[#22150E]">
+                                    Autorizar crear Propietarios
+                                  </span>
+                                </div>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                    isAuthorizedCreator
+                                      ? 'border-emerald-500/40 bg-emerald-500/14 text-emerald-700'
+                                      : 'border-slate-400/35 bg-slate-500/12 text-slate-600'
+                                  }`}
+                                >
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      isAuthorizedCreator ? 'bg-emerald-500' : 'bg-slate-400'
+                                    }`}
+                                  />
+                                  {isAuthorizedCreator
+                                    ? 'Autorizado para crear Propietarios'
+                                    : 'Creación de Propietarios bloqueada'}
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isAuthorizedCreator}
+                                aria-label={`Autorizar a ${admin.displayName} para crear Propietarios`}
+                                disabled={isTogglingAuth || isBusy}
+                                onClick={() => void handleToggleLeaderCreationAuth(admin)}
+                                data-preserve-surface="true"
+                                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
+                                  isAuthorizedCreator
+                                    ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                                    : isDark
+                                      ? 'border-white/15 bg-white/10'
+                                      : 'border-stone-300 bg-stone-200'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                                    isAuthorizedCreator ? 'translate-x-7' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          )}
 
                           {/* Per-Leader Hierarchy Counts */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center tabular-nums">
@@ -1755,7 +1933,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           )}
 
           {/* Filterable Non-Admin Accounts */}
-          {roleFilter !== 'admin' && (
+          {roleFilter !== 'admin' && roleFilter !== 'lider' && (
             <div className="dsb-glass rounded-[22px] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-bold text-[#22150E]">
@@ -1805,8 +1983,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     const targetLeaderName = selectedLeaderId
                       ? leaderNameById.get(selectedLeaderId) || selectedLeaderId
                       : acc.role === 'telemarketing'
-                        ? 'Global (Todos los Distribuidores)'
-                        : 'Sin Distribuidor asignado';
+                        ? 'Global (Todos los Propietarios y Distribuidores)'
+                        : 'Sin organización asignada';
 
                     return (
                       <div
@@ -1843,14 +2021,18 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                       ? 'text-[#0B4F6C]'
                                       : currentLeaderInfo.isUnassigned
                                         ? 'text-[#8A5610]'
-                                        : 'text-[#8B0018]'
+                                        : currentLeaderInfo.leaderRole === 'lider'
+                                          ? 'text-[#6D28D9]'
+                                          : 'text-[#8B0018]'
                                   }`}
                                 >
                                   <span
-                                    data-dsb-role-label="admin"
+                                    data-dsb-role-label={currentLeaderInfo.leaderRole}
                                     className="font-role-fraktur text-[16px] leading-none"
                                   >
-                                    Distribuidor
+                                    {currentLeaderInfo.leaderRole === 'lider'
+                                      ? 'Propietario'
+                                      : 'Distribuidor'}
                                   </span>
                                   <span className="break-words">: {currentLeaderInfo.label}</span>
                                 </span>
@@ -1918,12 +2100,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15 min-w-0">
                           <span className="text-[11px] font-semibold text-[#6B5447] min-w-0 break-words">
                             {acc.role === 'vendedor'
-                              ? 'Reasignar equipo de Distribuidor (cascada a embajadores, prospectos y QRs):'
-                              : 'Asignación de Distribuidor (o Global para todos los Distribuidores):'}
+                              ? 'Reasignar organización de Propietario / Distribuidor (cascada a embajadores, prospectos y QRs):'
+                              : 'Asignación de Propietario / Distribuidor (o Global para todos):'}
                           </span>
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-1.5 w-full sm:w-auto min-w-0 shrink-0">
                             <DsbSelect
-                              ariaLabel={`Distribuidor destino para ${acc.displayName}`}
+                              ariaLabel={`Propietario o Distribuidor destino para ${acc.displayName}`}
                               disabled={isBusy}
                               value={selectedLeaderId}
                               onChange={(val) =>
@@ -1934,18 +2116,18 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               }
                               searchable
                               size="sm"
-                              className="w-full sm:w-auto sm:min-w-[190px] min-w-0"
+                              className="w-full sm:w-auto sm:min-w-[210px] min-w-0"
                               options={[
                                 {
                                   value: '',
                                   label:
                                     acc.role === 'telemarketing'
-                                      ? 'Global (Todos los Distribuidores)'
-                                      : 'Sin Distribuidor específico',
+                                      ? 'Global (Todos los Propietarios y Distribuidores)'
+                                      : 'Sin organización específica',
                                 },
                                 ...adminAccounts.map((leader) => ({
                                   value: leader.id,
-                                  label: `${leader.displayName} (@${leader.username})${leader.active ? '' : ' · Inactivo'}`,
+                                  label: `[${leader.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${leader.displayName} (@${leader.username})${leader.active ? '' : ' · Inactivo'}`,
                                 })),
                               ]}
                             />
@@ -1969,7 +2151,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               }`}
                             >
                               <ArrowRightLeft className="h-3 w-3 shrink-0" />
-                              Reasignar Distribuidor
+                              Reasignar
                             </button>
                           </div>
                         </div>
@@ -2255,24 +2437,30 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 const ownerAcc = owner.accountId
                                   ? allAccounts.find((a) => a.id === owner.accountId)
                                   : null;
+                                const resolvedLeaderId =
+                                  embajador.leaderAccountId || ownerAcc?.leaderAccountId || null;
+                                const leaderMeta = resolvedLeaderId
+                                  ? leaderMetaById.get(resolvedLeaderId)
+                                  : undefined;
                                 const embLeaderName =
                                   embajador.leaderName ||
-                                  (embajador.leaderAccountId
-                                    ? leaderNameById.get(embajador.leaderAccountId)
-                                    : null) ||
+                                  leaderMeta?.name ||
                                   ownerAcc?.leaderName ||
-                                  (ownerAcc?.leaderAccountId
-                                    ? leaderNameById.get(ownerAcc.leaderAccountId)
-                                    : null);
+                                  null;
+                                const embLeaderRole = leaderMeta?.role ?? 'admin';
                                 return (
                                   <>
                                     {embLeaderName && (
-                                      <span className="inline-flex items-baseline gap-1 text-xs font-bold text-[#8B0018]">
+                                      <span
+                                        className={`inline-flex items-baseline gap-1 text-xs font-bold ${
+                                          embLeaderRole === 'lider' ? 'text-[#6D28D9]' : 'text-[#8B0018]'
+                                        }`}
+                                      >
                                         <span
-                                          data-dsb-role-label="admin"
+                                          data-dsb-role-label={embLeaderRole}
                                           className="font-role-fraktur text-[16px] leading-none"
                                         >
-                                          Distribuidor
+                                          {embLeaderRole === 'lider' ? 'Propietario' : 'Distribuidor'}
                                         </span>
                                         <span>: {embLeaderName}</span>
                                         {!owner.isDirect && <span className="opacity-65">→</span>}
@@ -2287,8 +2475,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                     >
                                       {owner.isDirect
                                         ? embLeaderName
-                                          ? `Distribuidor Directo (${embLeaderName})`
-                                          : 'Distribuidor Directo'
+                                          ? `${embLeaderRole === 'lider' ? 'Propietario' : 'Distribuidor'} Directo (${embLeaderName})`
+                                          : 'Directo (Propietario / Distribuidor)'
                                         : `Vendedor: ${owner.name}${owner.tag ? ` (${owner.tag})` : ''}`}
                                     </span>
                                   </>
@@ -2980,7 +3168,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 </div>
               </div>
 
-              {editingAccount.role === 'admin' && (
+              {(editingAccount.role === 'admin' || editingAccount.role === 'lider') && (
                 <div className="space-y-2 rounded-2xl border border-[#F5D67B]/25 bg-white/[0.03] p-3">
                   <label className="text-xs font-bold text-[#F5D67B] block">
                     Nuevo PIN 2FA (opcional, 4–8 dígitos)
@@ -3066,18 +3254,64 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     Alta Suprema · Sin Contraseña Maestra
                   </span>
                   <h3 className="font-serif text-lg font-bold text-white leading-snug">
-                    Crear Nuevo Distribuidor
+                    {newAdminRole === 'lider' ? 'Crear Nuevo Propietario' : 'Crear Nuevo Distribuidor'}
                   </h3>
                 </div>
                 <button
                   type="button"
                   disabled={creatingAdmin}
                   onClick={() => setCreateAdminOpen(false)}
-                  aria-label="Cerrar creación de Distribuidor"
+                  aria-label="Cerrar creación de cuenta"
                   className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#D6C2A3] hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
+              </div>
+
+              {/* Rank Selector: Propietario (Royal Purple) vs Distribuidor (Crimson) */}
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      id: 'lider' as const,
+                      label: 'Propietario',
+                      sub: 'Dirección Estratégica',
+                      activeClass:
+                        'border-[#C4B5FD] bg-gradient-to-r from-[#4C1D95]/90 to-[#7C3AED]/80 text-white shadow-[0_6px_18px_-6px_rgba(124,58,237,0.65)]',
+                    },
+                    {
+                      id: 'admin' as const,
+                      label: 'Distribuidor',
+                      sub: 'Comando Central',
+                      activeClass:
+                        'border-[#F5D67B]/70 bg-gradient-to-r from-[#5C0A17]/95 to-[#8B1528]/85 text-white shadow-[0_6px_18px_-6px_rgba(139,0,24,0.6)]',
+                    },
+                  ]
+                ).map((opt) => {
+                  const selected = newAdminRole === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewAdminRole(opt.id)}
+                      className={`flex items-center gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                        selected
+                          ? opt.activeClass
+                          : 'border-white/15 bg-white/[0.04] text-[#EAD5BC] hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      <RoleSymbolSvg role={opt.id} className="h-7 w-7 shrink-0" animated={false} />
+                      <div className="min-w-0">
+                        <span className="block font-role-fraktur text-lg leading-none">
+                          {opt.label}
+                        </span>
+                        <span className="block text-[10px] opacity-80 truncate mt-0.5">
+                          {opt.sub}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3099,7 +3333,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     required
                     value={newAdminUsername}
                     onChange={(e) => setNewAdminUsername(e.target.value)}
-                    placeholder="Ej. CarlosDist"
+                    placeholder={newAdminRole === 'lider' ? 'Ej. CarlosLider' : 'Ej. CarlosDist'}
                     className="w-full min-h-[42px] rounded-xl border border-[#F5D67B]/35 bg-[#120B05] px-3 py-2 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F5D67B] focus:outline-none"
                   />
                 </div>
@@ -3112,7 +3346,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     type="text"
                     value={newAdminTag}
                     onChange={(e) => setNewAdminTag(e.target.value.toUpperCase())}
-                    placeholder="DIST-CARLOS"
+                    placeholder={newAdminRole === 'lider' ? 'LIDER-CARLOS' : 'DIST-CARLOS'}
                     className="w-full min-h-[42px] rounded-xl border border-[#F5D67B]/35 bg-[#120B05] px-3 py-2 font-mono text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F5D67B] focus:outline-none"
                   />
                 </div>
@@ -3170,7 +3404,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                 >
                   <Crown className="h-3.5 w-3.5" />
-                  {creatingAdmin ? 'Creando Distribuidor...' : 'Crear Distribuidor'}
+                  {creatingAdmin
+                    ? newAdminRole === 'lider'
+                      ? 'Creando Propietario...'
+                      : 'Creando Distribuidor...'
+                    : newAdminRole === 'lider'
+                      ? 'Crear Propietario'
+                      : 'Crear Distribuidor'}
                 </button>
               </div>
             </motion.form>
@@ -3212,7 +3452,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     Reasignación de Jerarquía · AI Manager
                   </span>
                   <h3 className="font-serif text-lg font-bold text-white leading-snug break-words">
-                    Reasignar Distribuidor de {confirmLeaderReassign.account.displayName}
+                    Reasignar organización de {confirmLeaderReassign.account.displayName}
                   </h3>
                 </div>
                 <button
@@ -3228,13 +3468,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
               <div className="rounded-2xl border border-[#F5D67B]/30 bg-white/[0.04] p-3.5 space-y-2 text-xs text-[#EAD5BC]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#C8B29A]">Distribuidor actual:</span>
+                  <span className="text-[#C8B29A]">Propietario / Distribuidor actual:</span>
                   <strong className="text-white text-right break-words">
                     {confirmLeaderReassign.currentLeaderName}
                   </strong>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#C8B29A]">Nuevo Distribuidor:</span>
+                  <span className="text-[#C8B29A]">Nuevo Propietario / Distribuidor:</span>
                   <strong className="text-[#F5D67B] text-right break-words">
                     {confirmLeaderReassign.targetLeaderName}
                   </strong>

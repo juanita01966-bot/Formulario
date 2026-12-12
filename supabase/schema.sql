@@ -22,7 +22,7 @@ create table if not exists public.app_settings (
   showcase_style text not null default 'luminous-gold',
   randomize_gifts boolean not null default true,
   referral_prize_rule jsonb not null default '{"prizeName":"Premio Embajador Royal Prestige","metric":"leads","targetCount":5,"maxWinners":3,"pointsPerLead":1,"pointsPerCita":3,"pointsPerDemo":5,"pointsPerOrden":10}'::jsonb,
-  process_controls jsonb not null default '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true}'::jsonb,
+  process_controls jsonb not null default '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true,"authorizedLeaderCreatorIds":[]}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
@@ -31,7 +31,7 @@ alter table public.app_settings add column if not exists custom_box_color text n
 alter table public.app_settings add column if not exists showcase_style text not null default 'luminous-gold';
 alter table public.app_settings add column if not exists randomize_gifts boolean not null default true;
 alter table public.app_settings add column if not exists referral_prize_rule jsonb not null default '{"prizeName":"Premio Embajador Royal Prestige","metric":"leads","targetCount":5,"maxWinners":3,"pointsPerLead":1,"pointsPerCita":3,"pointsPerDemo":5,"pointsPerOrden":10}'::jsonb;
-alter table public.app_settings add column if not exists process_controls jsonb not null default '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true}'::jsonb;
+alter table public.app_settings add column if not exists process_controls jsonb not null default '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true,"authorizedLeaderCreatorIds":[]}'::jsonb;
 
 -- ----------------------------------------------------------------------------
 -- 2. Catálogo de obsequios exclusivos
@@ -602,7 +602,7 @@ begin
   select * into v_auth
   from public.dsb_auth
   where id = 'default'
-    and coalesce(role, 'admin') = 'admin'
+    and coalesce(role, 'admin') in ('admin', 'lider')
     and coalesce(active, true) = true;
 
   if not found then
@@ -1016,7 +1016,7 @@ values (
   'luminous-gold',
   true,
   '{"prizeName":"Premio Embajador Royal Prestige","metric":"leads","targetCount":5,"maxWinners":3,"pointsPerLead":1,"pointsPerCita":3,"pointsPerDemo":5,"pointsPerOrden":10}'::jsonb,
-  '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true}'::jsonb
+  '{"publicFormEnabled":true,"publicFormDisabledTitle":"Experiencia en Pausa Temporal","publicFormDisabledMessage":"Estamos preparando una nueva edición del Show de Cocina Royal Prestige. Vuelve muy pronto.","welcomeVideoEnabled":true,"qualificationQuizEnabled":true,"giftRevealEnabled":true,"clientGuardEnabled":true,"authorizedLeaderCreatorIds":[]}'::jsonb
 )
 on conflict (id) do nothing;
 
@@ -1184,7 +1184,7 @@ values (
   'default',
   'AdminCiprian',
   'Administrador Ciprian',
-  'admin',
+  'lider',
   'ADMIN-CIPRIAN',
   true,
   '$2a$10$4uVKRgYY9yuM1KgBWCsAEuADvJEoaLNZwbjb0vCOih5MqnTCEdh.G',

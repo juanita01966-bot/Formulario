@@ -87,7 +87,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       });
     });
 
-    // 1. Log in as seeded AdminCiprian
+    // 1. Log in as seeded AdminCiprian (Propietario) and AI Manager
     const ciprianLogin = await loginAdmin2FA(
       baseUrl,
       ADMIN_CIPRIAN_USER,
@@ -97,18 +97,42 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
     ciprianToken = ciprianLogin.sessionToken;
     ciprianId = ciprianLogin.userId;
 
-    // 2. Provision second active Admin account (KevinyKaren) using AdminCiprian's OWN login password
+    const aiStep1 = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'JuanOrozco', password: SPECIAL_SECURITY_KEY }),
+    });
+    assert.strictEqual(aiStep1.status, 200);
+    const aiD1 = await aiStep1.json();
+    const aiAnswers = {
+      'sq-test-1': 'resp-uno',
+      'sq-test-2': '2099',
+      'sq-test-3': 'clave-tres',
+      'sq-test-4': 'codigo-cuatro',
+      'sq-test-5': 'gusto-cinco',
+    };
+    const aiStep2 = await fetch(`${baseUrl}/api/auth/verify-security-question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        preAuthToken: aiD1.preAuthToken,
+        answer: aiAnswers[aiD1.securityChallenge.questionId],
+      }),
+    });
+    assert.strictEqual(aiStep2.status, 200);
+    const aiToken = (await aiStep2.json()).sessionToken;
+
+    // 2. Provision second active Propietario account (KevinyKaren) via AI Manager
     const createKevin = await fetch(`${baseUrl}/api/accounts`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${ciprianToken}`,
+        Authorization: `Bearer ${aiToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        adminPassword: ADMIN_CIPRIAN_PASS,
         username: KEVIN_KAREN_USER,
         displayName: 'Kevin y Karen',
-        role: 'admin',
+        role: 'lider',
         tag: 'KEVIN-KAREN',
         password: KEVIN_KAREN_PASS,
         confirmPassword: KEVIN_KAREN_PASS,
@@ -191,8 +215,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
         ['GET /api/accounts', accBody.accounts],
       ]) {
         assert.ok(Array.isArray(list), `${label} must include accounts array`);
-        const adminRows = list.filter((a) => a.role === 'admin');
-        assert.strictEqual(adminRows.length, 1, `${label} must return exactly 1 admin row for AdminCiprian`);
+        const adminRows = list.filter((a) => a.role === 'admin' || a.role === 'lider');
+        assert.strictEqual(adminRows.length, 1, `${label} must return exactly 1 admin/lider row for AdminCiprian`);
         assert.strictEqual(adminRows[0].id, ciprianId);
         assert.strictEqual(adminRows[0].username, ADMIN_CIPRIAN_USER);
         assert.strictEqual(
@@ -231,8 +255,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
         ['GET /api/accounts', accBody.accounts],
       ]) {
         assert.ok(Array.isArray(list), `${label} must include accounts array`);
-        const adminRows = list.filter((a) => a.role === 'admin');
-        assert.strictEqual(adminRows.length, 1, `${label} must return exactly 1 admin row for KevinyKaren`);
+        const adminRows = list.filter((a) => a.role === 'admin' || a.role === 'lider');
+        assert.strictEqual(adminRows.length, 1, `${label} must return exactly 1 admin/lider row for KevinyKaren`);
         assert.strictEqual(adminRows[0].id, kevinId);
         assert.strictEqual(adminRows[0].username, KEVIN_KAREN_USER);
         assert.strictEqual(
@@ -461,7 +485,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       });
       assert.strictEqual(delEmbOk.status, 200, `${actorLabel} DELETE /api/embajadores/:id with own password`);
 
-      // E) PATCH /api/leads/:id Orden uncheck (orden -> cita) requires own Líder OR AI Manager password (rejects other Líder)
+      // E) PATCH /api/leads/:id Orden uncheck (orden -> cita) requires own Propietario OR AI Manager password (rejects other Propietario)
       const phoneDigits = suffix === 'ciprian' ? '555-710-1001' : '555-710-2002';
       const leadPayload = {
         name: `Lead Downgrade ${suffix}`,
@@ -554,8 +578,8 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
     });
   });
 
-  describe('3. Vendedor Orden Uncheck Rule (Own Líder OR Active AI Manager Login Password — NEVER Another Líder)', () => {
-    test('Vendedor unchecking Orden succeeds with own Líder (AdminCiprian) OR AI Manager password, and fails (403 ADMIN_PASSWORD_REQUIRED) without password or with KevinyKaren password', async () => {
+  describe('3. Vendedor Orden Uncheck Rule (Own Propietario OR Active AI Manager Login Password — NEVER Another Propietario)', () => {
+    test('Vendedor unchecking Orden succeeds with own Propietario (AdminCiprian) OR AI Manager password, and fails (403 ADMIN_PASSWORD_REQUIRED) without password or with KevinyKaren password', async () => {
       const createLead = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -604,7 +628,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       assert.strictEqual(adv.status, 200);
       assert.strictEqual((await adv.json()).lead.category, 'orden');
 
-      // Uncheck Orden with KevinyKaren's login password (NOT this vendedor's own Líder) -> 403 ADMIN_PASSWORD_REQUIRED
+      // Uncheck Orden with KevinyKaren's login password (NOT this vendedor's own Propietario) -> 403 ADMIN_PASSWORD_REQUIRED
       const withKevinPass = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: {

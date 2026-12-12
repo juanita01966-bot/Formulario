@@ -430,6 +430,8 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
   onStateUpdated,
 }) => {
   const isAiManager = userRole === 'ai_manager';
+  const isLiderRank = userRole === 'lider';
+  const orgRoleLabel = isLiderRank ? 'Propietario' : 'Distribuidor';
   const roleTheme = getRoleTheme(userRole || mode);
   const [currentPage, setCurrentPage] = useState(1);
   const EMBAJADORES_PAGE_SIZE = 10;
@@ -467,16 +469,38 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     return null;
   };
 
+  const resolveLeaderRoleForPartner = (
+    partner?: ReferralPartner | null,
+    ownerAccountId?: string | null
+  ): 'lider' | 'admin' => {
+    if (partner?.leaderAccountId) {
+      const found = accounts.find((a) => a.id === partner.leaderAccountId);
+      if (found?.role === 'lider') return 'lider';
+      if (found?.role === 'admin') return 'admin';
+    }
+    const vendedorId = ownerAccountId || partner?.ownerVendedorAccountId || null;
+    if (vendedorId) {
+      const vendedor = accounts.find((a) => a.id === vendedorId);
+      if (vendedor?.leaderAccountId) {
+        const leaderAcc = accounts.find((a) => a.id === vendedor.leaderAccountId);
+        if (leaderAcc?.role === 'lider') return 'lider';
+        if (leaderAcc?.role === 'admin') return 'admin';
+      }
+    }
+    return isLiderRank ? 'lider' : 'admin';
+  };
+
   const directLeaderOptionLabel =
     !isAiManager && currentUser?.displayName
-      ? `${currentUser.displayName} (Distribuidor Directo)`
-      : 'Distribuidor Directo';
+      ? `${currentUser.displayName} (${orgRoleLabel} Directo)`
+      : `${orgRoleLabel} Directo`;
 
   const formatDirectLeaderName = (partner?: ReferralPartner | null): string => {
     const resolved = resolveLeaderLabelForPartner(partner);
-    if (resolved) return `Distribuidor Directo · ${resolved}`;
-    if (!isAiManager && currentUser?.displayName) return `Distribuidor Directo · ${currentUser.displayName}`;
-    return 'Distribuidor Directo';
+    const resolvedRoleLabel = resolveLeaderRoleForPartner(partner) === 'lider' ? 'Propietario' : 'Distribuidor';
+    if (resolved) return `${resolvedRoleLabel} Directo · ${resolved}`;
+    if (!isAiManager && currentUser?.displayName) return `${orgRoleLabel} Directo · ${currentUser.displayName}`;
+    return `${orgRoleLabel} Directo`;
   };
 
   const existingCodesSet = useMemo(
@@ -1071,7 +1095,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 
   const handleConfirmDelete = async (partner: ReferralPartner) => {
     if (!isAiManager && !deletePassword.trim()) {
-      setDeleteError('Ingresa tu contraseña de Distribuidor.');
+      setDeleteError(`Ingresa tu contraseña de ${orgRoleLabel}.`);
       return;
     }
     setDeletingBusy(true);
@@ -2067,12 +2091,25 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                     r,
                                     effectiveRowOwner.accountId
                                   );
+                                  const rowLeaderRole = resolveLeaderRoleForPartner(
+                                    r,
+                                    effectiveRowOwner.accountId
+                                  );
 
                                   return (
                                     <>
                                       {isAiManager && rowLeaderName && (
-                                        <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50/90 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full">
-                                          <span className="font-role-fraktur text-[13px]">Distribuidor</span>:
+                                        <span
+                                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold max-w-full ${
+                                            rowLeaderRole === 'lider'
+                                              ? 'border-violet-400/40 bg-violet-50/90 text-[#5B21B6]'
+                                              : 'border-[#8B0018]/25 bg-rose-50/90 text-[#8B0018]'
+                                          }`}
+                                        >
+                                          <span className="font-role-fraktur text-[13px]">
+                                            {rowLeaderRole === 'lider' ? 'Propietario' : 'Distribuidor'}
+                                          </span>
+                                          :
                                           <span className="truncate max-w-[140px]">{rowLeaderName}</span>
                                           {!effectiveRowOwner.isDirect && (
                                             <span className="opacity-70">→</span>
@@ -2289,7 +2326,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                       <>
                                         Eliminar permanentemente a{' '}
                                         <strong>{r.name}</strong>. Ingresa tu
-                                        contraseña de Distribuidor:
+                                        contraseña de {orgRoleLabel}:
                                       </>
                                     )}
                                   </span>
@@ -2303,7 +2340,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                         setDeletePassword(e.target.value);
                                         setDeleteError(null);
                                       }}
-                                      placeholder="Tu contraseña de Distribuidor"
+                                      placeholder={`Tu contraseña de ${orgRoleLabel}`}
                                       className="flex-1 min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-rose-500 focus:outline-none"
                                     />
                                   )}

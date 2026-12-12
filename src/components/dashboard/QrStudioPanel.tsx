@@ -1620,18 +1620,25 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                       group: 'Vendedores',
                     })),
                     ...activeEmbajadores.map((emb) => {
-                      const embLeaderName =
-                        emb.leaderName ||
-                        (emb.leaderAccountId
-                          ? accounts.find((a) => a.id === emb.leaderAccountId)?.displayName
-                          : null);
+                      const embLeaderAcc = emb.leaderAccountId
+                        ? accounts.find((a) => a.id === emb.leaderAccountId)
+                        : null;
+                      const embLeaderName = emb.leaderName || embLeaderAcc?.displayName || null;
+                      const embLeaderLabel =
+                        embLeaderAcc?.role === 'lider'
+                          ? 'Propietario'
+                          : embLeaderAcc?.role === 'admin'
+                            ? 'Distribuidor'
+                            : userRole === 'lider'
+                              ? 'Propietario'
+                              : 'Distribuidor';
                       const ownerTag = emb.ownerVendedorTag
                         ? ` · Vendedor: ${emb.ownerVendedorTag}`
                         : emb.ownerVendedorName
                         ? ` · Vendedor: ${emb.ownerVendedorName}`
                         : embLeaderName
-                        ? ` · Distribuidor: ${embLeaderName}`
-                        : ' · Distribuidor Directo';
+                        ? ` · ${embLeaderLabel}: ${embLeaderName}`
+                        : ` · ${embLeaderLabel} Directo`;
                       return {
                         value: `embajador:${emb.id}`,
                         label: `${emb.name} · Código: ${emb.code}${ownerTag}`,

@@ -34,6 +34,7 @@ const BUNDLED_DEFAULT_STORE = {
       qualificationQuizEnabled: true,
       giftRevealEnabled: true,
       clientGuardEnabled: true,
+      authorizedLeaderCreatorIds: [],
     },
   },
   gifts: [
@@ -219,7 +220,8 @@ const SUPABASE_SECRET_KEY = (
 const IS_TESTING = process.env.NODE_ENV === 'test' || process.execArgv.includes('--test');
 const USE_SUPABASE = !IS_TESTING && Boolean(SUPABASE_URL && SUPABASE_SECRET_KEY);
 
-const VALID_ROLES = new Set(['ai_manager', 'admin', 'telemarketing', 'vendedor']);
+const VALID_ROLES = new Set(['ai_manager', 'lider', 'admin', 'telemarketing', 'vendedor']);
+const AUTO_LIDER_USERNAMES = new Set(['adminciprian', 'kevinykaren']);
 const DEFAULT_PROCESS_CONTROLS = {
   publicFormEnabled: true,
   publicFormDisabledTitle: 'Experiencia en Pausa Temporal',
@@ -229,6 +231,7 @@ const DEFAULT_PROCESS_CONTROLS = {
   qualificationQuizEnabled: true,
   giftRevealEnabled: true,
   clientGuardEnabled: true,
+  authorizedLeaderCreatorIds: [],
 };
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
 const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
@@ -308,6 +311,7 @@ const VALID_SECURITY_ALERT_CATEGORIES = new Set([
 const VALID_SECURITY_ALERT_STATUSES = new Set(['open', 'reviewed', 'dismissed']);
 const VALID_SECURITY_ACTOR_ROLES = new Set([
   'ai_manager',
+  'lider',
   'admin',
   'telemarketing',
   'vendedor',
@@ -323,10 +327,12 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'lead_status_advanced',
   'lead_status_reverted',
   'lead_updated',
+  'lead_reassigned',
   'lead_deleted',
   'account_created',
   'account_updated',
   'account_deleted',
+  'leader_creation_auth_updated',
   'password_changed',
   'qr_created',
   'qr_deleted',
@@ -950,7 +956,32 @@ function verifyAdminPasswordChangePin(candidate) {
 }
 
 function isElevatedAdminRole(role) {
-  return role === 'admin' || role === 'ai_manager';
+  return role === 'admin' || role === 'lider' || role === 'ai_manager';
+}
+
+function isLiderOrAbove(role) {
+  return role === 'lider' || role === 'ai_manager';
+}
+
+function isPureLiderRole(role) {
+  return role === 'lider';
+}
+
+function isOrgLeaderRole(role) {
+  return role === 'admin' || role === 'lider';
+}
+
+function shouldAutoPromoteToLider(username, role) {
+  return role === 'admin' && AUTO_LIDER_USERNAMES.has(String(username || '').trim().toLowerCase());
+}
+
+function getRoleDisplayLabelEs(role) {
+  if (role === 'ai_manager') return 'AI Manager';
+  if (role === 'lider') return 'Propietario';
+  if (role === 'admin') return 'Distribuidor';
+  if (role === 'vendedor') return 'Vendedor';
+  if (role === 'telemarketing') return 'Telemarketing';
+  return 'Sistema';
 }
 
 function normalizeUserRole(rawRole) {
@@ -1032,7 +1063,7 @@ function buildDefaultAuthRecord() {
     id: 'default',
     username: 'AdminCiprian',
     displayName: 'Administrador Ciprian',
-    role: 'admin',
+    role: 'lider',
     tag: 'ADMIN-CIPRIAN',
     active: true,
     passwordSalt: '706828bc554ed47d2bfdea5e1d9bed47',
@@ -1084,10 +1115,15 @@ function normalizeAccountRecord(raw) {
     rawRole === 'caller' ||
     String(raw.id || '').toLowerCase() === 'caller' ||
     String(raw.username || '').trim().toLowerCase() === 'caller';
-  const role = normalizeUserRole(rawRole);
+  let role = normalizeUserRole(rawRole);
   const rawUsername = typeof raw.username === 'string' ? raw.username.trim() : '';
   const username = isLegacyCaller && rawUsername.toLowerCase() === 'caller' ? 'Telemarketing' : rawUsername;
   if (!username || username.toLowerCase() === 'admincripian') return null;
+
+  // ZERO-DATA-LOSS auto-promotion ONLY for AdminCiprian and KevinyKaren (from 'admin' -> 'lider')
+  if (shouldAutoPromoteToLider(username, role)) {
+    role = 'lider';
+  }
 
   const id =
     isLegacyCaller && String(raw.id || '').toLowerCase() === 'caller'
@@ -1096,7 +1132,7 @@ function normalizeAccountRecord(raw) {
         ? raw.id.trim()
         : role === 'ai_manager'
           ? 'ai-manager-juan'
-          : role === 'admin'
+          : isOrgLeaderRole(role)
             ? 'default'
             : generateId('usr');
   const displayName =
@@ -1104,13 +1140,13 @@ function normalizeAccountRecord(raw) {
       ? raw.displayName.trim()
       : role === 'ai_manager' && username.toLowerCase().replace(/\s+/g, '') === 'juanorozco'
         ? 'Juan Orozco'
-        : role === 'admin' && username === 'AdminCiprian'
+        : isOrgLeaderRole(role) && username === 'AdminCiprian'
           ? 'Administrador Ciprian'
           : username;
   const tag =
     normalizeReferralCode(raw.tag) ||
     normalizeReferralCode(username) ||
-    (role === 'ai_manager' ? 'AI-MANAGER' : role === 'admin' ? 'ADMIN-CIPRIAN' : 'USER');
+    (role === 'ai_manager' ? 'AI-MANAGER' : isOrgLeaderRole(role) ? 'ADMIN-CIPRIAN' : 'USER');
   const tokenVersion =
     Number.isInteger(Number(raw.tokenVersion)) && Number(raw.tokenVersion) >= 1
       ? Math.round(Number(raw.tokenVersion))
@@ -1225,10 +1261,10 @@ function ensureAuthStore() {
       rawUsers.some((u) => String(u?.username || '').toLowerCase() === 'admincripian');
 
     let users = getUsersList(parsed);
-    const hasAdmin = users.some((u) => u.role === 'admin');
+    const hasOrgLeader = users.some((u) => isOrgLeaderRole(u.role));
     const defaults = buildDefaultAuthRecord();
 
-    if (!parsed.tokenSecret || !hasAdmin || hasCripian) {
+    if (!parsed.tokenSecret || !hasOrgLeader || hasCripian) {
       const updated = {
         ...defaults,
         tokenSecret: parsed.tokenSecret || defaults.tokenSecret,
@@ -1249,20 +1285,25 @@ function ensureAuthStore() {
       }
     }
 
+    const hadAutoPromotedLider = rawUsers.some((u) =>
+      shouldAutoPromoteToLider(u?.username, normalizeUserRole(u?.role || 'admin'))
+    );
     const needsMigration =
       hadLegacyCaller ||
       seededAiManager ||
+      hadAutoPromotedLider ||
       rawUsers.some((u) => !u?.id || !u?.tag || !u?.displayName || typeof u?.tokenVersion !== 'number');
 
-    const adminRec = users.find((u) => u.role === 'admin');
+    const primaryLeaderRec =
+      users.find((u) => u.id === 'default') || users.find((u) => isOrgLeaderRole(u.role));
     const normalizedStore = {
       ...parsed,
-      username: adminRec.username,
-      role: 'admin',
-      passwordSalt: adminRec.passwordSalt,
-      passwordHash: adminRec.passwordHash,
-      pinSalt: adminRec.pinSalt,
-      pinHash: adminRec.pinHash,
+      username: primaryLeaderRec.username,
+      role: primaryLeaderRec.role,
+      passwordSalt: primaryLeaderRec.passwordSalt,
+      passwordHash: primaryLeaderRec.passwordHash,
+      pinSalt: primaryLeaderRec.pinSalt,
+      pinHash: primaryLeaderRec.pinHash,
       users,
     };
 
@@ -1617,6 +1658,19 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     return DEFAULT_PROCESS_CONTROLS[key];
   };
 
+  const rawAuthCreatorIds = Array.isArray(input.authorizedLeaderCreatorIds)
+    ? input.authorizedLeaderCreatorIds
+    : Array.isArray(base.authorizedLeaderCreatorIds)
+      ? base.authorizedLeaderCreatorIds
+      : DEFAULT_PROCESS_CONTROLS.authorizedLeaderCreatorIds;
+  const authorizedLeaderCreatorIds = Array.from(
+    new Set(
+      (Array.isArray(rawAuthCreatorIds) ? rawAuthCreatorIds : [])
+        .filter((id) => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => id.trim().slice(0, 120))
+    )
+  );
+
   return {
     publicFormEnabled: pickBool('publicFormEnabled'),
     publicFormDisabledTitle: pickText('publicFormDisabledTitle', 140),
@@ -1625,6 +1679,7 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     qualificationQuizEnabled: pickBool('qualificationQuizEnabled'),
     giftRevealEnabled: pickBool('giftRevealEnabled'),
     clientGuardEnabled: pickBool('clientGuardEnabled'),
+    authorizedLeaderCreatorIds,
   };
 }
 
@@ -2369,6 +2424,7 @@ function mapAuthAccountRow(row) {
 }
 
 let dsbAuthUsesStarSelect = false;
+const autoPromotedSupabaseAccountIds = new Set();
 
 async function fetchAllAuthAccounts() {
   if (USE_SUPABASE) {
@@ -2388,8 +2444,28 @@ async function fetchAllAuthAccounts() {
         }
       }
       if (Array.isArray(rows) && rows.length > 0) {
+        // Safe, idempotent, zero-data-loss fire-and-forget promotion ONLY for AdminCiprian & KevinyKaren
+        for (const row of rows) {
+          if (
+            row &&
+            typeof row.id === 'string' &&
+            row.id.trim() &&
+            shouldAutoPromoteToLider(row.username, normalizeUserRole(row.role || 'admin')) &&
+            !autoPromotedSupabaseAccountIds.has(row.id)
+          ) {
+            const targetRowId = row.id;
+            autoPromotedSupabaseAccountIds.add(targetRowId);
+            supabaseRest(`dsb_auth?id=eq.${encodeURIComponent(targetRowId)}`, {
+              method: 'PATCH',
+              headers: { Prefer: 'return=minimal' },
+              body: JSON.stringify({ role: 'lider' }),
+            }).catch(() => {
+              autoPromotedSupabaseAccountIds.delete(targetRowId);
+            });
+          }
+        }
         const mapped = rows.map(mapAuthAccountRow).filter(Boolean);
-        const roleRank = (r) => (r === 'ai_manager' ? 0 : r === 'admin' ? 1 : 2);
+        const roleRank = (r) => (r === 'ai_manager' ? 0 : r === 'lider' ? 1 : r === 'admin' ? 2 : 3);
         mapped.sort((a, b) => {
           const diff = roleRank(a.role) - roleRank(b.role);
           if (diff !== 0) return diff;
@@ -2430,7 +2506,20 @@ async function findAuthAccountById(id) {
   return accounts.find((a) => a.id === clean) || null;
 }
 
-function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
+function getAuthorizedLeaderCreatorIds(store) {
+  const controls = sanitizeProcessControls(
+    store?.settings?.processControls,
+    DEFAULT_PROCESS_CONTROLS
+  );
+  return controls.authorizedLeaderCreatorIds || [];
+}
+
+function sanitizeAccountForClient(
+  account,
+  referrers = [],
+  allAccounts = [],
+  authorizedLeaderCreatorIds = []
+) {
   const linkedRef = Array.isArray(referrers)
     ? referrers.find(
         (r) =>
@@ -2448,6 +2537,11 @@ function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
     effectiveLeaderId && Array.isArray(allAccounts)
       ? allAccounts.find((a) => a && a.id === effectiveLeaderId) || null
       : null;
+  const canCreateLeaders = Boolean(
+    account.role === 'lider' &&
+      Array.isArray(authorizedLeaderCreatorIds) &&
+      authorizedLeaderCreatorIds.includes(account.id)
+  );
   return {
     id: account.id,
     username: account.username,
@@ -2459,6 +2553,7 @@ function sanitizeAccountForClient(account, referrers = [], allAccounts = []) {
     leaderName: leaderAcc ? leaderAcc.displayName || leaderAcc.username : null,
     active: Boolean(account.active),
     hasPin: Boolean(account.pinHash),
+    canCreateLeaders,
     tokenVersion: account.tokenVersion || 1,
     referrerId: linkedRef ? linkedRef.id : null,
     createdAt: account.createdAt,
@@ -2670,8 +2765,9 @@ async function persistUpdatedAuthAccount(account, restExecutor = supabaseRest) {
     users.push(account);
   }
   auth.users = users;
-  if (account.role === 'admin' && account.id === 'default') {
+  if (isOrgLeaderRole(account.role) && account.id === 'default') {
     auth.username = account.username;
+    auth.role = account.role;
     auth.passwordSalt = account.passwordSalt;
     auth.passwordHash = account.passwordHash;
     auth.pinSalt = account.pinSalt;
@@ -2701,7 +2797,7 @@ function verifyLocalAdminPassword(candidate) {
   if (typeof candidate !== 'string' || !candidate) return false;
   const auth = ensureAuthStore();
   const users = getUsersList(auth);
-  const admins = users.filter((u) => u.role === 'admin' && u.active !== false);
+  const admins = users.filter((u) => isOrgLeaderRole(u.role) && u.active !== false);
   for (const admin of admins) {
     if (admin.passwordHash?.startsWith('scrypt$')) {
       const parts = admin.passwordHash.split('$');
@@ -2717,7 +2813,9 @@ async function verifyAdminPassword(candidate) {
   if (typeof candidate !== 'string' || !candidate) return false;
   if (!IS_TESTING && USE_SUPABASE) {
     const accounts = await fetchAllAuthAccounts();
-    const admins = accounts.filter((a) => a.role === 'admin' && a.active !== false);
+    const admins = accounts.filter(
+      (a) => (isOrgLeaderRole(a.role) || a.role === 'ai_manager') && a.active !== false
+    );
     for (const admin of admins) {
       if (await verifyStoredSecret(candidate, admin.passwordHash, admin.passwordSalt)) {
         return true;
@@ -3985,7 +4083,7 @@ function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = n
     return list;
   }
   const nonAi = list.filter((entry) => !isAiManagerHiddenLog(entry));
-  if (isSessionObj && normalizedRole === 'admin' && sessionOrRole.userId) {
+  if (isSessionObj && isOrgLeaderRole(normalizedRole) && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
     return nonAi.filter((entry) => getEffectiveActivityLeaderId(entry, accounts, store) === leaderId);
   }
@@ -4039,7 +4137,7 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
   const visibleToLeader = list.filter(
     (alert) => !isAiManagerHiddenSecurityAlert(alert) && !isHiddenFromLeaderSecurityAlert(alert)
   );
-  if (isSessionObj && normalizedRole === 'admin' && sessionOrRole.userId) {
+  if (isSessionObj && isOrgLeaderRole(normalizedRole) && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
     return visibleToLeader.filter(
       (alert) => getEffectiveSecurityAlertLeaderId(alert, accounts, store) === leaderId
@@ -4910,7 +5008,7 @@ async function verifyCurrentAdminPasswordForMutation(req, res, candidateOverride
       accounts.find((a) => a.username.toLowerCase() === String(sessionUsername).toLowerCase())) ||
     null;
 
-  if (!currentAdmin || !currentAdmin.active || currentAdmin.role !== 'admin') {
+  if (!currentAdmin || !currentAdmin.active || !isOrgLeaderRole(currentAdmin.role)) {
     res.status(401).json({
       error: 'Tu sesión de administrador no es válida o fue desactivada. Vuelve a iniciar sesión.',
       locked: false,
@@ -4960,7 +5058,7 @@ async function verifyCurrentAdminPasswordForMutation(req, res, candidateOverride
         description: fail.locked
           ? `Se superó el límite de ${MAX_AUTH_ATTEMPTS} intentos de contraseña administrativa para ${currentAdmin.username} desde ${maskIp(clientIp) || 'IP desconocida'}. Acceso bloqueado por 15 minutos.`
           : `Se registraron ${fail.count} intentos consecutivos fallidos de contraseña administrativa para ${currentAdmin.username} en ${req.method} ${req.originalUrl || req.path}.`,
-        actorRole: 'admin',
+        actorRole: currentAdmin.role,
         actorName: currentAdmin.displayName || currentAdmin.username,
         actorTag: currentAdmin.tag || null,
         ipMasked: maskIp(clientIp),
@@ -5002,14 +5100,16 @@ async function verifyAnyAdminPassword(candidate) {
 
 function resolveDefaultLegacyLeaderId(accounts = []) {
   if (!Array.isArray(accounts) || accounts.length === 0) return null;
-  const activeAdmins = accounts.filter((a) => a && a.role === 'admin' && a.active !== false);
-  const kevin = activeAdmins.find(
+  const activeLeaders = accounts.filter(
+    (a) => a && isOrgLeaderRole(a.role) && a.active !== false
+  );
+  const kevin = activeLeaders.find(
     (a) => String(a.username || '').trim().toLowerCase() === 'kevinykaren'
   );
   if (kevin) return kevin.id;
-  if (activeAdmins.length > 0) return activeAdmins[0].id;
-  const anyAdmin = accounts.find((a) => a && a.role === 'admin');
-  return anyAdmin ? anyAdmin.id : null;
+  if (activeLeaders.length > 0) return activeLeaders[0].id;
+  const anyLeader = accounts.find((a) => a && isOrgLeaderRole(a.role));
+  return anyLeader ? anyLeader.id : null;
 }
 
 function getLeaderNameById(leaderId, accounts = []) {
@@ -5020,7 +5120,7 @@ function getLeaderNameById(leaderId, accounts = []) {
 
 function getEffectiveAccountLeaderId(account, accounts = []) {
   if (!account || typeof account !== 'object') return null;
-  if (account.role === 'admin') return account.id;
+  if (isOrgLeaderRole(account.role)) return account.id;
   if (account.role === 'ai_manager') return null;
   if (typeof account.leaderAccountId === 'string' && account.leaderAccountId.trim()) {
     return account.leaderAccountId.trim();
@@ -5116,7 +5216,7 @@ function getEffectiveEventLeaderId(event, accounts = []) {
   if (event.createdByUserId && Array.isArray(accounts)) {
     const creator = accounts.find((a) => a && a.id === event.createdByUserId);
     if (creator) {
-      if (creator.role === 'admin') return creator.id;
+      if (isOrgLeaderRole(creator.role)) return creator.id;
       if (creator.role === 'vendedor' || creator.role === 'telemarketing') {
         return getEffectiveAccountLeaderId(creator, accounts);
       }
@@ -5133,7 +5233,7 @@ function getEffectiveActivityLeaderId(entry, accounts = [], store = null) {
   if (entry.actorId && Array.isArray(accounts)) {
     const actor = accounts.find((a) => a && a.id === entry.actorId);
     if (actor) {
-      if (actor.role === 'admin') return actor.id;
+      if (isOrgLeaderRole(actor.role)) return actor.id;
       if (actor.role === 'vendedor' || actor.role === 'telemarketing') {
         const lid = getEffectiveAccountLeaderId(actor, accounts);
         if (lid) return lid;
@@ -5177,7 +5277,7 @@ function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null) {
     const normTag = normalizeReferralCode(alert.actorTag);
     const acc = accounts.find((a) => a && normalizeReferralCode(a.tag) === normTag);
     if (acc) {
-      if (acc.role === 'admin') return acc.id;
+      if (isOrgLeaderRole(acc.role)) return acc.id;
       const lid = getEffectiveAccountLeaderId(acc, accounts);
       if (lid) return lid;
     }
@@ -5191,7 +5291,7 @@ function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null) {
           String(a.displayName || '').trim().toLowerCase() === cleanName)
     );
     if (acc) {
-      if (acc.role === 'admin') return acc.id;
+      if (isOrgLeaderRole(acc.role)) return acc.id;
       const lid = getEffectiveAccountLeaderId(acc, accounts);
       if (lid) return lid;
     }
@@ -5210,12 +5310,12 @@ function deriveLeadCategoryFromFlags(callOutcome, hasDemo, hasOrder) {
 async function verifyLeaderOrAiManagerPassword(candidate, targetLeaderId, accounts = []) {
   if (typeof candidate !== 'string' || !candidate) return false;
   const list = Array.isArray(accounts) && accounts.length > 0 ? accounts : await fetchAllAuthAccounts();
-  // Verify the owning active Líder ('admin') login password OR ANY active 'ai_manager' account's login password.
-  // NEVER accept another unrelated Líder's password.
+  // Verify the owning active Propietario/Distribuidor ('lider' or 'admin') login password OR ANY active 'ai_manager' account's login password.
+  // NEVER accept another unrelated Propietario/Distribuidor's password.
   const allowedAccounts = list.filter((a) => {
     if (!a || a.active === false) return false;
     if (a.role === 'ai_manager') return true;
-    if (a.role === 'admin' && targetLeaderId && String(a.id) === String(targetLeaderId)) {
+    if (isOrgLeaderRole(a.role) && targetLeaderId && String(a.id) === String(targetLeaderId)) {
       return true;
     }
     return false;
@@ -5232,7 +5332,7 @@ function accountBelongsToLeader(targetAccount, leaderId, accounts = []) {
   if (!targetAccount || !leaderId) return false;
   const leaderStr = String(leaderId);
   if (String(targetAccount.id) === leaderStr) return true;
-  if (targetAccount.role === 'admin' || targetAccount.role === 'ai_manager') return false;
+  if (isElevatedAdminRole(targetAccount.role)) return false;
   if (targetAccount.role === 'telemarketing') {
     return (
       typeof targetAccount.leaderAccountId === 'string' &&
@@ -5514,7 +5614,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     };
   }
 
-  const effectiveRole = role === 'ai_manager' ? 'ai_manager' : 'admin';
+  const effectiveRole =
+    role === 'ai_manager' ? 'ai_manager' : role === 'lider' ? 'lider' : 'admin';
+  const authorizedLeaderCreatorIds = processControls.authorizedLeaderCreatorIds || [];
   const rawSecurityAlerts = Array.isArray(store.securityAlerts)
     ? store.securityAlerts
         .map(normalizeSecurityAlertRecord)
@@ -5550,7 +5652,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       qrHistory: Array.isArray(store.qrHistory) ? store.qrHistory : [],
       referrers: enrichedReferrers,
       accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
-        sanitizeAccountForClient(a, enrichedReferrers, accounts)
+        sanitizeAccountForClient(a, enrichedReferrers, accounts, authorizedLeaderCreatorIds)
       ),
       visitLog: normalizedVisitLog,
       securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
@@ -5559,7 +5661,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     };
   }
 
-  // Strict Líder ('admin') isolation: scope ALL operational records to session.userId
+  // Strict Propietario/Distribuidor ('lider' / 'admin') isolation: scope ALL operational records to session.userId
   const leaderId = session?.userId ? String(session.userId) : resolveDefaultLegacyLeaderId(accounts);
   const leaderReferrers = leaderId
     ? enrichedReferrers.filter((r) => getEffectiveReferrerLeaderId(r, accounts) === leaderId)
@@ -5602,12 +5704,12 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     qrHistory: leaderQrs,
     referrers: leaderReferrers,
     accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
-      sanitizeAccountForClient(a, enrichedReferrers, accounts)
+      sanitizeAccountForClient(a, enrichedReferrers, accounts, authorizedLeaderCreatorIds)
     ),
     visitLog: leaderVisits,
     securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
     activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store),
-    role: 'admin',
+    role: effectiveRole,
   };
 }
 
@@ -6084,13 +6186,13 @@ app.post('/api/auth/login', async (req, res) => {
     });
   }
 
-  // Admin requires Step 2 PIN (2FA)
+  // Propietario ('lider') & Distribuidor ('admin') require Step 2 PIN (2FA)
   const preAuthToken = signToken(
     {
       scope: 'pre_pin',
       userId: account.id,
       user: account.username,
-      role: 'admin',
+      role: account.role,
       tokenVersion: account.tokenVersion || 1,
       exp: Date.now() + 5 * 60 * 1000,
     },
@@ -6105,7 +6207,7 @@ app.post('/api/auth/login', async (req, res) => {
     username: account.username,
     userId: account.id,
     displayName: account.displayName,
-    role: 'admin',
+    role: account.role,
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? null,
   });
@@ -6161,7 +6263,7 @@ app.post('/api/auth/verify-pin', async (req, res) => {
     (preAuth.userId && (await findAuthAccountById(preAuth.userId))) ||
     (await findAuthAccountByUsername(preAuth.user));
 
-  if (!account || !account.active || account.role !== 'admin') {
+  if (!account || !account.active || !isOrgLeaderRole(account.role)) {
     return res.status(401).json({
       error: 'Usuario no encontrado o sesión no válida.',
       expiredFirstFactor: true,
@@ -6191,7 +6293,7 @@ app.post('/api/auth/verify-pin', async (req, res) => {
         description: fail.locked
           ? `PIN 2FA bloqueado por 15 minutos tras ${MAX_AUTH_ATTEMPTS} intentos fallidos en la cuenta ${account.username}.`
           : `Se detectaron ${fail.count} intentos fallidos consecutivos de PIN 2FA para ${account.username}.`,
-        actorRole: 'admin',
+        actorRole: account.role,
         actorName: account.displayName || account.username,
         actorTag: account.tag || null,
         ipMasked: maskIp(clientIp),
@@ -6225,12 +6327,22 @@ app.post('/api/auth/verify-pin', async (req, res) => {
       scope: 'dsb_session',
       userId: account.id,
       user: account.username,
-      role: 'admin',
+      role: account.role,
       tokenVersion: account.tokenVersion || 1,
       exp: Date.now() + 8 * 60 * 60 * 1000,
     },
     signingSecret
   );
+
+  let canCreateLeaders = false;
+  if (account.role === 'lider') {
+    try {
+      const store = await getActiveStore();
+      canCreateLeaders = getAuthorizedLeaderCreatorIds(store).includes(account.id);
+    } catch {
+      canCreateLeaders = false;
+    }
+  }
 
   return res.json({
     ok: true,
@@ -6239,9 +6351,10 @@ app.post('/api/auth/verify-pin', async (req, res) => {
     username: account.username,
     userId: account.id,
     displayName: account.displayName,
-    role: 'admin',
+    role: account.role,
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? null,
+    canCreateLeaders,
   });
 });
 
@@ -6407,10 +6520,19 @@ app.post('/api/auth/verify-security-question', async (req, res) => {
 });
 
 // Verify active DSB session (validates active status + live tokenVersion)
-app.get('/api/auth/session', async (req, res) => {
+async function handleGetAuthSession(req, res) {
   const session = await getAuthenticatedSession(req);
   if (!session) {
     return res.status(401).json({ ok: false, authenticated: false, valid: false });
+  }
+  let canCreateLeaders = false;
+  if (session.role === 'lider') {
+    try {
+      const store = await getActiveStore();
+      canCreateLeaders = getAuthorizedLeaderCreatorIds(store).includes(session.userId);
+    } catch {
+      canCreateLeaders = false;
+    }
   }
   return res.json({
     ok: true,
@@ -6423,10 +6545,14 @@ app.get('/api/auth/session', async (req, res) => {
     role: session.role,
     tag: session.tag,
     avatarUrl: session.avatarUrl ?? null,
+    canCreateLeaders,
   });
-});
+}
 
-// Self-service profile photo / custom SVG avatar update — strictly Líder (admin) and AI Manager only
+app.get('/api/auth/session', handleGetAuthSession);
+app.get('/api/auth/me', handleGetAuthSession);
+
+// Self-service profile photo / custom SVG avatar update — strictly Propietario (admin) and AI Manager only
 app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
   applyNoStoreHeaders(res);
 
@@ -6481,13 +6607,13 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
       };
       await persistUpdatedAuthAccount(nextAccount);
 
-      const actor = buildActorFromSession(session, session.role, 'Distribuidor');
+      const actor = buildActorFromSession(session, session.role, getRoleDisplayLabelEs(session.role));
       await recordActivityLog(
         {
           action: 'account_updated',
           category: 'accounts',
           ...actor,
-          leaderAccountId: session.role === 'admin' ? session.userId : null,
+          leaderAccountId: isOrgLeaderRole(session.role) ? session.userId : null,
           summary: `${actor.actorName} ${
             avatarCheck.value ? 'actualizó su foto o avatar de perfil' : 'eliminó su foto de perfil'
           }.`,
@@ -6506,7 +6632,8 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
       const sanitizedUser = sanitizeAccountForClient(
         nextAccount,
         store.referrers || [],
-        updatedAccounts
+        updatedAccounts,
+        getAuthorizedLeaderCreatorIds(store)
       );
 
       return res.json({
@@ -6677,22 +6804,28 @@ app.post('/api/auth/update-credentials', requireAiManagerForAdminCreds, async (r
 // Admin Accounts Management (/api/accounts)
 // ----------------------------------------------------------------------------
 
-app.get('/api/accounts', requireAdminRole, async (req, res) => {
+async function handleGetAccounts(req, res) {
   applyNoStoreHeaders(res);
   try {
     const [accounts, store] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
     const visibleAccounts = filterVisibleAccountsForAdmin(accounts, req.dsbSession);
+    const authCreatorIds = getAuthorizedLeaderCreatorIds(store);
     return res.json({
       ok: true,
-      accounts: visibleAccounts.map((a) => sanitizeAccountForClient(a, store.referrers, accounts)),
+      accounts: visibleAccounts.map((a) =>
+        sanitizeAccountForClient(a, store.referrers, accounts, authCreatorIds)
+      ),
     });
   } catch (err) {
     logServerError('GET /api/accounts', err);
     return res.status(503).json({ error: 'No se pudo consultar la lista de cuentas.' });
   }
-});
+}
 
-app.post('/api/accounts', requireAdminRole, async (req, res) => {
+app.get('/api/accounts', requireAdminRole, handleGetAccounts);
+app.get('/api/auth/accounts', requireAdminRole, handleGetAccounts);
+
+async function handleCreateAccount(req, res) {
   applyNoStoreHeaders(res);
 
   const {
@@ -6707,16 +6840,18 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
     pin,
   } = req.body || {};
   const cleanRole = typeof role === 'string' ? role.trim() : '';
+  const actorRole = req.dsbSession.role;
+  const actorLabel = getRoleDisplayLabelEs(actorRole);
 
-  if (cleanRole === 'ai_manager' && req.dsbSession.role !== 'ai_manager') {
+  if (cleanRole === 'ai_manager' && actorRole !== 'ai_manager') {
     await recordSecurityAlert({
       code: 'rbac_unauthorized_attempt',
       severity: 'critical',
       category: 'access',
       title: 'Intento bloqueado de crear cuenta AI Manager',
-      description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} (${req.dsbSession.role}) intentó crear una cuenta con rol "ai_manager".`,
-      actorRole: req.dsbSession.role,
-      actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador',
+      description: `${req.dsbSession?.displayName || req.dsbSession?.user || actorLabel} (${actorRole}) intentó crear una cuenta con rol "ai_manager".`,
+      actorRole,
+      actorName: req.dsbSession?.displayName || req.dsbSession?.user || actorLabel,
       actorTag: req.dsbSession?.tag || null,
       ipMasked: maskIp(getClientIp(req)),
       metadata: {
@@ -6730,7 +6865,112 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
     });
   }
 
-  if (!(await verifyCurrentAdminPasswordForMutation(req, res))) return;
+  if (cleanRole === 'admin' && actorRole !== 'ai_manager') {
+    await recordSecurityAlert({
+      code: 'rbac_unauthorized_attempt',
+      severity: 'high',
+      category: 'access',
+      title: 'Intento bloqueado de crear cuenta de Distribuidor',
+      description: `${req.dsbSession?.displayName || req.dsbSession?.user || actorLabel} (${actorRole}) intentó crear una cuenta con rol "admin" (Distribuidor).`,
+      actorRole,
+      actorName: req.dsbSession?.displayName || req.dsbSession?.user || actorLabel,
+      actorTag: req.dsbSession?.tag || null,
+      leaderAccountId: isOrgLeaderRole(actorRole) ? req.dsbSession.userId || null : null,
+      ipMasked: maskIp(getClientIp(req)),
+      metadata: {
+        reason: 'unauthorized_distribuidor_create_attempt',
+        method: req.method,
+        path: String(req.originalUrl || req.path || '').slice(0, 160),
+      },
+    });
+    return res.status(403).json({
+      error: 'Solo el AI Manager puede crear cuentas de Distribuidor.',
+    });
+  }
+
+  if (cleanRole === 'lider') {
+    if (actorRole === 'ai_manager') {
+      // AI Manager creates Propietario accounts directly with NO password required
+    } else if (actorRole === 'lider') {
+      let preStore;
+      let preAccounts;
+      try {
+        [preStore, preAccounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      } catch (err) {
+        logServerError('POST /api/accounts lider precheck', err);
+        return res.status(503).json({ error: 'No se pudo verificar la autorización para crear Propietarios.' });
+      }
+      const authorizedIds = getAuthorizedLeaderCreatorIds(preStore);
+      if (!authorizedIds.includes(req.dsbSession.userId)) {
+        await recordSecurityAlert({
+          code: 'rbac_unauthorized_attempt',
+          severity: 'high',
+          category: 'access',
+          title: 'Intento bloqueado de crear Propietario sin autorización del AI Manager',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Propietario'} intentó crear una cuenta de Propietario sin autorización activa del AI Manager.`,
+          actorRole: 'lider',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Propietario',
+          actorTag: req.dsbSession?.tag || null,
+          leaderAccountId: req.dsbSession.userId || null,
+          ipMasked: maskIp(getClientIp(req)),
+          metadata: {
+            reason: 'unauthorized_lider_create_attempt',
+            method: req.method,
+            path: String(req.originalUrl || req.path || '').slice(0, 160),
+          },
+        });
+        return res.status(403).json({
+          error: 'No tienes autorización activa del AI Manager para crear nuevos Propietarios.',
+        });
+      }
+      const candidatePassword =
+        (typeof req.body?.adminPassword === 'string' && req.body.adminPassword.length > 0
+          ? req.body.adminPassword
+          : typeof req.headers['x-admin-password'] === 'string' && req.headers['x-admin-password'].length > 0
+            ? req.headers['x-admin-password']
+            : '');
+      if (!candidatePassword) {
+        return res.status(401).json({
+          error: 'Ingresa tu contraseña de Propietario o la del AI Manager para crear un nuevo Propietario.',
+          code: 'ADMIN_PASSWORD_REQUIRED',
+        });
+      }
+      const okLeaderPass = await verifyLeaderOrAiManagerPassword(
+        candidatePassword,
+        req.dsbSession.userId,
+        preAccounts
+      );
+      if (!okLeaderPass) {
+        return res.status(403).json({
+          error: 'Contraseña incorrecta. Ingresa tu contraseña de Propietario o la del AI Manager.',
+          code: 'INVALID_ADMIN_PASSWORD',
+        });
+      }
+    } else {
+      await recordSecurityAlert({
+        code: 'rbac_unauthorized_attempt',
+        severity: 'high',
+        category: 'access',
+        title: 'Intento bloqueado de crear cuenta de Propietario',
+        description: `${req.dsbSession?.displayName || req.dsbSession?.user || actorLabel} (${actorRole}) intentó crear una cuenta con rol "lider".`,
+        actorRole,
+        actorName: req.dsbSession?.displayName || req.dsbSession?.user || actorLabel,
+        actorTag: req.dsbSession?.tag || null,
+        leaderAccountId: isOrgLeaderRole(actorRole) ? req.dsbSession.userId || null : null,
+        ipMasked: maskIp(getClientIp(req)),
+        metadata: {
+          reason: 'unauthorized_lider_create_role_denied',
+          method: req.method,
+          path: String(req.originalUrl || req.path || '').slice(0, 160),
+        },
+      });
+      return res.status(403).json({
+        error: 'Solo el AI Manager o un Propietario autorizado pueden crear cuentas de Propietario.',
+      });
+    }
+  } else {
+    if (!(await verifyCurrentAdminPasswordForMutation(req, res))) return;
+  }
 
   const cleanUser = typeof username === 'string' ? username.trim() : '';
   const cleanDisplayName = typeof displayName === 'string' ? displayName.trim() : '';
@@ -6746,14 +6986,19 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
   if (cleanDisplayName.length < 2) {
     return res.status(400).json({ error: 'El nombre visible debe tener al menos 2 caracteres.' });
   }
-  if (cleanRole !== 'admin' && cleanRole !== 'telemarketing' && cleanRole !== 'vendedor') {
+  if (
+    cleanRole !== 'lider' &&
+    cleanRole !== 'admin' &&
+    cleanRole !== 'telemarketing' &&
+    cleanRole !== 'vendedor'
+  ) {
     return res.status(400).json({
-      error: 'El rol debe ser "admin", "telemarketing" o "vendedor".',
+      error: 'El rol debe ser "lider", "admin", "telemarketing" o "vendedor".',
     });
   }
-  if (cleanRole === 'admin' && !/^\d{4,8}$/.test(cleanPin)) {
+  if (isOrgLeaderRole(cleanRole) && !/^\d{4,8}$/.test(cleanPin)) {
     return res.status(400).json({
-      error: 'Las cuentas de administrador requieren un PIN numérico de 4 a 8 dígitos.',
+      error: 'Las cuentas de Propietario y Distribuidor requieren un PIN numérico de 4 a 8 dígitos.',
     });
   }
   if (!normalizedTag) {
@@ -6791,7 +7036,7 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
 
       const nowIso = new Date().toISOString();
       const hashed = hashSecret(password);
-      const pinHashed = cleanRole === 'admin' ? hashSecret(cleanPin) : null;
+      const pinHashed = isOrgLeaderRole(cleanRole) ? hashSecret(cleanPin) : null;
 
       let resolvedLeaderAccountId = null;
       if (cleanRole === 'vendedor' || cleanRole === 'telemarketing') {
@@ -6801,10 +7046,12 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
               ? rawLeaderAccountId.trim()
               : null;
           if (requestedLeader) {
-            const leaderAcc = accounts.find((a) => a.id === requestedLeader && a.role === 'admin');
+            const leaderAcc = accounts.find(
+              (a) => a.id === requestedLeader && isOrgLeaderRole(a.role)
+            );
             if (!leaderAcc) {
               return res.status(400).json({
-                error: 'El Distribuidor seleccionado no existe o no es válido.',
+                error: 'El Propietario o Distribuidor seleccionado no existe o no es válido.',
               });
             }
             resolvedLeaderAccountId = leaderAcc.id;
@@ -6815,13 +7062,13 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
             resolvedLeaderAccountId = null;
           }
         } else {
-          // Regular Líder ('admin'): automatically link created team account to own Líder tree
+          // Propietario ('lider') or Distribuidor ('admin'): automatically link created team account to own org root
           resolvedLeaderAccountId = req.dsbSession.userId || null;
         }
       }
 
       const newAccount = {
-        id: generateId(cleanRole === 'admin' ? 'adm' : 'usr'),
+        id: generateId(cleanRole === 'lider' ? 'ldr' : cleanRole === 'admin' ? 'adm' : 'usr'),
         username: cleanUser,
         displayName: cleanDisplayName.slice(0, 100),
         role: cleanRole,
@@ -6850,22 +7097,25 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
         });
       }
 
-      if (newAccount.role === 'admin') {
+      if (isOrgLeaderRole(newAccount.role)) {
+        const createdRankLabel = getRoleDisplayLabelEs(newAccount.role);
         await recordSecurityAlert(
           {
             code: 'admin_audit_event',
             severity: 'medium',
             category: 'audit',
-            title: 'Nueva cuenta de administrador creada',
-            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} creó la cuenta de administrador "${newAccount.displayName}" (@${newAccount.username}, tag ${newAccount.tag}).`,
-            actorRole: 'admin',
-            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Admin',
+            title: `Nueva cuenta de ${createdRankLabel} creada`,
+            description: `${req.dsbSession?.displayName || req.dsbSession?.user || actorLabel} creó la cuenta de ${createdRankLabel} "${newAccount.displayName}" (@${newAccount.username}, tag ${newAccount.tag}).`,
+            actorRole,
+            actorName: req.dsbSession?.displayName || req.dsbSession?.user || actorLabel,
             actorTag: req.dsbSession?.tag || null,
+            leaderAccountId: isOrgLeaderRole(actorRole) ? req.dsbSession.userId || null : null,
             ipMasked: maskIp(getClientIp(req)),
             metadata: {
-              action: 'admin_account_created',
+              action: newAccount.role === 'lider' ? 'lider_account_created' : 'admin_account_created',
               createdAccountId: newAccount.id,
               createdUsername: newAccount.username,
+              createdRole: newAccount.role,
               createdTag: newAccount.tag,
             },
           },
@@ -6873,13 +7123,14 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
         );
       }
 
-      const createAccActor = buildActorFromSession(req.dsbSession, 'admin', 'Administrador');
+      const createAccActor = buildActorFromSession(req.dsbSession, actorRole, actorLabel);
       await recordActivityLog(
         {
           action: 'account_created',
           category: 'accounts',
           ...createAccActor,
-          summary: `${createAccActor.actorName} creó la cuenta ${newAccount.role} "${newAccount.displayName}" (@${newAccount.username}, tag ${newAccount.tag}).`,
+          leaderAccountId: isOrgLeaderRole(actorRole) ? req.dsbSession.userId || null : resolvedLeaderAccountId,
+          summary: `${createAccActor.actorName} creó la cuenta ${getRoleDisplayLabelEs(newAccount.role)} "${newAccount.displayName}" (@${newAccount.username}, tag ${newAccount.tag}).`,
           fromState: null,
           toState: newAccount.role,
           targetType: 'account',
@@ -6898,11 +7149,22 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
         fetchAllAuthAccounts(),
         USE_SUPABASE ? getActiveStore() : Promise.resolve(store),
       ]);
-      const sanitizedState = sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', updatedAccounts);
+      const authCreatorIds = getAuthorizedLeaderCreatorIds(updatedStore);
+      const sanitizedState = sanitizeStateForClient(
+        updatedStore,
+        req.dsbSession,
+        req.dsbSession.role,
+        updatedAccounts
+      );
 
       return res.status(201).json({
         ok: true,
-        account: sanitizeAccountForClient(newAccount, updatedStore.referrers, updatedAccounts),
+        account: sanitizeAccountForClient(
+          newAccount,
+          updatedStore.referrers,
+          updatedAccounts,
+          authCreatorIds
+        ),
         referrer: syncedReferrer,
         accounts: sanitizedState.accounts,
         state: sanitizedState,
@@ -6920,7 +7182,10 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
       return res.status(503).json({ error: 'No se pudo crear la cuenta.' });
     }
   });
-});
+}
+
+app.post('/api/accounts', requireAdminRole, handleCreateAccount);
+app.post('/api/auth/accounts', requireAdminRole, handleCreateAccount);
 
 app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
@@ -6929,7 +7194,7 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
   const { displayName, tag, avatarUrl, active, leaderAccountId: rawLeaderAccountId } = req.body || {};
   const isAiManager = req.dsbSession.role === 'ai_manager';
 
-  // Strict multi-leader isolation: regular Líder cannot modify ai_manager, another Líder, or another Líder's team
+  // Strict multi-leader isolation: regular Propietario cannot modify ai_manager, another Propietario, or another Propietario's team
   if (!isAiManager) {
     try {
       const preCheckAccounts = await fetchAllAuthAccounts();
@@ -7064,9 +7329,9 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
             error: 'No puedes desactivar tu propia cuenta.',
           });
         }
-        if (!active && !isAiManager && current.role === 'admin') {
+        if (!active && !isAiManager && isOrgLeaderRole(current.role)) {
           const otherActiveAdmins = accounts.filter(
-            (a) => a.id !== current.id && a.role === 'admin' && a.active
+            (a) => a.id !== current.id && isOrgLeaderRole(a.role) && a.active
           );
           if (otherActiveAdmins.length === 0) {
             return res.status(400).json({
@@ -7090,16 +7355,16 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
             ? rawLeaderAccountId.trim()
             : null;
         if (cleanLeader) {
-          const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
+          const leaderAcc = accounts.find((a) => a.id === cleanLeader && isOrgLeaderRole(a.role));
           if (!leaderAcc) {
-            return res.status(400).json({ error: 'El Distribuidor seleccionado no existe o no es válido.' });
+            return res.status(400).json({ error: 'El Propietario o Distribuidor seleccionado no existe o no es válido.' });
           }
           nextAccount.leaderAccountId = leaderAcc.id;
         } else if (current.role === 'telemarketing') {
           nextAccount.leaderAccountId = null;
         } else {
           return res.status(400).json({
-            error: 'Un vendedor debe estar asignado a un Distribuidor válido.',
+            error: 'Un vendedor debe estar asignado a un Propietario o Distribuidor válido.',
           });
         }
       }
@@ -7171,11 +7436,21 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
         fetchAllAuthAccounts(),
         USE_SUPABASE ? getActiveStore() : Promise.resolve(store),
       ]);
-      const sanitizedState = sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', updatedAccounts);
+      const sanitizedState = sanitizeStateForClient(
+        updatedStore,
+        req.dsbSession,
+        req.dsbSession.role,
+        updatedAccounts
+      );
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(nextAccount, updatedStore.referrers, updatedAccounts),
+        account: sanitizeAccountForClient(
+          nextAccount,
+          updatedStore.referrers,
+          updatedAccounts,
+          getAuthorizedLeaderCreatorIds(updatedStore)
+        ),
         accounts: sanitizedState.accounts,
         state: sanitizedState,
       });
@@ -7477,7 +7752,12 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(updatedAccount, store.referrers, accounts),
+        account: sanitizeAccountForClient(
+          updatedAccount,
+          store.referrers,
+          accounts,
+          getAuthorizedLeaderCreatorIds(store)
+        ),
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
         message: 'Contraseña actualizada correctamente.',
       });
@@ -7605,7 +7885,12 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
         ok: true,
         message: 'Contraseña de administrador actualizada correctamente.',
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
-        account: sanitizeAccountForClient(nextAccount, store.referrers),
+        account: sanitizeAccountForClient(
+          nextAccount,
+          store.referrers,
+          accounts,
+          getAuthorizedLeaderCreatorIds(store)
+        ),
       });
     } catch (err) {
       logServerError('POST /api/accounts/:id/admin-password', err);
@@ -7617,7 +7902,7 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
 });
 
 // Admin-password protected reset:
-// - Regular Líder ('admin'): ONLY wipes leads, QRs, visits, and referrer visit counters inside their own leader tree.
+// - Regular Propietario ('admin'): ONLY wipes leads, QRs, visits, and referrer visit counters inside their own leader tree.
 // - AI Manager: wipes globally by default, or scoped to `leaderAccountId` if explicitly provided.
 async function handleMasterReset(req, res) {
   if (!(await verifyCurrentAdminPasswordForMutation(req, res))) return;
@@ -7630,7 +7915,9 @@ async function handleMasterReset(req, res) {
       applyNoStoreHeaders(res);
       const defaults = readDefaultStore();
       const [accounts, currentStore] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
-      const activeAdminsCount = accounts.filter((a) => a && a.role === 'admin' && a.active !== false).length;
+      const activeAdminsCount = accounts.filter(
+        (a) => a && isOrgLeaderRole(a.role) && a.active !== false
+      ).length;
 
       const scopedLeaderId = isAiManager
         ? typeof requestedLeaderId === 'string' && requestedLeaderId.trim()
@@ -8388,7 +8675,7 @@ app.post('/api/leads', async (req, res) => {
         resolvedLeaderAccountId = vendedorAcc
           ? getEffectiveAccountLeaderId(vendedorAcc, accounts)
           : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
-      } else if (session && session.role === 'admin') {
+      } else if (session && isOrgLeaderRole(session.role)) {
         resolvedLeaderAccountId = session.userId;
         if (matchedPartner) {
           const partnerLeaderId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
@@ -8422,12 +8709,12 @@ app.post('/api/leads', async (req, res) => {
               (a) =>
                 a &&
                 a.id === cleanRequestedLeaderId &&
-                a.role === 'admin' &&
+                isOrgLeaderRole(a.role) &&
                 a.active !== false
             ) || null;
           if (!explicitLeaderAcc) {
             return res.status(400).json({
-              error: 'El Distribuidor seleccionado no existe o está inactivo.',
+              error: 'El Propietario o Distribuidor seleccionado no existe o está inactivo.',
             });
           }
         }
@@ -8533,7 +8820,7 @@ app.post('/api/leads', async (req, res) => {
         }
       }
 
-      // 1. Strict Canonical Phone Deduplication (scoped to same Líder tree for strict multi-leader isolation)
+      // 1. Strict Canonical Phone Deduplication (scoped to same Propietario tree for strict multi-leader isolation)
       const normalizedPhone = normalizePhoneKey(cleanPhone);
       const phoneMasked = maskPhone(cleanPhone);
       if (normalizedPhone.length >= 7) {
@@ -9415,7 +9702,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               updates.hasOrder === undefined));
 
         // hasDemo can ALWAYS be toggled true/false freely WITHOUT password — even when hasOrder === true (sellerLocked === true).
-        // Password (owning Líder OR active AI Manager) is ONLY required for unchecking Orden, reverting to none, or editing a locked Orden's amount/notes.
+        // Password (owning Propietario OR active AI Manager) is ONLY required for unchecking Orden, reverting to none, or editing a locked Orden's amount/notes.
         const requiresLeaderPassword =
           isUncheckingOrder || isRevertingToNone || isEditingLockedOrderFields;
 
@@ -10466,7 +10753,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.sellerConfirmedBy = session.user;
         }
 
-        // Líder / AI Manager Order Verification
+        // Propietario / AI Manager Order Verification
         let didVerifyOrder = false;
         if (updates.verifyOrder === true || updates.orderVerificationStatus === 'verified') {
           if (!next.hasOrder && next.category !== 'orden' && next.category !== 'ambas') {
@@ -10498,7 +10785,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               category: 'audit',
               title: 'Administrador revirtió o desbloqueó prospecto protegido',
               description: `${session.displayName || session.user} modificó el estado protegido de "${next.name}" (${next.claimCode}): categoría ${currentCategory} -> ${next.category}, bloqueo ${currentLocked ? 'sí' : 'no'} -> ${next.sellerLocked ? 'sí' : 'no'}.`,
-              actorRole: 'admin',
+              actorRole: session.role,
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
               leadId: next.id,
@@ -10520,7 +10807,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const adminActor = buildActorFromSession(session, isAiManager ? 'ai_manager' : 'admin', 'Distribuidor');
+        const adminActor = buildActorFromSession(session, session.role, getRoleDisplayLabelEs(session.role));
         const prevRank = CATEGORY_RANK[currentCategory] ?? 0;
         const nextRank = CATEGORY_RANK[next.category] ?? 0;
         if (didVerifyOrder) {
@@ -10938,22 +11225,23 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
           accounts
         );
         if (!okPassword) {
+          const roleLabel = req.dsbSession.role === 'lider' ? 'Propietario' : 'Distribuidor';
           return res.status(403).json({
-            error:
-              'Se requiere tu contraseña de Distribuidor o la del AI Manager para eliminar este prospecto.',
+            error: `Se requiere tu contraseña de ${roleLabel} o la del AI Manager para eliminar este prospecto.`,
             code: 'ADMIN_PASSWORD_REQUIRED',
           });
         }
       }
 
+      const deleteRoleLabel = getRoleDisplayLabelEs(req.dsbSession.role);
       const deleteAuditAlert = {
         code: 'admin_audit_event',
         severity: 'medium',
         category: 'audit',
-        title: 'Prospecto eliminado por administrador',
-        description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
-        actorRole: req.dsbSession.role === 'ai_manager' ? 'ai_manager' : 'admin',
-        actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
+        title: `Prospecto eliminado por ${deleteRoleLabel}`,
+        description: `${req.dsbSession?.displayName || req.dsbSession?.user || deleteRoleLabel} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
+        actorRole: req.dsbSession.role,
+        actorName: req.dsbSession?.displayName || req.dsbSession?.user || deleteRoleLabel,
         actorTag: req.dsbSession?.tag || null,
         leaderAccountId: targetLeadLeaderId,
         leadId: targetLead.id,
@@ -10971,9 +11259,9 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
       const deleteActivity = {
         action: 'lead_deleted',
         category: 'leads',
-        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Distribuidor'),
+        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', deleteRoleLabel),
         leaderAccountId: targetLeadLeaderId,
-        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
+        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || deleteRoleLabel} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
         fromState: formatLeadCategoryLabel(targetLead.category),
         toState: 'Eliminado',
         targetType: 'lead',
@@ -10994,14 +11282,18 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         await recordSecurityAlert(deleteAuditAlert);
         await recordActivityLog(deleteActivity);
         const updatedStore = await getActiveStore();
-        return res.json({ state: sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', accounts) });
+        return res.json({
+          state: sanitizeStateForClient(updatedStore, req.dsbSession, req.dsbSession.role, accounts),
+        });
       }
 
       store.leads = store.leads.filter((item) => item.id !== id);
       await recordSecurityAlert(deleteAuditAlert, { store });
       await recordActivityLog(deleteActivity, { store });
       writeStore(store);
-      return res.json({ state: sanitizeStateForClient(store, req.dsbSession, 'admin', accounts) });
+      return res.json({
+        state: sanitizeStateForClient(store, req.dsbSession, req.dsbSession.role, accounts),
+      });
     } catch (err) {
       logServerError('DELETE /api/leads/:id', err);
       return res.status(503).json({ error: 'No se pudo eliminar el prospecto.' });
@@ -11764,7 +12056,7 @@ async function handleCreateQrCode(req, res) {
           });
         }
         const embLeaderId = getEffectiveReferrerLeaderId(matchedEmbajador, accounts);
-        if (session.role === 'admin' && embLeaderId && embLeaderId !== session.userId) {
+        if (isOrgLeaderRole(session.role) && embLeaderId && embLeaderId !== session.userId) {
           return res.status(403).json({
             error: 'Acceso denegado. Este embajador pertenece a otro Distribuidor.',
           });
@@ -11810,7 +12102,7 @@ async function handleCreateQrCode(req, res) {
           });
         }
         const targetLeaderId = getEffectiveAccountLeaderId(targetAccount, accounts);
-        if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
+        if (isOrgLeaderRole(session.role) && targetLeaderId && targetLeaderId !== session.userId) {
           return res.status(403).json({
             error: 'Acceso denegado. Este vendedor pertenece a otro Distribuidor.',
           });
@@ -12283,7 +12575,7 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
             (r.accountId === req.dsbSession.userId || (tag && r.code === tag))) ||
           (r.partnerType === 'embajador' && r.ownerVendedorAccountId === req.dsbSession.userId)
       );
-    } else if (req.dsbSession?.role === 'admin') {
+    } else if (isOrgLeaderRole(req.dsbSession?.role)) {
       referrers = referrers.filter((r) => r.leaderAccountId === req.dsbSession.userId);
     } else if (req.dsbSession?.role === 'telemarketing') {
       const teleLeaderId =
@@ -12432,7 +12724,7 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
       const current = existing[index];
       const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
       if (
-        req.dsbSession.role === 'admin' &&
+        isOrgLeaderRole(req.dsbSession.role) &&
         currentRefLeaderId &&
         currentRefLeaderId !== req.dsbSession.userId
       ) {
@@ -12690,7 +12982,7 @@ app.delete('/api/referrals/:id', requireAdminRole, async (req, res) => {
       }
       const targetRefLeaderId = getEffectiveReferrerLeaderId(target, accounts);
       if (
-        req.dsbSession.role === 'admin' &&
+        isOrgLeaderRole(req.dsbSession.role) &&
         targetRefLeaderId &&
         targetRefLeaderId !== req.dsbSession.userId
       ) {
@@ -12829,7 +13121,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
         ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
         : [];
 
-      // Resolve owner vendedor + Líder inheritance
+      // Resolve owner vendedor + Propietario inheritance
       let resolvedOwnerId = null;
       let resolvedOwnerName = null;
       let resolvedOwnerTag = null;
@@ -12871,7 +13163,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
           : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
         resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
       } else {
-        // Líder ('admin') or AI Manager: optional ownerVendedorAccountId (null/empty = Líder Directo)
+        // Propietario ('admin') or AI Manager: optional ownerVendedorAccountId (null/empty = Propietario Directo)
         const requestedOwner =
           typeof ownerVendedorAccountId === 'string' ? ownerVendedorAccountId.trim() : '';
         if (requestedOwner) {
@@ -12884,7 +13176,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
             });
           }
           const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
-          if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
+          if (isOrgLeaderRole(session.role) && ownerLeaderId && ownerLeaderId !== session.userId) {
             return res.status(403).json({
               error: 'Acceso denegado. No puedes asignar embajadores a un vendedor de otro Distribuidor.',
             });
@@ -12894,7 +13186,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
           resolvedOwnerTag = ownerAcc.tag;
           resolvedLeaderAccountId = ownerLeaderId;
           resolvedLeaderName = getLeaderNameById(resolvedLeaderAccountId, accounts);
-        } else if (session.role === 'admin') {
+        } else if (isOrgLeaderRole(session.role)) {
           resolvedLeaderAccountId = session.userId;
           resolvedLeaderName = session.displayName || session.user;
         } else {
@@ -13166,7 +13458,7 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
       const current = existing[index];
       const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
       if (
-        req.dsbSession.role === 'admin' &&
+        isOrgLeaderRole(req.dsbSession.role) &&
         currentRefLeaderId &&
         currentRefLeaderId !== req.dsbSession.userId
       ) {
@@ -13323,7 +13615,7 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
             });
           }
           const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
-          if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
+          if (isOrgLeaderRole(session.role) && ownerLeaderId && ownerLeaderId !== session.userId) {
             return res.status(403).json({
               error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otro Distribuidor.',
             });
@@ -13480,7 +13772,7 @@ app.delete('/api/embajadores/:id', requireAdminRole, async (req, res) => {
       }
       const targetRefLeaderId = getEffectiveReferrerLeaderId(target, accounts);
       if (
-        req.dsbSession.role === 'admin' &&
+        isOrgLeaderRole(req.dsbSession.role) &&
         targetRefLeaderId &&
         targetRefLeaderId !== req.dsbSession.userId
       ) {
@@ -13896,7 +14188,7 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
           return true;
         });
       } else {
-        // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+        // Propietario (admin) NEVER physically deletes alerts — soft-hide from Propietario panel while preserving full forensic history for AI Manager
         nextAlerts = currentAlerts.map((item) => {
           if (item.status !== 'open' && alertInScope(item)) {
             const updated = markSecurityAlertHiddenFromLeader(item, {
@@ -14062,7 +14354,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
             return true;
           });
         } else {
-          // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+          // Propietario (admin) NEVER physically deletes alerts — soft-hide from Propietario panel while preserving full forensic history for AI Manager
           nextAlerts = currentAlerts.map((item) => {
             if (alertInScope(item)) {
               const updated = markSecurityAlertHiddenFromLeader(item, {
@@ -14079,7 +14371,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
 
         const affectedCount = isAiManager ? removedIds.length : softHiddenAlerts.length;
 
-        // Clear in-memory fraud rate trackers (global for ai_manager, scoped for admin/Líder)
+        // Clear in-memory fraud rate trackers (global for ai_manager, scoped for admin/Propietario)
         if (!leaderScopeId) {
           vendedorActivityTracker.clear();
           teleReposoTracker.clear();
@@ -14177,7 +14469,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
             )) ||
           null;
 
-        // Enforce strict leader ownership for admin (Líder)
+        // Enforce strict leader ownership for admin (Propietario)
         if (leaderScopeId) {
           if (matchedAccount) {
             if (matchedAccount.role === 'ai_manager') {
@@ -14186,7 +14478,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
               });
             }
             const accountLeaderId =
-              matchedAccount.role === 'admin'
+              isOrgLeaderRole(matchedAccount.role)
                 ? matchedAccount.id
                 : getEffectiveAccountLeaderId(matchedAccount, accounts);
             if (accountLeaderId && accountLeaderId !== leaderScopeId) {
@@ -14250,7 +14542,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
           return false;
         };
 
-        // If no account/referrer record was resolved for a Líder, deny if matching alerts belong exclusively to another Líder
+        // If no account/referrer record was resolved for a Propietario, deny if matching alerts belong exclusively to another Propietario
         if (leaderScopeId && !matchedAccount && !matchedReferrer) {
           const isForeignAlert = (item) =>
             isAiManagerHiddenSecurityAlert(item) ||
@@ -14278,7 +14570,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
             return true;
           });
         } else {
-          // Líder (admin) NEVER physically deletes alerts — soft-hide from Líder panel while preserving full forensic history for AI Manager
+          // Propietario (admin) NEVER physically deletes alerts — soft-hide from Propietario panel while preserving full forensic history for AI Manager
           nextAlerts = currentAlerts.map((item) => {
             if (alertInScope(item) && matchesAccountIdentifiers(item)) {
               const updated = markSecurityAlertHiddenFromLeader(item, {
@@ -14448,7 +14740,7 @@ app.patch('/api/ai-manager/process-controls', requireAiManagerRole, async (req, 
 
       const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
       const changedKeys = Object.keys(DEFAULT_PROCESS_CONTROLS).filter(
-        (k) => prevControls[k] !== nextControls[k]
+        (k) => JSON.stringify(prevControls[k]) !== JSON.stringify(nextControls[k])
       );
       const activityEntry = {
         action: 'process_controls_updated',
@@ -14595,7 +14887,7 @@ async function handleAiManagerUpdateAccountCredentials(req, res) {
         const cleanRole = typeof role === 'string' ? role.trim() : '';
         if (!VALID_ROLES.has(cleanRole)) {
           return res.status(400).json({
-            error: 'Rol inválido. Valores permitidos: ai_manager, admin, telemarketing, vendedor.',
+            error: 'Rol inválido. Valores permitidos: ai_manager, lider, admin, telemarketing, vendedor.',
           });
         }
         if (isSelf && cleanRole !== 'ai_manager') {
@@ -14729,7 +15021,12 @@ async function handleAiManagerUpdateAccountCredentials(req, res) {
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(nextAccount, updatedStore.referrers),
+        account: sanitizeAccountForClient(
+          nextAccount,
+          updatedStore.referrers,
+          updatedAccounts,
+          getAuthorizedLeaderCreatorIds(updatedStore)
+        ),
         state: sanitizedState,
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
         message: 'Credenciales actualizadas correctamente por AI Manager.',
@@ -14845,7 +15142,12 @@ app.post('/api/ai-manager/accounts/:id/revoke-sessions', requireAiManagerRole, a
 
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(nextAccount, updatedStore.referrers),
+        account: sanitizeAccountForClient(
+          nextAccount,
+          updatedStore.referrers,
+          updatedAccounts,
+          getAuthorizedLeaderCreatorIds(updatedStore)
+        ),
         state: sanitizedState,
         message: `Sesiones activas de @${nextAccount.username} revocadas inmediatamente.`,
       });
@@ -14876,6 +15178,7 @@ app.get('/api/ai-manager/system-health', requireAiManagerRole, async (_req, res)
       counts: {
         accounts: accounts.length,
         aiManagers: accounts.filter((a) => a.role === 'ai_manager').length,
+        liders: accounts.filter((a) => a.role === 'lider').length,
         admins: accounts.filter((a) => a.role === 'admin').length,
         vendedores: accounts.filter((a) => a.role === 'vendedor').length,
         telemarketing: accounts.filter((a) => a.role === 'telemarketing').length,
@@ -14926,7 +15229,14 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
       visitLog: Array.isArray(store.visitLog) ? store.visitLog : [],
       securityAlerts: Array.isArray(store.securityAlerts) ? store.securityAlerts : [],
       activityLogs: getActiveActivityLogs(store),
-      accounts: accounts.map((a) => sanitizeAccountForClient(a, normalizedReferrers)),
+      accounts: accounts.map((a) =>
+        sanitizeAccountForClient(
+          a,
+          normalizedReferrers,
+          accounts,
+          processControls.authorizedLeaderCreatorIds
+        )
+      ),
     });
   } catch (err) {
     logServerError('GET /api/ai-manager/export-backup', err);
@@ -15110,7 +15420,7 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
       const current = existing[index];
       const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
       if (
-        req.dsbSession.role === 'admin' &&
+        isOrgLeaderRole(req.dsbSession.role) &&
         currentRefLeaderId &&
         currentRefLeaderId !== req.dsbSession.userId
       ) {
@@ -15463,7 +15773,7 @@ app.put('/api/ai-manager/security-questions', requireAiManagerRole, async (req, 
 });
 
 // ----------------------------------------------------------------------------
-// Events API (/api/events — Created/Managed ONLY by Líder & AI Manager)
+// Events API (/api/events — Created/Managed ONLY by Propietario & AI Manager)
 // ----------------------------------------------------------------------------
 
 app.get('/api/events', requireDsbAuth, async (req, res) => {
@@ -15525,9 +15835,9 @@ app.post('/api/events', requireDsbAuth, async (req, res) => {
             ? requestedLeaderId.trim()
             : null;
         if (cleanLeader) {
-          const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
+          const leaderAcc = accounts.find((a) => a.id === cleanLeader && isOrgLeaderRole(a.role));
           if (!leaderAcc) {
-            return res.status(400).json({ error: 'El Distribuidor seleccionado no existe.' });
+            return res.status(400).json({ error: 'El Propietario o Distribuidor seleccionado no existe.' });
           }
           resolvedLeaderAccountId = leaderAcc.id;
           resolvedLeaderName = leaderAcc.displayName || leaderAcc.username;
@@ -15645,7 +15955,7 @@ app.patch('/api/events/:id', requireDsbAuth, async (req, res) => {
       }
       const current = existing[index];
       const currentLeaderId = getEffectiveEventLeaderId(current, accounts);
-      if (session.role === 'admin' && currentLeaderId && currentLeaderId !== session.userId) {
+      if (isOrgLeaderRole(session.role) && currentLeaderId && currentLeaderId !== session.userId) {
         return res.status(403).json({
           error: 'Acceso denegado. Este evento pertenece a otro Distribuidor.',
         });
@@ -15785,7 +16095,7 @@ app.delete('/api/events/:id', requireDsbAuth, async (req, res) => {
         return res.status(404).json({ error: 'Evento no encontrado.' });
       }
       const targetLeaderId = getEffectiveEventLeaderId(target, accounts);
-      if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
+      if (isOrgLeaderRole(session.role) && targetLeaderId && targetLeaderId !== session.userId) {
         return res.status(403).json({
           error: 'Acceso denegado. Este evento pertenece a otro Distribuidor.',
         });
@@ -15871,13 +16181,13 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
         typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim() : null;
       let targetLeader = null;
       if (cleanLeaderId) {
-        targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
+        targetLeader = accounts.find((a) => a.id === cleanLeaderId && isOrgLeaderRole(a.role)) || null;
         if (!targetLeader) {
-          return res.status(400).json({ error: 'El Distribuidor destino seleccionado no existe.' });
+          return res.status(400).json({ error: 'El Propietario o Distribuidor destino seleccionado no existe.' });
         }
       } else if (target.role === 'vendedor') {
         return res.status(400).json({
-          error: 'Un Vendedor debe estar asignado a un Distribuidor válido.',
+          error: 'Un Vendedor debe estar asignado a un Propietario o Distribuidor válido.',
         });
       }
 
@@ -16037,7 +16347,12 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
       const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, 'ai_manager', updatedAccounts);
       return res.json({
         ok: true,
-        account: sanitizeAccountForClient(updatedAccount, updatedStore.referrers, updatedAccounts),
+        account: sanitizeAccountForClient(
+          updatedAccount,
+          updatedStore.referrers,
+          updatedAccounts,
+          getAuthorizedLeaderCreatorIds(updatedStore)
+        ),
         movedReferrersCount,
         movedLeadsCount,
         movedQrsCount,
@@ -16063,9 +16378,10 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
   return withStoreMutationLock(async () => {
     try {
       const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
-      const targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
+      const targetLeader =
+        accounts.find((a) => a.id === cleanLeaderId && isOrgLeaderRole(a.role)) || null;
       if (!targetLeader) {
-        return res.status(400).json({ error: 'El Distribuidor destino seleccionado no existe.' });
+        return res.status(400).json({ error: 'El Propietario o Distribuidor destino seleccionado no existe.' });
       }
       const index = (store.leads || []).findIndex((l) => l.id === id);
       if (index === -1) {
@@ -16133,6 +16449,471 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
   });
 });
 
+// ----------------------------------------------------------------------------
+// Prospect Reassignment / Migration (POST /api/leads/:id/reassign)
+// - AI Manager: NO password required; can migrate ANY lead across Propietarios/Distribuidores, Vendedores, Embajadores, or Directo
+// - Propietario ('lider'): Own organization ONLY; REQUIRES own Propietario password OR AI Manager password
+// - Distribuidor ('admin'), Vendedor, Telemarketing: ALWAYS 403
+// ----------------------------------------------------------------------------
+
+app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const session = req.dsbSession;
+  const { id } = req.params;
+
+  if (!isLiderOrAbove(session.role)) {
+    await recordSecurityAlert({
+      code: 'rbac_unauthorized_attempt',
+      severity: 'high',
+      category: 'access',
+      title: 'Intento no autorizado de reasignar prospecto',
+      description: `${session.displayName || session.user} (${session.role}) intentó reasignar el prospecto ${id} vía POST /api/leads/${id}/reassign sin rango de Propietario o AI Manager.`,
+      actorRole: session.role,
+      actorName: session.displayName || session.user,
+      actorTag: session.tag || null,
+      leaderAccountId: isOrgLeaderRole(session.role) ? session.userId : session.leaderAccountId || null,
+      leadId: id,
+      ipMasked: maskIp(getClientIp(req)),
+      metadata: {
+        method: 'POST',
+        path: `/api/leads/${id}/reassign`,
+        reason: 'lead_reassign_role_denied',
+      },
+    });
+    return res.status(403).json({
+      error: 'Solo los Propietarios y AI Manager pueden cambiar el vendedor o embajador de un prospecto.',
+    });
+  }
+
+  const rawBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const cleanLeaderId =
+    typeof rawBody.leaderAccountId === 'string' && rawBody.leaderAccountId.trim()
+      ? rawBody.leaderAccountId.trim()
+      : null;
+  const cleanVendedorId =
+    typeof rawBody.ownerVendedorAccountId === 'string' && rawBody.ownerVendedorAccountId.trim()
+      ? rawBody.ownerVendedorAccountId.trim()
+      : null;
+  const cleanReferrerId =
+    typeof rawBody.referrerId === 'string' && rawBody.referrerId.trim()
+      ? rawBody.referrerId.trim()
+      : null;
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const index = (store.leads || []).findIndex((l) => l && l.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: 'Prospecto no encontrado.' });
+      }
+
+      const current = normalizeLeadRecord(store.leads[index]);
+      const referrers = Array.isArray(store.referrers)
+        ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+        : [];
+      const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, referrers);
+
+      let targetLeaderId = null;
+      let targetVendedor = null;
+      let targetRef = null;
+
+      if (session.role === 'lider') {
+        if (currentLeadLeaderId && currentLeadLeaderId !== session.userId) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este prospecto pertenece a otra organización.',
+          });
+        }
+        if (cleanLeaderId && cleanLeaderId !== session.userId) {
+          return res.status(403).json({
+            error: 'Un Propietario solo puede reasignar prospectos dentro de su propia organización.',
+          });
+        }
+        targetLeaderId = session.userId;
+
+        if (cleanVendedorId) {
+          targetVendedor =
+            accounts.find((a) => a && a.id === cleanVendedorId && a.role === 'vendedor') || null;
+          if (!targetVendedor) {
+            return res.status(400).json({ error: 'El vendedor seleccionado no existe.' });
+          }
+          if (targetVendedor.active === false) {
+            return res.status(400).json({ error: 'El vendedor seleccionado está inactivo.' });
+          }
+          const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+          if (vendLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+            });
+          }
+        }
+
+        if (cleanReferrerId) {
+          targetRef = referrers.find((r) => r && r.id === cleanReferrerId) || null;
+          if (!targetRef) {
+            return res.status(400).json({ error: 'El embajador o referido seleccionado no existe.' });
+          }
+          const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+          if (refLeaderId !== session.userId) {
+            return res.status(403).json({
+              error: 'Acceso denegado. El embajador seleccionado pertenece a otra organización.',
+            });
+          }
+        }
+
+        const candidatePassword =
+          typeof rawBody.adminPassword === 'string' && rawBody.adminPassword.length > 0
+            ? rawBody.adminPassword
+            : typeof req.headers['x-admin-password'] === 'string' && req.headers['x-admin-password'].length > 0
+              ? req.headers['x-admin-password']
+              : '';
+        if (!candidatePassword) {
+          return res.status(401).json({
+            error: 'Ingresa tu contraseña de Propietario o la del AI Manager para confirmar la reasignación.',
+            code: 'ADMIN_PASSWORD_REQUIRED',
+          });
+        }
+        const okPass = await verifyLeaderOrAiManagerPassword(
+          candidatePassword,
+          session.userId,
+          accounts
+        );
+        if (!okPass) {
+          return res.status(403).json({
+            error: 'Contraseña incorrecta. Ingresa tu contraseña de Propietario o la del AI Manager.',
+            code: 'INVALID_ADMIN_PASSWORD',
+          });
+        }
+      } else {
+        // AI Manager: NO password required; global cross-leader migration supported
+        if (cleanVendedorId) {
+          targetVendedor =
+            accounts.find((a) => a && a.id === cleanVendedorId && a.role === 'vendedor') || null;
+          if (!targetVendedor) {
+            return res.status(400).json({ error: 'El vendedor seleccionado no existe.' });
+          }
+          if (targetVendedor.active === false) {
+            return res.status(400).json({ error: 'El vendedor seleccionado está inactivo.' });
+          }
+        }
+
+        if (cleanReferrerId) {
+          targetRef = referrers.find((r) => r && r.id === cleanReferrerId) || null;
+          if (!targetRef) {
+            return res.status(400).json({ error: 'El embajador o referido seleccionado no existe.' });
+          }
+        }
+
+        if (cleanLeaderId) {
+          const targetLeaderAcc =
+            accounts.find(
+              (a) => a && a.id === cleanLeaderId && isOrgLeaderRole(a.role) && a.active !== false
+            ) || null;
+          if (!targetLeaderAcc) {
+            return res.status(400).json({
+              error: 'El Propietario o Distribuidor destino no existe o está inactivo.',
+            });
+          }
+          targetLeaderId = targetLeaderAcc.id;
+        } else if (targetVendedor) {
+          targetLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+        } else if (targetRef) {
+          targetLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+        } else {
+          targetLeaderId = currentLeadLeaderId || resolveDefaultLegacyLeaderId(accounts);
+        }
+
+        if (cleanLeaderId && targetVendedor) {
+          const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+          if (vendLeaderId && vendLeaderId !== targetLeaderId) {
+            return res.status(400).json({
+              error: 'El vendedor seleccionado no pertenece al Propietario o Distribuidor destino.',
+            });
+          }
+        }
+        if (cleanLeaderId && targetRef) {
+          const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+          if (refLeaderId && refLeaderId !== targetLeaderId) {
+            return res.status(400).json({
+              error: 'El embajador seleccionado no pertenece al Propietario o Distribuidor destino.',
+            });
+          }
+        }
+      }
+
+      let nextReferrerId = null;
+      let nextReferralCode = null;
+      let nextReferrerName = null;
+      let nextOwnerVendedorAccountId = null;
+
+      if (targetRef && targetRef.partnerType === 'embajador') {
+        nextReferrerId = targetRef.id;
+        nextReferralCode = targetRef.code;
+        nextReferrerName = targetRef.name;
+        nextOwnerVendedorAccountId =
+          targetRef.ownerVendedorAccountId || (targetVendedor ? targetVendedor.id : null);
+      } else if (targetRef) {
+        nextReferrerId = targetRef.id;
+        nextReferralCode = targetRef.code;
+        nextReferrerName = targetRef.name;
+        nextOwnerVendedorAccountId =
+          targetRef.accountId || (targetVendedor ? targetVendedor.id : null);
+      } else if (targetVendedor) {
+        const vendTagNorm = normalizeReferralCode(targetVendedor.tag);
+        const vRef =
+          referrers.find(
+            (r) =>
+              r.partnerType !== 'embajador' &&
+              (r.accountId === targetVendedor.id ||
+                (vendTagNorm && normalizeReferralCode(r.code) === vendTagNorm))
+          ) || null;
+        nextReferrerId = vRef ? vRef.id : null;
+        nextReferralCode = vRef ? vRef.code : targetVendedor.tag;
+        nextReferrerName = vRef ? vRef.name : targetVendedor.displayName;
+        nextOwnerVendedorAccountId = targetVendedor.id;
+      } else {
+        // Directo del Propietario / Distribuidor
+        nextReferrerId = null;
+        nextReferralCode = null;
+        nextReferrerName = null;
+        nextOwnerVendedorAccountId = null;
+      }
+
+      const updatedLead = {
+        ...current,
+        leaderAccountId: targetLeaderId,
+        ownerVendedorAccountId: nextOwnerVendedorAccountId,
+        referrerId: nextReferrerId,
+        referralCode: nextReferralCode,
+        referrerName: nextReferrerName,
+      };
+
+      const prevLeaderName = currentLeadLeaderId
+        ? getLeaderNameById(currentLeadLeaderId, accounts) || currentLeadLeaderId
+        : 'Sin organización';
+      const nextLeaderName = targetLeaderId
+        ? getLeaderNameById(targetLeaderId, accounts) || targetLeaderId
+        : 'Sin organización';
+      const prevAssignLabel = current.referrerName
+        ? `${current.referrerName}${current.referralCode ? ` (${current.referralCode})` : ''}`
+        : `Directo · ${prevLeaderName}`;
+      const nextAssignLabel = nextReferrerName
+        ? `${nextReferrerName}${nextReferralCode ? ` (${nextReferralCode})` : ''}`
+        : `Directo · ${nextLeaderName}`;
+
+      const actor = buildActorFromSession(session, session.role, getRoleDisplayLabelEs(session.role));
+      const reassignActivity = {
+        action: 'lead_reassigned',
+        category: 'leads',
+        ...actor,
+        leaderAccountId: targetLeaderId,
+        summary: `${actor.actorName} reasignó el prospecto "${updatedLead.name}" (${updatedLead.claimCode || updatedLead.id}) de ${prevAssignLabel} a ${nextAssignLabel} (${nextLeaderName}).`,
+        fromState: prevAssignLabel,
+        toState: nextAssignLabel,
+        targetType: 'lead',
+        targetId: updatedLead.id,
+        targetLabel: `${updatedLead.name} (${updatedLead.claimCode || updatedLead.id})`,
+        metadata: {
+          previousLeaderId: currentLeadLeaderId,
+          nextLeaderId: targetLeaderId,
+          previousOwnerVendedorAccountId: current.ownerVendedorAccountId ?? null,
+          nextOwnerVendedorAccountId,
+          previousReferrerId: current.referrerId ?? null,
+          nextReferrerId,
+          previousReferralCode: current.referralCode ?? null,
+          nextReferralCode,
+        },
+      };
+
+      if (USE_SUPABASE) {
+        const prevWf = memoryLeadWorkflowStates.get(id) || {};
+        memoryLeadWorkflowStates.set(id, {
+          ...prevWf,
+          leaderAccountId: targetLeaderId,
+          ownerVendedorAccountId: nextOwnerVendedorAccountId,
+        });
+        saveSupabaseOverlay();
+        await supabaseWriteWithOptionalColumns(
+          `leads?id=eq.${encodeURIComponent(id)}`,
+          'PATCH',
+          { Prefer: 'return=minimal' },
+          {
+            leader_account_id: targetLeaderId,
+            owner_vendedor_account_id: nextOwnerVendedorAccountId,
+            referrer_id: nextReferrerId,
+            referral_code: nextReferralCode,
+            referrer_name: nextReferrerName,
+          },
+          [
+            'leader_account_id',
+            'owner_vendedor_account_id',
+            'referrer_id',
+            'referral_code',
+            'referrer_name',
+          ]
+        );
+        await recordActivityLog(reassignActivity);
+        const updatedStore = await getActiveStore();
+        return res.json({
+          ok: true,
+          lead: updatedLead,
+          message: `Prospecto "${updatedLead.name}" reasignado a ${nextAssignLabel}.`,
+          state: sanitizeStateForClient(updatedStore, session, session.role, accounts),
+        });
+      }
+
+      store.leads[index] = updatedLead;
+      await recordActivityLog(reassignActivity, { store });
+      writeStore(store);
+      return res.json({
+        ok: true,
+        lead: updatedLead,
+        message: `Prospecto "${updatedLead.name}" reasignado a ${nextAssignLabel}.`,
+        state: sanitizeStateForClient(store, session, session.role, accounts),
+      });
+    } catch (err) {
+      logServerError('POST /api/leads/:id/reassign', err);
+      return res.status(503).json({ error: 'No se pudo reasignar el prospecto.' });
+    }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// AI Manager Authorization for Propietarios to Create New Propietario Accounts
+// ----------------------------------------------------------------------------
+
+app.patch(
+  '/api/ai-manager/accounts/:id/leader-creation-auth',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const { authorized } = req.body || {};
+
+    if (typeof authorized !== 'boolean') {
+      return res.status(400).json({
+        error: 'Debes indicar "authorized" como booleano (true o false).',
+      });
+    }
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (target.role !== 'lider') {
+          return res.status(400).json({
+            error: 'Solo se puede autorizar la creación de Propietarios a cuentas con rango Propietario.',
+          });
+        }
+
+        const prevControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const prevIds = prevControls.authorizedLeaderCreatorIds || [];
+        const wasAuthorized = prevIds.includes(target.id);
+        const nextIds = authorized
+          ? Array.from(new Set([...prevIds, target.id]))
+          : prevIds.filter((cid) => cid !== target.id);
+        const nextControls = sanitizeProcessControls(
+          { ...prevControls, authorizedLeaderCreatorIds: nextIds },
+          prevControls
+        );
+        const nowIso = new Date().toISOString();
+
+        const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+        const authActivity = {
+          action: 'leader_creation_auth_updated',
+          category: 'security',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: target.id,
+          summary: `${actor.actorName} ${authorized ? 'autorizó' : 'revocó'} a "${target.displayName}" (@${target.username}) para crear nuevos Propietarios.`,
+          fromState: wasAuthorized ? 'Autorizado' : 'Bloqueado',
+          toState: authorized ? 'Autorizado' : 'Bloqueado',
+          targetType: 'account',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (@${target.username})`,
+          metadata: {
+            authorized,
+            role: target.role,
+          },
+        };
+
+        if (USE_SUPABASE) {
+          memoryProcessControls = nextControls;
+          memorySettingsFallback.processControls = nextControls;
+          saveSupabaseOverlay();
+          await supabaseWriteWithOptionalColumns(
+            'app_settings?id=eq.default',
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              process_controls: nextControls,
+              updated_at: nowIso,
+            },
+            [
+              'gift_theme',
+              'custom_box_color',
+              'showcase_style',
+              'randomize_gifts',
+              'referral_prize_rule',
+              'process_controls',
+            ]
+          );
+          await recordActivityLog(authActivity);
+          const updatedStore = await getActiveStore();
+          const sanitizedState = sanitizeStateForClient(
+            updatedStore,
+            req.dsbSession,
+            'ai_manager',
+            accounts
+          );
+          const updatedSanitizedAccount = sanitizeAccountForClient(
+            target,
+            updatedStore.referrers || [],
+            accounts,
+            nextControls.authorizedLeaderCreatorIds
+          );
+          return res.json({
+            ok: true,
+            account: updatedSanitizedAccount,
+            authorizedLeaderCreatorIds: nextControls.authorizedLeaderCreatorIds,
+            state: sanitizedState,
+          });
+        }
+
+        store.settings = {
+          ...store.settings,
+          processControls: nextControls,
+        };
+        await recordActivityLog(authActivity, { store });
+        writeStore(store);
+        const sanitizedState = sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts);
+        const updatedSanitizedAccount = sanitizeAccountForClient(
+          target,
+          store.referrers || [],
+          accounts,
+          nextControls.authorizedLeaderCreatorIds
+        );
+        return res.json({
+          ok: true,
+          account: updatedSanitizedAccount,
+          authorizedLeaderCreatorIds: nextControls.authorizedLeaderCreatorIds,
+          state: sanitizedState,
+        });
+      } catch (err) {
+        logServerError('PATCH /api/ai-manager/accounts/:id/leader-creation-auth', err);
+        return res.status(503).json({
+          error: 'No se pudo actualizar la autorización para crear Propietarios.',
+        });
+      }
+    });
+  }
+);
+
 if (!IS_VERCEL && fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   app.use(express.static(DIST_DIR));
   app.get('*', (_req, res) => {
@@ -16152,6 +16933,11 @@ export {
   DEFAULT_REFERRAL_PRIZE_RULE,
   DEFAULT_PROCESS_CONTROLS,
   isElevatedAdminRole,
+  isLiderOrAbove,
+  isPureLiderRole,
+  isOrgLeaderRole,
+  getRoleDisplayLabelEs,
+  normalizeAccountRecord,
   sanitizeProcessControls,
   sanitizeGiftProbability,
   normalizeGiftRecord,

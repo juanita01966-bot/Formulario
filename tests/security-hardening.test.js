@@ -460,17 +460,17 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
     });
   });
 
-  describe('4. Admin Account Provisioning via POST /api/accounts (Own Admin Password + 2FA PIN)', () => {
-    test('Creating role=admin enforces logged-in Admin own password (rejects Master Key) + 4-8 digit PIN and supports full 2FA login', async () => {
-      // Master Key rejected on regular operational account creation -> 401
-      const masterRejected = await fetch(`${baseUrl}/api/accounts`, {
+  describe('4. Distribuidor (role=admin) Account Provisioning via POST /api/accounts (AI Manager Only + 2FA PIN)', () => {
+    test('Creating role=admin is exclusive to AI Manager (403 for Propietario), enforces 4-8 digit PIN, and supports full 2FA login', async () => {
+      // Propietario (AdminCiprian) trying to create role=admin (Distribuidor) -> 403
+      const liderBlocked = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${adminToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          masterPassword: MASTER_KEY,
+          adminPassword: ADMIN_DEFAULT_PASSWORD,
           username: 'AdminNuevoTest',
           displayName: 'Admin Nuevo Test',
           role: 'admin',
@@ -480,17 +480,42 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
           pin: '2468',
         }),
       });
-      assert.strictEqual(masterRejected.status, 401);
+      assert.strictEqual(liderBlocked.status, 403);
 
-      // Own Admin password present, missing/invalid PIN -> 400
+      // Log in as AI Manager (2FA cognitive question)
+      const aiStep1 = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'JuanOrozco', password: MASTER_KEY }),
+      });
+      assert.strictEqual(aiStep1.status, 200);
+      const aiD1 = await aiStep1.json();
+      const aiAnswers = {
+        'sq-test-1': 'resp-uno',
+        'sq-test-2': '2099',
+        'sq-test-3': 'clave-tres',
+        'sq-test-4': 'codigo-cuatro',
+        'sq-test-5': 'gusto-cinco',
+      };
+      const aiStep2 = await fetch(`${baseUrl}/api/auth/verify-security-question`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preAuthToken: aiD1.preAuthToken,
+          answer: aiAnswers[aiD1.securityChallenge.questionId],
+        }),
+      });
+      assert.strictEqual(aiStep2.status, 200);
+      const aiToken = (await aiStep2.json()).sessionToken;
+
+      // AI Manager with missing/invalid PIN -> 400
       const badPin = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${adminToken}`,
+          Authorization: `Bearer ${aiToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          adminPassword: ADMIN_DEFAULT_PASSWORD,
           username: 'AdminNuevoTest',
           displayName: 'Admin Nuevo Test',
           role: 'admin',
@@ -502,15 +527,14 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
       });
       assert.strictEqual(badPin.status, 400);
 
-      // Valid own Admin password + 4-digit PIN -> 201
+      // AI Manager creates Distribuidor (role=admin) with 4-digit PIN & NO password -> 201
       const createdRes = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${adminToken}`,
+          Authorization: `Bearer ${aiToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          adminPassword: ADMIN_DEFAULT_PASSWORD,
           username: 'AdminNuevoTest',
           displayName: 'Admin Nuevo Test',
           role: 'admin',
@@ -526,7 +550,7 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
       assert.strictEqual(created.account.hasPin, true);
       assert.strictEqual(created.account.tag, 'ADMIN-TEST');
 
-      // Full 2FA login succeeds for the newly created Admin
+      // Full 2FA login succeeds for the newly created Distribuidor
       const newAdminToken = await loginAdmin(baseUrl, 'AdminNuevoTest', 'StrongAdminPass2026!', '2468');
       assert.strictEqual(typeof newAdminToken, 'string');
       const sessRes = await fetch(`${baseUrl}/api/auth/session`, {

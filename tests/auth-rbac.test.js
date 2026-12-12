@@ -97,7 +97,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       const d1 = await step1.json();
       assert.strictEqual(d1.ok, true);
       assert.strictEqual(d1.requiresPin, true);
-      assert.strictEqual(d1.role, 'admin');
+      assert.strictEqual(d1.role, 'lider');
       assert.strictEqual(d1.tag, 'ADMIN-CIPRIAN');
       assert.strictEqual(typeof d1.preAuthToken, 'string');
       assert.strictEqual(d1.sessionToken, undefined);
@@ -117,7 +117,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(step2.status, 200);
       const d2 = await step2.json();
       assert.strictEqual(d2.ok, true);
-      assert.strictEqual(d2.role, 'admin');
+      assert.strictEqual(d2.role, 'lider');
       assert.strictEqual(d2.username, 'AdminCiprian');
       assert.strictEqual(typeof d2.sessionToken, 'string');
       adminSessionToken = d2.sessionToken;
@@ -628,7 +628,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(confirmData.lead.sellerConfirmedBy, 'vendedor1');
       assert.strictEqual(confirmData.lead.promoCodeInvalidated, true);
 
-      // Once at orden (locked pending verification), vendedor CANNOT downgrade OR edit without own Líder password -> 403 ADMIN_PASSWORD_REQUIRED
+      // Once at orden (locked pending verification), vendedor CANNOT downgrade OR edit without own Propietario password -> 403 ADMIN_PASSWORD_REQUIRED
       const lockedRetry = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
@@ -651,7 +651,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(repeatSameLocked.status, 403);
       assert.strictEqual((await repeatSameLocked.json()).code, 'ADMIN_PASSWORD_REQUIRED');
 
-      // Same-rank orden edit WITH own Líder password -> 200
+      // Same-rank orden edit WITH own Propietario password -> 200
       const repeatSameWithLeaderPwd = await fetch(`${baseUrl}/api/leads/${leadAId}`, {
         method: 'PATCH',
         headers: {
@@ -1500,7 +1500,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.strictEqual(aCreateTele.status, 201);
       assert.strictEqual((await aCreateTele.json()).account.role, 'telemarketing');
 
-      // Creating role='admin' ALSO uses logged-in Admin's own password (rejects MASTER_KEY with 401; rejects missing PIN with 400)
+      // Creating role='admin' (Distribuidor) is strictly AI Manager-only (403 for Propietario/Distribuidor)
       const roleAdminWithMaster = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: {
@@ -1518,7 +1518,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
           pin: '2468',
         }),
       });
-      assert.strictEqual(roleAdminWithMaster.status, 401);
+      assert.strictEqual(roleAdminWithMaster.status, 403);
 
       const roleAdminMissingPin = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
@@ -1536,7 +1536,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
           confirmPassword: 'UserPass123!',
         }),
       });
-      assert.strictEqual(roleAdminMissingPin.status, 400);
+      assert.strictEqual(roleAdminMissingPin.status, 403);
 
       // Rate limit lockout (429) on repeated wrong admin passwords from a tracked IP
       const testIp = '198.51.100.77';

@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Crown, Eye, EyeOff, KeyRound, ShieldAlert, Sparkles, X } from 'lucide-react';
+import type { UserRole } from '../../types/app';
 import { DsbAuthError } from '../../services/storeClient';
 
 interface SecretKeyModalProps {
   open: boolean;
   title: string;
+  userRole?: UserRole;
   badgeLabel?: string;
   description?: string;
   confirmLabel?: string;
@@ -22,18 +24,24 @@ interface SecretKeyModalProps {
 export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
   open,
   title,
-  badgeLabel = 'Autorización de Distribuidor',
+  userRole,
+  badgeLabel,
   description,
   confirmLabel = 'Autorizar y guardar',
-  inputLabel = 'Tu contraseña de Distribuidor',
+  inputLabel,
   inputPlaceholder = 'Ingresa tu contraseña de acceso',
-  emptyErrorMessage = 'Ingresa tu contraseña de Distribuidor.',
+  emptyErrorMessage,
   bypassPassword = false,
   closeOnNonAuthError = false,
   onNonAuthError,
   onClose,
   onAuthorize,
 }) => {
+  const isLider = userRole === 'lider';
+  const roleLabel = isLider ? 'Propietario' : 'Distribuidor';
+  const resolvedBadgeLabel = badgeLabel ?? `Autorización de ${roleLabel}`;
+  const resolvedInputLabel = inputLabel ?? `Tu contraseña de ${roleLabel}`;
+  const resolvedEmptyError = emptyErrorMessage ?? `Ingresa tu contraseña de ${roleLabel}.`;
   const [masterPassword, setMasterPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -71,7 +79,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
     if (submitting) return;
     setError(null);
     if (!bypassPassword && !masterPassword) {
-      setError(emptyErrorMessage);
+      setError(resolvedEmptyError);
       return;
     }
 
@@ -95,7 +103,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
         setError(
           err instanceof Error
             ? err.message
-            : 'Contraseña de Distribuidor incorrecta o error de autorización.'
+            : `Contraseña de ${roleLabel} incorrecta o error de autorización.`
         );
       }
     } finally {
@@ -132,7 +140,9 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
               style={{
                 background: bypassPassword
                   ? 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)'
-                  : 'linear-gradient(90deg, #8C3318, #F4CA73, #C88A2B)',
+                  : isLider
+                    ? 'linear-gradient(90deg, #4C1D95 0%, #7C3AED 55%, #C4B5FD 100%)'
+                    : 'linear-gradient(90deg, #8C3318, #F4CA73, #C88A2B)',
               }}
             />
 
@@ -148,7 +158,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
                         Autorización Suprema · <span className="font-role-fraktur text-sm tracking-normal">AI Manager</span>
                       </>
                     ) : (
-                      badgeLabel
+                      resolvedBadgeLabel
                     )}
                   </span>
                   <h3 id="secret-key-modal-title" className="font-serif text-base sm:text-xl font-bold text-white leading-snug break-words">
@@ -196,7 +206,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
                   className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]"
                 >
                   <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                  {inputLabel}
+                  {resolvedInputLabel}
                 </label>
                 <div className="relative">
                   <input

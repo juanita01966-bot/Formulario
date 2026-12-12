@@ -41,7 +41,7 @@ export interface ProspectQualificationBadgesProps {
 }
 
 const LEGACY_MANUAL_NOTE_BOILERPLATE =
-  'registrado manualmente desde dashboard operativo.';
+  'registrado manualmente desde qr ciprian.';
 
 function formatReposoDateTime(iso?: string | null): string {
   if (!iso) return '';

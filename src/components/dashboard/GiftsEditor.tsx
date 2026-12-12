@@ -592,6 +592,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
   onBusyChange,
 }) => {
   const isAiManager = userRole === 'ai_manager';
+  const orgRoleLabel = userRole === 'lider' ? 'Propietario' : 'Distribuidor';
   const [activeSubTab, setActiveSubTab] = useState<'catalog' | 'aesthetics' | 'raffle'>('catalog');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingGiftId, setEditingGiftId] = useState<string | null>(null);
@@ -662,7 +663,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
       };
       requestSecretAuth(
         'Actualizar probabilidad del regalo',
-        `Ingresa tu contraseña de Distribuidor para guardar la nueva probabilidad (${probability}%) de "${targetGift?.name || 'este regalo'}".`,
+        `Ingresa tu contraseña de ${orgRoleLabel} para guardar la nueva probabilidad (${probability}%) de "${targetGift?.name || 'este regalo'}".`,
         'Autorizar y guardar',
         async (masterPassword) => {
           await onUpdateGift(giftId, { probability }, masterPassword);
@@ -719,7 +720,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
     const currentEditingId = editingGiftId;
     requestSecretAuth(
       currentEditingId ? 'Guardar cambios del regalo' : 'Crear nuevo regalo',
-      `Ingresa tu contraseña de Distribuidor para ${currentEditingId ? 'actualizar' : 'añadir'} "${sanitizedPayload.name.trim()}" en el catálogo.`,
+      `Ingresa tu contraseña de ${orgRoleLabel} para ${currentEditingId ? 'actualizar' : 'añadir'} "${sanitizedPayload.name.trim()}" en el catálogo.`,
       currentEditingId ? 'Autorizar y guardar' : 'Autorizar y crear',
       async (masterPassword) => {
         if (currentEditingId) {
@@ -735,7 +736,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
   const handleToggleActive = async (gift: GiftItem) => {
     requestSecretAuth(
       gift.active ? 'Ocultar regalo del sorteo' : 'Activar regalo en el sorteo',
-      `Ingresa tu contraseña de Distribuidor para cambiar el estado de "${gift.name}".`,
+      `Ingresa tu contraseña de ${orgRoleLabel} para cambiar el estado de "${gift.name}".`,
       'Autorizar cambio',
       async (masterPassword) => {
         await onUpdateGift(gift.id, { active: !gift.active }, masterPassword);
@@ -749,7 +750,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
       'Eliminar regalo del catálogo',
       isAiManager
         ? `Confirma para eliminar "${targetGift?.name || 'este regalo'}" del catálogo (AI Manager · Sin contraseña).`
-        : `Ingresa tu contraseña de Distribuidor para eliminar "${targetGift?.name || 'este regalo'}".`,
+        : `Ingresa tu contraseña de ${orgRoleLabel} para eliminar "${targetGift?.name || 'este regalo'}".`,
       'Autorizar y eliminar',
       async (masterPassword) => {
         await onDeleteGift(id, masterPassword);
@@ -767,7 +768,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
     if (!onUpdateShowcaseSettings || savingShowcase) return;
     requestSecretAuth(
       'Actualizar configuración de vitrina',
-      'Ingresa tu contraseña de Distribuidor para aplicar el cambio de visualización o sorteo.',
+      `Ingresa tu contraseña de ${orgRoleLabel} para aplicar el cambio de visualización o sorteo.`,
       'Autorizar cambio',
       async (masterPassword) => {
         setSavingShowcase(true);
@@ -784,7 +785,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
     if (!onUpdateGiftTheme) return;
     requestSecretAuth(
       'Cambiar temática de cajas 3D',
-      'Ingresa tu contraseña de Distribuidor para guardar la nueva temática o color de las cajas 3D.',
+      `Ingresa tu contraseña de ${orgRoleLabel} para guardar la nueva temática o color de las cajas 3D.`,
       'Autorizar y aplicar',
       async (masterPassword) => {
         await onUpdateGiftTheme(nextTheme, nextColor, masterPassword);
@@ -844,7 +845,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                       'Restaurar 9 regalos oficiales',
                       isAiManager
                         ? 'Confirma para restaurar el catálogo original de 9 regalos Royal Prestige (AI Manager · Sin contraseña).'
-                        : 'Ingresa tu contraseña de Distribuidor para restaurar el catálogo original de 9 regalos Royal Prestige.',
+                        : `Ingresa tu contraseña de ${orgRoleLabel} para restaurar el catálogo original de 9 regalos Royal Prestige.`,
                       'Autorizar y restaurar',
                       async (masterPassword) => {
                         await onResetGifts(masterPassword);
@@ -1680,6 +1681,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
 
       <SecretKeyModal
         open={Boolean(pendingSecretAction)}
+        userRole={userRole}
         bypassPassword={isAiManager}
         title={pendingSecretAction?.title || 'Autorizar cambio'}
         description={pendingSecretAction?.description}

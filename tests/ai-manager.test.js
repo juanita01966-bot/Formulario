@@ -498,7 +498,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
         assert.strictEqual(list.some((a) => a.role === 'ai_manager'), false);
         assert.strictEqual(list.some((a) => a.id === aiManagerId), false);
         assert.strictEqual(list.some((a) => a.id === secondAdminId), false);
-        const admins = list.filter((a) => a.role === 'admin');
+        const admins = list.filter((a) => a.role === 'admin' || a.role === 'lider');
         assert.strictEqual(admins.length, 1);
         assert.strictEqual(admins[0].id, adminCiprianId);
       }
@@ -787,7 +787,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(health.storage, 'local');
       assert.strictEqual(typeof health.uptimeSeconds, 'number');
       assert.strictEqual(health.counts.aiManagers, 1);
-      assert.strictEqual(health.counts.admins, 2);
+      assert.strictEqual(health.counts.liders + health.counts.admins, 2);
       assert.ok(health.counts.leads >= 2);
       assert.strictEqual(health.processControls.publicFormEnabled, true);
 
@@ -1119,8 +1119,8 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
           String(a.metadata?.path || '').includes(`/embajadores/${embajador.id}/reassign`)
       );
       assert.ok(
-        reassignDeniedAlerts.some((a) => a.actorRole === 'admin'),
-        'Expected critical rbac_unauthorized_attempt alert for admin attempting reassignment'
+        reassignDeniedAlerts.some((a) => a.actorRole === 'lider' || a.actorRole === 'admin'),
+        'Expected critical rbac_unauthorized_attempt alert for admin/lider attempting reassignment'
       );
       assert.ok(
         reassignDeniedAlerts.some((a) => a.actorRole === 'vendedor'),
@@ -1221,8 +1221,10 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
           'ai_manager must see ai_manager actions'
         );
         assert.ok(
-          feed.some((e) => e.actorRole === 'admin' && e.targetId === adminLeadId),
-          'ai_manager must also see admin actions'
+          feed.some(
+            (e) => (e.actorRole === 'admin' || e.actorRole === 'lider') && e.targetId === adminLeadId
+          ),
+          'ai_manager must also see admin/lider actions'
         );
       }
       assert.ok(aiOnlyEntries.length >= 4, 'ai_manager ?actorRole=ai_manager must return ai_manager entries');
@@ -1263,8 +1265,10 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
           'Regular admin must NEVER see embajador_reassigned performed by ai_manager'
         );
         assert.ok(
-          feed.some((e) => e.actorRole === 'admin' && e.targetId === adminLeadId),
-          'Regular admin must still see normal admin activity entries'
+          feed.some(
+            (e) => (e.actorRole === 'admin' || e.actorRole === 'lider') && e.targetId === adminLeadId
+          ),
+          'Regular admin/lider must still see normal admin/lider activity entries'
         );
       }
 
@@ -1464,7 +1468,7 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       );
       assert.strictEqual(notFoundRes.status, 404);
 
-      // I) Strict RBAC: admin (Líder), vendedor, and telemarketing ALL receive 403
+      // I) Strict RBAC: admin (Propietario), vendedor, and telemarketing ALL receive 403
       for (const [roleName, token] of [
         ['admin', adminCiprianToken],
         ['vendedor', vendedorToken],

@@ -34,6 +34,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onBusyChange,
 }) => {
   const isAiManager = userRole === 'ai_manager';
+  const isLider = userRole === 'lider';
+  const roleLabel = isLider ? 'Propietario' : 'Distribuidor';
   const activeTheme = getRoleTheme(userRole);
 
   // General Settings State
@@ -68,7 +70,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setSaved(false);
 
     if (!isAiManager && !generalMasterKey) {
-      setGeneralError('Ingresa tu contraseña de Distribuidor para guardar los ajustes del panel.');
+      setGeneralError(`Ingresa tu contraseña de ${roleLabel} para guardar los ajustes del panel.`);
       return;
     }
 
@@ -113,12 +115,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           style={{ background: activeTheme.headerStrip }}
         />
         <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E]">
-          Configuración de Dashboard Operativo &amp; Formulario
+          Configuración de QR Ciprian &amp; Formulario
         </h2>
         <p className="text-xs sm:text-sm text-[#6E5341] mt-1">
           {isAiManager
             ? 'Personaliza la identidad del distribuidor y el ticket promedio base. Guardado inmediato en 1 clic con autoridad AI Manager.'
-            : 'Personaliza la identidad del distribuidor y el ticket promedio base del panel operativo. Requiere tu contraseña de Distribuidor para guardar cambios.'}
+            : isLider
+              ? 'Personaliza la identidad de tu organización y el ticket promedio base de QR Ciprian. Requiere tu contraseña de Propietario para guardar cambios.'
+              : 'Personaliza la identidad del distribuidor y el ticket promedio base de QR Ciprian. Requiere tu contraseña de Distribuidor para guardar cambios.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5" autoComplete="off">
@@ -163,7 +167,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="dsb-glass-subtle rounded-2xl border border-[#8B0018]/25 p-3.5 space-y-2">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[#8B0018]">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-[#B91C1C]" />
-                Tu contraseña de Distribuidor (Obligatoria)
+                Tu contraseña de {roleLabel} (Obligatoria)
               </label>
               <div className="relative">
                 <input
@@ -235,7 +239,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             {isAiManager ? (
               <Crown className="h-5 w-5 text-[#FDE68A]" />
             ) : (
-              <RoleSymbolSvg role="admin" className="h-7 w-7" animated={false} />
+              <RoleSymbolSvg role={userRole} className="h-7 w-7" animated={false} />
             )}
           </div>
           <div className="min-w-0">
@@ -244,8 +248,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </span>
             <h3 className="font-serif text-base sm:text-xl font-bold text-[#FFFDF9] leading-snug">
               {isAiManager
-                ? 'Credenciales de Distribuidores y Controles en Vivo'
-                : 'Credenciales de Distribuidor'}
+                ? 'Credenciales de Propietarios, Distribuidores y Controles en Vivo'
+                : `Credenciales de ${roleLabel}`}
             </h3>
           </div>
         </div>
@@ -284,7 +288,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <span>Gestión Centralizada de Credenciales</span>
               </div>
               <p className="text-xs sm:text-sm text-[#F5F2EB] leading-relaxed font-medium">
-                Credenciales de Distribuidor: gestionadas exclusivamente por el AI Manager.
+                Credenciales de {roleLabel}: gestionadas exclusivamente por el AI Manager.
               </p>
               <p className="text-[11.5px] text-[#E3CEB6]/85 leading-relaxed">
                 Si necesitas rotar tu contraseña de acceso o tu PIN 2FA de seguridad, solicítalo directamente al AI Manager para una actualización auditada y segura.

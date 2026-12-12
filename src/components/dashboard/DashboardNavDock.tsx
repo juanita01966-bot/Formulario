@@ -112,7 +112,8 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
   }, [securityAlerts]);
 
   const isAiManager = userRole === 'ai_manager';
-  const isAdminLike = userRole === 'admin' || isAiManager;
+  const isLider = userRole === 'lider';
+  const isAdminLike = userRole === 'admin' || isLider || isAiManager;
 
   if (!isAdminLike && userRole !== 'vendedor') {
     return null;
@@ -127,13 +128,17 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
     surfaceTheme === 'obsidian-marble'
       ? isAiManager
         ? 'rgba(212, 175, 55, 0.34)'
-        : isVendedor
-          ? 'rgba(200, 168, 91, 0.24)'
-          : 'rgba(226, 194, 117, 0.18)'
+        : isLider
+          ? 'rgba(167, 139, 250, 0.30)'
+          : isVendedor
+            ? 'rgba(200, 168, 91, 0.24)'
+            : 'rgba(226, 194, 117, 0.18)'
       : surfaceTheme === 'royal-blue'
         ? isAiManager
           ? 'rgba(212, 175, 55, 0.30)'
-          : 'rgba(186, 212, 245, 0.20)'
+          : isLider
+            ? 'rgba(196, 181, 253, 0.28)'
+            : 'rgba(186, 212, 245, 0.20)'
         : theme.borderTint;
 
   const dockShadow =
@@ -166,7 +171,9 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
           ? 'Navegación principal del vendedor'
           : isAiManager
             ? 'Navegación principal de AI Manager'
-            : 'Navegación principal del panel de Distribuidor'
+            : isLider
+              ? 'Navegación principal del panel de Propietario'
+              : 'Navegación principal del panel de Distribuidor'
       }
       className={
         embedded

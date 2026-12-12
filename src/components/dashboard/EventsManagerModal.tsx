@@ -82,9 +82,25 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const activeLeaders = useMemo(
-    () => leaderAccounts.filter((a) => a.role === 'admin' && a.active),
+    () =>
+      leaderAccounts
+        .filter((a) => (a.role === 'lider' || a.role === 'admin') && a.active)
+        .sort((a, b) => {
+          if (a.role !== b.role) return a.role === 'lider' ? -1 : 1;
+          return (a.displayName || a.username).localeCompare(b.displayName || b.username, 'es');
+        }),
     [leaderAccounts]
   );
+
+  const leaderRoleById = useMemo(() => {
+    const map = new Map<string, 'lider' | 'admin'>();
+    for (const acc of leaderAccounts) {
+      if (acc.role === 'lider' || acc.role === 'admin') {
+        map.set(acc.id, acc.role);
+      }
+    }
+    return map;
+  }, [leaderAccounts]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -284,16 +300,16 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                   {isAiManager && (
                     <div>
                       <label className="block text-[11px] font-semibold text-[#594133] mb-1">
-                        Distribuidor asignado
+                        Propietario / Distribuidor asignado
                       </label>
                       <DsbSelect
                         value={newLeaderId}
                         onChange={setNewLeaderId}
                         size="sm"
-                        ariaLabel="Distribuidor del nuevo evento"
+                        ariaLabel="Propietario o Distribuidor del nuevo evento"
                         options={activeLeaders.map((l) => ({
                           value: l.id,
-                          label: l.displayName || l.username,
+                          label: `[${l.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${l.displayName || l.username}`,
                         }))}
                       />
                     </div>
@@ -355,12 +371,12 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                       value={filterLeaderId}
                       onChange={setFilterLeaderId}
                       size="sm"
-                      ariaLabel="Filtrar eventos por Distribuidor"
+                      ariaLabel="Filtrar eventos por Propietario o Distribuidor"
                       options={[
-                        { value: 'all', label: 'Todos los Distribuidores' },
+                        { value: 'all', label: 'Todos los Propietarios y Dist.' },
                         ...activeLeaders.map((l) => ({
                           value: l.id,
-                          label: l.displayName || l.username,
+                          label: `[${l.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${l.displayName || l.username}`,
                         })),
                       ]}
                     />
@@ -454,11 +470,23 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                 <span className="text-sm font-bold text-[#22150E] break-words min-w-0">
                                   {ev.name}
                                 </span>
-                                {isAiManager && ev.leaderName && (
-                                  <span className="rounded-full border border-[#DFCBB3]/70 px-2 py-0.5 text-[10px] font-semibold text-[#6E5341] max-w-full truncate">
-                                    Distribuidor: {ev.leaderName}
-                                  </span>
-                                )}
+                                {isAiManager && ev.leaderName && (() => {
+                                  const evLeaderRole = ev.leaderAccountId
+                                    ? leaderRoleById.get(ev.leaderAccountId)
+                                    : undefined;
+                                  const isLiderEv = evLeaderRole === 'lider';
+                                  return (
+                                    <span
+                                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold max-w-full truncate ${
+                                        isLiderEv
+                                          ? 'border-violet-300/80 bg-violet-50/80 text-[#5B21B6]'
+                                          : 'border-[#DFCBB3]/70 text-[#6E5341]'
+                                      }`}
+                                    >
+                                      {isLiderEv ? 'Propietario' : 'Distribuidor'}: {ev.leaderName}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#7D6250]">
                                 {ev.eventDate && (

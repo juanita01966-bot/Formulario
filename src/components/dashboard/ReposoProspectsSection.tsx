@@ -193,7 +193,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     }
   };
 
-  const isLeaderLike = userRole === 'admin' || userRole === 'ai_manager';
+  const isLeaderLike = userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager';
 
   return (
     <>
