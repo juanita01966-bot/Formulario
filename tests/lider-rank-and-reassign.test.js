@@ -1013,4 +1013,63 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       assert.ok(Array.isArray(stateBody.leads));
     });
   });
+
+  describe('5. AI Manager Move Embajador Across Propietario/Distribuidor & Linked Vendedor', () => {
+    test('AI Manager moves Embajador to another Propietario/Distribuidor directly OR to a linked Vendedor (cascading leads), and rejects mismatched leader+vendedor pairs', async () => {
+      const aiHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiToken}`,
+      };
+
+      // Reject mismatched leader + vendedor pair (AdminCiprian leader + KevinyKaren vendedor)
+      const mismatchRes = await fetch(
+        `${baseUrl}/api/ai-manager/embajadores/${encodeURIComponent(embC1.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: aiHeaders,
+          body: JSON.stringify({
+            targetLeaderAccountId: 'default',
+            targetVendedorAccountId: vendK1.id,
+          }),
+        }
+      );
+      assert.strictEqual(mismatchRes.status, 400);
+
+      // 1) Move embC1 directly to another organization (adm-dist-legacy, no vendedor)
+      const toDirectLeaderRes = await fetch(
+        `${baseUrl}/api/ai-manager/embajadores/${encodeURIComponent(embC1.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: aiHeaders,
+          body: JSON.stringify({
+            targetLeaderAccountId: 'adm-dist-legacy',
+            targetVendedorAccountId: null,
+          }),
+        }
+      );
+      assert.strictEqual(toDirectLeaderRes.status, 200);
+      const directBody = await toDirectLeaderRes.json();
+      assert.strictEqual(directBody.ok, true);
+      assert.strictEqual(directBody.referrer.leaderAccountId, 'adm-dist-legacy');
+      assert.strictEqual(directBody.referrer.ownerVendedorAccountId, null);
+
+      // 2) Move embC1 to Vendedor K1 linked to KevinyKaren
+      const toLinkedVendRes = await fetch(
+        `${baseUrl}/api/ai-manager/embajadores/${encodeURIComponent(embC1.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: aiHeaders,
+          body: JSON.stringify({
+            targetLeaderAccountId: vendK1.leaderAccountId,
+            targetVendedorAccountId: vendK1.id,
+          }),
+        }
+      );
+      assert.strictEqual(toLinkedVendRes.status, 200);
+      const vendBody = await toLinkedVendRes.json();
+      assert.strictEqual(vendBody.ok, true);
+      assert.strictEqual(vendBody.referrer.ownerVendedorAccountId, vendK1.id);
+      assert.strictEqual(vendBody.referrer.leaderAccountId, vendK1.leaderAccountId);
+    });
+  });
 });

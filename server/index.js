@@ -15423,11 +15423,23 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
   applyNoStoreHeaders(res);
   const { id } = req.params;
   const rawTarget = req.body?.targetVendedorAccountId;
+  const rawTargetLeader = req.body?.targetLeaderAccountId;
   if (rawTarget !== undefined && rawTarget !== null && typeof rawTarget !== 'string') {
     return res.status(400).json({ error: 'La cuenta destino debe ser un Vendedor válido.' });
   }
+  if (
+    rawTargetLeader !== undefined &&
+    rawTargetLeader !== null &&
+    typeof rawTargetLeader !== 'string'
+  ) {
+    return res.status(400).json({
+      error: 'La organización destino debe ser un Propietario o Distribuidor válido.',
+    });
+  }
   const targetVendedorAccountId =
     typeof rawTarget === 'string' && rawTarget.trim() ? rawTarget.trim() : null;
+  const targetLeaderAccountId =
+    typeof rawTargetLeader === 'string' && rawTargetLeader.trim() ? rawTargetLeader.trim() : null;
 
   return withStoreMutationLock(async () => {
     try {
@@ -15457,24 +15469,72 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
         });
       }
 
+      let targetLeaderAcc = null;
+      if (targetLeaderAccountId) {
+        targetLeaderAcc =
+          accounts.find(
+            (a) => a && a.id === targetLeaderAccountId && isOrgLeaderRole(a.role)
+          ) || null;
+        if (!targetLeaderAcc) {
+          return res.status(400).json({
+            error: 'La cuenta destino debe ser un Propietario o Distribuidor válido.',
+          });
+        }
+      }
+
       let newOwnerAccountId = null;
       let newOwnerName = null;
       let newOwnerTag = null;
+      let targetVendedorAcc = null;
       if (targetVendedorAccountId) {
-        const targetAcc = accounts.find(
+        targetVendedorAcc = accounts.find(
           (a) => a && a.id === targetVendedorAccountId && a.role === 'vendedor'
         );
-        if (!targetAcc) {
+        if (!targetVendedorAcc) {
           return res.status(400).json({
             error: 'La cuenta destino debe ser un Vendedor válido.',
           });
         }
-        newOwnerAccountId = targetAcc.id;
-        newOwnerName = String(targetAcc.displayName || targetAcc.username || 'Vendedor')
+        const vendedorLeaderId = getEffectiveAccountLeaderId(targetVendedorAcc, accounts);
+        if (targetLeaderAcc && vendedorLeaderId && vendedorLeaderId !== targetLeaderAcc.id) {
+          return res.status(400).json({
+            error: `El vendedor "${targetVendedorAcc.displayName}" no está ligado a "${targetLeaderAcc.displayName}".`,
+          });
+        }
+        newOwnerAccountId = targetVendedorAcc.id;
+        newOwnerName = String(
+          targetVendedorAcc.displayName || targetVendedorAcc.username || 'Vendedor'
+        )
           .trim()
           .slice(0, 120);
-        newOwnerTag = targetAcc.tag || null;
+        newOwnerTag = targetVendedorAcc.tag || null;
       }
+
+      const nextLeaderAccountId = targetVendedorAcc
+        ? getEffectiveAccountLeaderId(targetVendedorAcc, accounts) || targetLeaderAcc?.id || currentRefLeaderId
+        : targetLeaderAcc
+          ? targetLeaderAcc.id
+          : currentRefLeaderId;
+      const nextLeaderAcc = nextLeaderAccountId
+        ? accounts.find((a) => a && a.id === nextLeaderAccountId) || null
+        : null;
+      const nextLeaderName = nextLeaderAccountId
+        ? nextLeaderAcc?.displayName ||
+          nextLeaderAcc?.username ||
+          getLeaderNameById(nextLeaderAccountId, accounts)
+        : null;
+      const nextLeaderRoleLabel =
+        nextLeaderAcc?.role === 'lider' ? 'Propietario' : 'Distribuidor';
+
+      const prevLeaderAcc = currentRefLeaderId
+        ? accounts.find((a) => a && a.id === currentRefLeaderId) || null
+        : null;
+      const prevLeaderName =
+        current.leaderName ||
+        prevLeaderAcc?.displayName ||
+        (currentRefLeaderId ? getLeaderNameById(currentRefLeaderId, accounts) : null);
+      const prevLeaderRoleLabel =
+        prevLeaderAcc?.role === 'lider' ? 'Propietario' : 'Distribuidor';
 
       const previousOwnerAccountId = current.ownerVendedorAccountId ?? null;
       const prevOwnerAcc = previousOwnerAccountId
@@ -15485,8 +15545,14 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
           prevOwnerAcc?.displayName ||
           prevOwnerAcc?.username ||
           'Vendedor anterior'
-        : 'Ciprian Directo';
-      const newOwnerDisplayName = newOwnerAccountId ? newOwnerName : 'Ciprian Directo';
+        : prevLeaderName
+          ? `${prevLeaderRoleLabel} Directo (${prevLeaderName})`
+          : 'Directo';
+      const newOwnerDisplayName = newOwnerAccountId
+        ? newOwnerName
+        : nextLeaderName
+          ? `${nextLeaderRoleLabel} Directo (${nextLeaderName})`
+          : 'Directo';
 
       const updatedEmbajador = normalizeReferrerRecord({
         ...current,
@@ -15495,21 +15561,8 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
         ownerVendedorAccountId: newOwnerAccountId,
         ownerVendedorName: newOwnerAccountId ? newOwnerName : null,
         ownerVendedorTag: newOwnerAccountId ? newOwnerTag : null,
-        ...(newOwnerAccountId
-          ? {
-              leaderAccountId: getEffectiveAccountLeaderId(
-                accounts.find((a) => a && a.id === newOwnerAccountId),
-                accounts
-              ),
-              leaderName: getLeaderNameById(
-                getEffectiveAccountLeaderId(
-                  accounts.find((a) => a && a.id === newOwnerAccountId),
-                  accounts
-                ),
-                accounts
-              ),
-            }
-          : {}),
+        leaderAccountId: nextLeaderAccountId ?? null,
+        leaderName: nextLeaderName ?? null,
       });
 
       const embCodeNorm = normalizeReferralCode(current.code);

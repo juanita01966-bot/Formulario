@@ -3497,7 +3497,8 @@ export async function aiManagerClearActivity(): Promise<{
 
 export async function aiManagerReassignEmbajador(
   id: string,
-  targetVendedorAccountId: string | null
+  targetVendedorAccountId: string | null,
+  targetLeaderAccountId?: string | null
 ): Promise<{
   ok: boolean;
   referrer: ReferralPartner;
@@ -3521,7 +3522,10 @@ export async function aiManagerReassignEmbajador(
       state: AppState;
     }>(`/api/ai-manager/embajadores/${encodeURIComponent(id)}/reassign`, {
       method: 'POST',
-      body: JSON.stringify({ targetVendedorAccountId }),
+      body: JSON.stringify({
+        targetVendedorAccountId,
+        ...(targetLeaderAccountId !== undefined ? { targetLeaderAccountId } : {}),
+      }),
     });
     const normalizedState = commitMutatedState(res.state, true);
     return {

@@ -277,6 +277,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [embajadorSearch, setEmbajadorSearch] = useState('');
   const [embajadorOwnerFilter, setEmbajadorOwnerFilter] = useState<string>('all');
   const [embajadoresPage, setEmbajadoresPage] = useState(1);
+  const [selectedEmbajadorLeaders, setSelectedEmbajadorLeaders] = useState<Record<string, string>>(
+    {}
+  );
   const [selectedTargets, setSelectedTargets] = useState<Record<string, string>>({});
   const [transferringId, setTransferringId] = useState<string | null>(null);
   const [transferBanner, setTransferBanner] = useState<{
@@ -673,14 +676,25 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
   const handleReassignEmbajador = async (
     embajadorId: string,
-    targetVendedorAccountId: string | null
+    targetVendedorAccountId: string | null,
+    targetLeaderAccountId?: string | null
   ) => {
     if (transferringId) return;
     setTransferringId(embajadorId);
     try {
-      const res = await aiManagerReassignEmbajador(embajadorId, targetVendedorAccountId);
+      const res = await aiManagerReassignEmbajador(
+        embajadorId,
+        targetVendedorAccountId,
+        targetLeaderAccountId
+      );
       onStateUpdated(res.state);
       setSelectedTargets((prev) => {
+        if (!(embajadorId in prev)) return prev;
+        const next = { ...prev };
+        delete next[embajadorId];
+        return next;
+      });
+      setSelectedEmbajadorLeaders((prev) => {
         if (!(embajadorId in prev)) return prev;
         const next = { ...prev };
         delete next[embajadorId];
@@ -2243,7 +2257,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-[#6B5447] leading-relaxed">
-                    Cambia cualquier Embajador a otro Vendedor en 1 clic. Todos sus prospectos históricos y códigos QR pasarán automáticamente al Vendedor destino.
+                    Mueve cualquier Embajador a otro Propietario, Distribuidor o a un Vendedor ligado a ese equipo en 1 clic. Todos sus prospectos históricos y códigos QR pasarán automáticamente al destino.
                   </p>
                 </div>
               </div>
@@ -2439,11 +2453,29 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   {pagedEmbajadorRows.map((row) => {
                     const { embajador, owner, leadsCount, qrCount, visitsCount, ordenesCount } = row;
                     const currentOwnerId = owner.accountId || '';
+                    const ownerAccForCurrent = currentOwnerId
+                      ? allAccounts.find((a) => a.id === currentOwnerId)
+                      : null;
+                    const currentLeaderId =
+                      embajador.leaderAccountId || ownerAccForCurrent?.leaderAccountId || '';
+                    const selectedLeaderId =
+                      embajador.id in selectedEmbajadorLeaders
+                        ? selectedEmbajadorLeaders[embajador.id]
+                        : currentLeaderId;
                     const selectedTarget =
                       embajador.id in selectedTargets
                         ? selectedTargets[embajador.id]
                         : currentOwnerId;
-                    const isUnchanged = selectedTarget === currentOwnerId;
+                    const selectedLeaderMeta = selectedLeaderId
+                      ? leaderMetaById.get(selectedLeaderId)
+                      : undefined;
+                    const vendedoresForSelectedLeader = selectedLeaderId
+                      ? vendedorAccounts.filter(
+                          (v) => (v.leaderAccountId || '') === selectedLeaderId
+                        )
+                      : vendedorAccounts;
+                    const isUnchanged =
+                      selectedTarget === currentOwnerId && selectedLeaderId === currentLeaderId;
                     const isSubmittingThis = transferringId === embajador.id;
                     const isDisabled = isUnchanged || transferringId !== null;
 
@@ -2563,29 +2595,61 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                           </div>
                         </div>
 
-                        {/* Right side: Target Vendedor selector + 1-click Transferir button */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 lg:min-w-[330px] pt-2 lg:pt-0 border-t lg:border-t-0 border-[#C8962E]/15">
-                          <DsbSelect
-                            ariaLabel={`Vendedor destino para ${embajador.name}`}
-                            disabled={transferringId !== null}
-                            value={selectedTarget}
-                            onChange={(val) =>
-                              setSelectedTargets((prev) => ({
-                                ...prev,
-                                [embajador.id]: val,
-                              }))
-                            }
-                            searchable
-                            size="sm"
-                            className="w-full sm:flex-1 lg:w-[220px]"
-                            options={[
-                              { value: '', label: 'Distribuidor Directo (sin vendedor)' },
-                              ...vendedorAccounts.map((v) => ({
-                                value: v.id,
-                                label: `${v.displayName} (${v.tag})${v.active ? '' : ' · Inactivo'}`,
-                              })),
-                            ]}
-                          />
+                        {/* Right side: 2-step Propietario/Distribuidor -> Linked Vendedor cascade + 1-click Transferir */}
+                        <div className="flex flex-col gap-2 shrink-0 lg:min-w-[360px] pt-2 lg:pt-0 border-t lg:border-t-0 border-[#C8962E]/15">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <DsbSelect
+                              ariaLabel={`Propietario o Distribuidor destino para ${embajador.name}`}
+                              disabled={transferringId !== null}
+                              value={selectedLeaderId}
+                              onChange={(nextLeaderId) => {
+                                setSelectedEmbajadorLeaders((prev) => ({
+                                  ...prev,
+                                  [embajador.id]: nextLeaderId,
+                                }));
+                                // Reset Vendedor selection to Directo when switching Propietario/Distribuidor
+                                setSelectedTargets((prev) => ({
+                                  ...prev,
+                                  [embajador.id]: '',
+                                }));
+                              }}
+                              searchable
+                              size="sm"
+                              className="w-full"
+                              placeholder="Propietario / Distribuidor..."
+                              options={adminAccounts.map((leader) => ({
+                                value: leader.id,
+                                label: `[${leader.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${leader.displayName}${leader.active ? '' : ' · Inactivo'}`,
+                              }))}
+                            />
+
+                            <DsbSelect
+                              ariaLabel={`Vendedor destino para ${embajador.name}`}
+                              disabled={transferringId !== null}
+                              value={selectedTarget}
+                              onChange={(val) =>
+                                setSelectedTargets((prev) => ({
+                                  ...prev,
+                                  [embajador.id]: val,
+                                }))
+                              }
+                              searchable
+                              size="sm"
+                              className="w-full"
+                              options={[
+                                {
+                                  value: '',
+                                  label: selectedLeaderMeta
+                                    ? `Directo de ${selectedLeaderMeta.name} (sin vendedor)`
+                                    : 'Directo (sin vendedor)',
+                                },
+                                ...vendedoresForSelectedLeader.map((v) => ({
+                                  value: v.id,
+                                  label: `${v.displayName} (${v.tag})${v.active ? '' : ' · Inactivo'}`,
+                                })),
+                              ]}
+                            />
+                          </div>
 
                           <button
                             type="button"
@@ -2593,12 +2657,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             onClick={() =>
                               void handleReassignEmbajador(
                                 embajador.id,
-                                selectedTarget ? selectedTarget : null
+                                selectedTarget ? selectedTarget : null,
+                                selectedLeaderId ? selectedLeaderId : null
                               )
                             }
                             data-preserve-surface={!isDisabled ? 'true' : undefined}
                             data-dsb-disabled-control={isDisabled ? 'true' : undefined}
-                            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                            className={`inline-flex min-h-[42px] sm:min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
                               isDisabled
                                 ? 'border border-stone-300/80 bg-stone-100/80 text-stone-500 cursor-not-allowed'
                                 : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/55 hover:brightness-105 cursor-pointer'
@@ -2609,7 +2674,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             ) : (
                               <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
                             )}
-                            <span>{isSubmittingThis ? 'Transfiriendo...' : 'Transferir'}</span>
+                            <span>{isSubmittingThis ? 'Transfiriendo...' : 'Transferir Embajador'}</span>
                           </button>
                         </div>
                       </div>

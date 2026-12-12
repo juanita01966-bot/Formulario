@@ -1052,7 +1052,10 @@ describe('AI Manager Supreme Role (Juan Orozco), Opción A & Live Process Contro
       assert.strictEqual(reassignDirectBody.movedLeadsCount, 2);
       assert.ok(reassignDirectBody.movedQrsCount >= 2);
       assert.strictEqual(reassignDirectBody.referrer.ownerVendedorAccountId, null);
-      assert.strictEqual(reassignDirectBody.newOwnerName, 'Ciprian Directo');
+      assert.strictEqual(
+        reassignDirectBody.newOwnerName,
+        'Propietario Directo (Administrador Ciprian)'
+      );
 
       const [stateBAfterNull, stateAdminAfterNull, stateAiAfterNull] = await Promise.all([
         fetch(`${baseUrl}/api/state`, { headers: { Authorization: `Bearer ${vendBToken}` } }).then((r) => r.json()),
