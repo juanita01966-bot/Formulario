@@ -72,6 +72,13 @@ import {
 import { GiftIllustration } from '../gifts/GiftIllustration';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { ROYAL_PRESTIGE_PRODUCTS, RoyalProductIcon } from '../shared/RoyalProductIcon';
+import {
+  AmbassadorEmblemIcon,
+  EventTentIcon,
+  FireVipIcon,
+  SeedlingPotentialIcon,
+  SparkleStarIcon,
+} from '../shared/RoyalUiIcons';
 import type { KpiFilterKey } from './KpiGrid';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
@@ -285,7 +292,7 @@ const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'orden', label: 'Órdenes' },
   { key: 'ambas', label: 'Demo + Orden' },
   { key: 'pending_verify', label: 'Por verificar' },
-  { key: 'vip', label: '🔥 Buen Crédito (VIP)' },
+  { key: 'vip', label: 'Buen Crédito (VIP)' },
   { key: 'client', label: 'Es cliente' },
   { key: 'non_client', label: 'No es cliente' },
   { key: 'called', label: 'Ya llamados' },
@@ -300,7 +307,7 @@ const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'orden', label: 'Orden' },
   { key: 'ambas', label: 'Demo + Orden' },
   { key: 'pending_verify', label: 'Pend. verificación' },
-  { key: 'vip', label: '🔥 VIP' },
+  { key: 'vip', label: 'VIP' },
 ];
 
 function formatRelativeOrDate(iso: string): string {
@@ -633,6 +640,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const partnerEntries = referrers.map((partner) => ({
       value: `partner:${partner.id}`,
       label: `${partner.name} (${partner.code})`,
+      emoji: partner.emoji ?? null,
+      isEmbajador: partner.partnerType === 'embajador',
       count: countsByPartnerId.get(partner.id) || 0,
     }));
 
@@ -673,7 +682,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   // Step 1: Active Líderes options (AI Manager)
   const manualLeaderSelectOptions = useMemo<DsbSelectOption[]>(() => {
     if (activeLeaders.length === 0) {
-      return [{ value: '', label: 'Sin líderes activos disponibles', disabled: true }];
+      return [{ value: '', label: 'Sin distribuidores activos disponibles', disabled: true }];
     }
     return activeLeaders.map((leader) => ({
       value: leader.id,
@@ -707,7 +716,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   const manualVendedorSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
-      { value: '', label: 'Directo del Líder (Sin vendedor)' },
+      { value: '', label: 'Directo del Distribuidor (Sin vendedor)' },
       ...cascadingVendedores.map((acc) => ({
         value: acc.id,
         label: `${acc.displayName}${acc.tag ? ` (${normalizeCode(acc.tag)})` : ''}`,
@@ -779,13 +788,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       ? `Directo de ${currentUser?.displayName || currentUser?.username || 'mi canal'}${vendedorOwnTag ? ` (${vendedorOwnTag})` : ''}`
       : selectedManualVendedor
         ? `Directo de ${selectedManualVendedor.displayName}`
-        : 'Directo del Líder (Orgánico)';
+        : 'Directo del Distribuidor (Orgánico)';
 
     return [
       { value: '', label: directLabel },
       ...cascadingEmbajadores.map((ref) => ({
         value: ref.id,
-        label: `${ref.emoji?.trim() ? `${ref.emoji.trim()} ` : '✨ '}${ref.name} (${normalizeCode(ref.code)})`,
+        label: `${ref.name} (${normalizeCode(ref.code)})`,
+        icon: <AmbassadorEmblemIcon value={ref.emoji} className="h-4 w-4" />,
       })),
     ];
   }, [
@@ -805,6 +815,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       ...originFilterOptions.partnerEntries.map((entry) => ({
         value: entry.value,
         label: `${entry.label} · ${entry.count}`,
+        ...(entry.isEmbajador
+          ? { icon: <AmbassadorEmblemIcon value={entry.emoji} className="h-4 w-4" /> }
+          : {}),
       })),
       ...originFilterOptions.orphanEntries.map((entry) => ({
         value: entry.value,
@@ -828,7 +841,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       { value: '', label: 'Selecciona un evento...' },
       ...modalActiveEvents.map((ev) => ({
         value: ev.id,
-        label: `🎪 ${ev.name}${ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}${ev.location ? ` (${ev.location})` : ''}`,
+        label: `${ev.name}${ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}${ev.location ? ` (${ev.location})` : ''}`,
+        icon: <EventTentIcon className="h-4 w-4" />,
       })),
     ],
     [modalActiveEvents]
@@ -1263,7 +1277,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       setConfirmDeleteId((cur) => (cur === lead.id ? null : cur));
       setConfirmOrderModal(null);
       showToast(
-        `Orden registrada para "${lead.name}" · Pendiente de verificación del Líder.`
+        `Orden registrada para "${lead.name}" · Pendiente de verificación del Distribuidor.`
       );
     } catch (err) {
       setConfirmError(
@@ -1280,7 +1294,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const { lead, mode, requirePassword } = leaderRevertModal;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     if (requirePassword && !leaderPassword) {
-      setLeaderError('Ingresa la contraseña del Líder encargado o del AI Manager.');
+      setLeaderError('Ingresa la contraseña del Distribuidor encargado o del AI Manager.');
       return;
     }
     setLeaderError(null);
@@ -1505,7 +1519,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     e.preventDefault();
     if (!deleteModalLead || deletingLeadId) return;
     if (!deleteModalPassword.trim()) {
-      setDeleteModalError('Ingresa tu contraseña de Líder o la contraseña del AI Manager.');
+      setDeleteModalError('Ingresa tu contraseña de Distribuidor o la contraseña del AI Manager.');
       return;
     }
     await handleDeleteLeadClick(deleteModalLead.id, deleteModalPassword);
@@ -1519,7 +1533,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       return;
     }
     if (isAiManager && activeLeaders.length > 0 && !manualLeaderId) {
-      setCreateEventError('Selecciona primero el Líder asignado para este evento.');
+      setCreateEventError('Selecciona primero el Distribuidor asignado para este evento.');
       return;
     }
     setCreateEventError(null);
@@ -1607,7 +1621,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (!onCreateManualLead || manualSubmitting) return;
     setManualError(null);
     if (isAiManager && activeLeaders.length > 0 && !manualLeaderId) {
-      setManualError('Selecciona el Líder asignado para este prospecto.');
+      setManualError('Selecciona el Distribuidor asignado para este prospecto.');
       return;
     }
     if (manualName.trim().length < 2) {
@@ -1768,8 +1782,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         const apptSummary = `${formatAppointmentDate(submittedApptDate)} · ${formatTimeSlot(submittedApptSlot)}${formattedTime ? ` · ${formattedTime}` : ''}`;
         showToast(
           isVendedor
-            ? `🔥 Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya está desbloqueada en tu lista para marcar Demo u Orden.`
-            : `🔥 Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya pasa directo al Vendedor.`
+            ? `Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya está desbloqueada en tu lista para marcar Demo u Orden.`
+            : `Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya pasa directo al Vendedor.`
         );
       } else {
         showToast(
@@ -1847,7 +1861,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </>
               ) : (
                 <>
-                  Panel de <span className="font-role-fraktur text-sm">Líder</span>: gestiona
+                  Panel de <span className="font-role-fraktur text-sm">Distribuidor</span>: gestiona
                   prospectos, verifica órdenes pendientes y controla el avance de tu equipo.
                 </>
               )}
@@ -2033,6 +2047,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       : 'dsb-glass-subtle text-[#594133] hover:bg-white/85'
                   }`}
                 >
+                  {pill.key === 'vip' && <FireVipIcon className="h-3.5 w-3.5 shrink-0" />}
                   <span>{pill.label}</span>
                   {isVendedor && (
                     <span
@@ -2235,9 +2250,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <span
                             data-preserve-surface="true"
                             title="Cita agendada en caliente (directa al Vendedor)"
-                            className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                           >
-                            🔥 En caliente
+                            <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span>En caliente</span>
                           </span>
                         )}
                         {isPendingNeutral &&
@@ -2387,7 +2403,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               onClick={() => handleSetStageReposo(lead)}
                               title={
                                 hasOrder && !isAiManager
-                                  ? 'Mover a En Reposo (requiere contraseña de Líder o AI Manager)'
+                                  ? 'Mover a En Reposo (requiere contraseña de Distribuidor o AI Manager)'
                                   : 'Mover a En Reposo'
                               }
                               className={`inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
@@ -2473,7 +2489,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   hasOrder
                                     ? isAiManager
                                       ? 'Desmarcar Orden (confirmación AI Manager)'
-                                      : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                      : 'Desmarcar Orden (requiere contraseña del Distribuidor o AI Manager)'
                                     : 'Marcar Orden (ingresar monto)'
                                 }
                                 className={`inline-flex min-h-[42px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
@@ -2523,7 +2539,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 title={
                                   isAiManager
                                     ? 'Eliminar prospecto (sin restricciones · AI Manager)'
-                                    : 'Eliminar prospecto (requiere contraseña de Líder o AI Manager)'
+                                    : 'Eliminar prospecto (requiere contraseña de Distribuidor o AI Manager)'
                                 }
                                 aria-label={`Eliminar a ${lead.name}`}
                                 className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/70 text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
@@ -2674,7 +2690,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     title={
                                       lead.orderVerifiedBy
                                         ? `Verificada por ${lead.orderVerifiedBy}`
-                                        : 'Orden verificada por Líder'
+                                        : 'Orden verificada por Distribuidor'
                                     }
                                     className="inline-flex items-center gap-1 rounded-full bg-emerald-600 border border-emerald-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                                   >
@@ -2750,7 +2766,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                           {lead.qualification?.tier && (
                             <span
-                              className={`max-w-full min-w-0 break-words leading-snug rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide border ${
+                              className={`inline-flex max-w-full min-w-0 items-center gap-1 break-words leading-snug rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide border ${
                                 lead.qualification.tier === 'alto'
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                   : lead.qualification.tier === 'medio'
@@ -2767,12 +2783,27 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     ? `${Math.round(lead.qualification.usCreditScore)} pts crédito`
                                     : `${lead.qualification.score} pts`;
                                 if (lead.qualification.tier === 'alto') {
-                                  return `🔥 Buen Crédito · Alto Potencial (${scoreLabel})`;
+                                  return (
+                                    <>
+                                      <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                                      <span>Buen Crédito · Alto Potencial ({scoreLabel})</span>
+                                    </>
+                                  );
                                 }
                                 if (lead.qualification.tier === 'medio') {
-                                  return `⭐ Crédito Calificable (${scoreLabel})`;
+                                  return (
+                                    <>
+                                      <SparkleStarIcon className="h-3.5 w-3.5 shrink-0" />
+                                      <span>Crédito Calificable ({scoreLabel})</span>
+                                    </>
+                                  );
                                 }
-                                return `🌱 Potencial Básico (${scoreLabel})`;
+                                return (
+                                  <>
+                                    <SeedlingPotentialIcon className="h-3.5 w-3.5 shrink-0" />
+                                    <span>Potencial Básico ({scoreLabel})</span>
+                                  </>
+                                );
                               })()}
                             </span>
                           )}
@@ -2885,7 +2916,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 title={
                                   isAiManager
                                     ? 'Eliminar prospecto (sin restricciones · AI Manager)'
-                                    : 'Eliminar prospecto (requiere contraseña de Líder o AI Manager)'
+                                    : 'Eliminar prospecto (requiere contraseña de Distribuidor o AI Manager)'
                                 }
                                 aria-label={`Eliminar a ${lead.name}`}
                               >
@@ -2949,7 +2980,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               onClick={() => handleSetStageReposo(lead)}
                               title={
                                 hasOrder && !isAiManager
-                                  ? 'Mover a En Reposo (requiere contraseña del Líder o AI Manager)'
+                                  ? 'Mover a En Reposo (requiere contraseña del Distribuidor o AI Manager)'
                                   : 'Mover a En Reposo'
                               }
                               className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
@@ -3035,7 +3066,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   hasOrder
                                     ? isAiManager
                                       ? 'Desmarcar Orden (confirmación AI Manager)'
-                                      : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                      : 'Desmarcar Orden (requiere contraseña del Distribuidor o AI Manager)'
                                     : 'Marcar Orden (ingresar monto)'
                                 }
                                 className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
@@ -3087,7 +3118,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           <span className="min-w-0 break-words">
                             {isOrderVerified
                               ? `Monto de la orden verificado${lead.orderVerifiedBy ? ` por ${lead.orderVerifiedBy}` : ''}:`
-                              : 'Monto de la orden confirmado (pendiente de verificación del Líder):'}
+                              : 'Monto de la orden confirmado (pendiente de verificación del Distribuidor):'}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -3270,7 +3301,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#B84A27] block">
-                      Confirmación de Orden · Verificación de Líder
+                      Confirmación de Orden · Verificación de Distribuidor
                     </span>
                     <h3
                       id="confirm-order-title"
@@ -3357,11 +3388,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               <div className="rounded-2xl border border-amber-300 bg-amber-50/85 p-3 sm:p-3.5 text-xs text-amber-950 space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-[#8C3318]">
                   <ShieldCheck className="h-4 w-4 shrink-0" />
-                  <span>Bloqueo para verificación del Líder</span>
+                  <span>Bloqueo para verificación del Distribuidor</span>
                 </p>
                 <p className="leading-relaxed">
-                  <strong>Al confirmar una Orden, quedará pendiente de verificación del Líder.</strong>{' '}
-                  Para desmarcar la Orden después se requerirá la contraseña del Líder encargado o del
+                  <strong>Al confirmar una Orden, quedará pendiente de verificación del Distribuidor.</strong>{' '}
+                  Para desmarcar la Orden después se requerirá la contraseña del Distribuidor encargado o del
                   AI Manager.
                 </p>
               </div>
@@ -3433,7 +3464,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       {leaderRevertModal.requirePassword ? (
                         <>
                           Autorización de{' '}
-                          <span className="font-role-fraktur text-sm font-normal">Líder</span> o AI
+                          <span className="font-role-fraktur text-sm font-normal">Distribuidor</span> o AI
                           Manager
                         </>
                       ) : (
@@ -3485,10 +3516,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <strong className="text-white text-right min-w-0 break-words">
                     {leaderRevertModal.mode === 'uncheck_order'
                       ? leaderRevertModal.requirePassword
-                        ? 'Se requiere la contraseña del Líder encargado o del AI Manager'
+                        ? 'Se requiere la contraseña del Distribuidor encargado o del AI Manager'
                         : 'Se desmarcará la Orden (la casilla Demo permanece sin cambios)'
                       : leaderRevertModal.mode === 'move_to_reposo'
-                        ? 'Mover a En Reposo con Orden activa requiere contraseña del Líder encargado o del AI Manager'
+                        ? 'Mover a En Reposo con Orden activa requiere contraseña del Distribuidor encargado o del AI Manager'
                         : 'Quitar clasificación y reactivar código'}
                   </strong>
                 </div>
@@ -3501,7 +3532,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]"
                   >
                     <Lock className="h-3.5 w-3.5" />
-                    Contraseña del Líder encargado o AI Manager
+                    Contraseña del Distribuidor encargado o AI Manager
                   </label>
                   <div className="relative">
                     <input
@@ -3514,7 +3545,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         setLeaderPassword(e.target.value);
                         setLeaderError(null);
                       }}
-                      placeholder="Ingresa la contraseña de Líder o AI Manager"
+                      placeholder="Ingresa la contraseña de Distribuidor o AI Manager"
                       className="w-full min-h-[44px] rounded-xl border border-[#F4CA73]/40 bg-[#110804] pl-3.5 pr-12 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
                     />
                     <button
@@ -3627,7 +3658,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         className="flex items-center gap-1.5 text-xs font-bold text-[#4E382B]"
                       >
                         <Crown className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
-                        <span>1. Líder asignado *</span>
+                        <span>1. Distribuidor asignado *</span>
                       </label>
                       <DsbSelect
                         id="manual-leader-select"
@@ -3640,8 +3671,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           setManualError(null);
                         }}
                         options={manualLeaderSelectOptions}
-                        placeholder="Selecciona un Líder..."
-                        ariaLabel="Líder asignado"
+                        placeholder="Selecciona un Distribuidor..."
+                        ariaLabel="Distribuidor asignado"
                         searchable={activeLeaders.length > 5}
                         size="md"
                       />
@@ -3666,7 +3697,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           setManualError(null);
                         }}
                         options={manualVendedorSelectOptions}
-                        placeholder="Directo del Líder (Sin vendedor)"
+                        placeholder="Directo del Distribuidor (Sin vendedor)"
                         ariaLabel="Vendedor asignado"
                         searchable={cascadingVendedores.length > 5}
                         size="md"
@@ -3698,8 +3729,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                   <p className="text-[11px] text-[#6E5341] leading-snug">
                     {isAiManager
-                      ? 'Cascada automática: elegir Líder filtra sus Vendedores y Eventos; elegir Vendedor filtra sus Embajadores.'
-                      : 'Elige un Vendedor de tu equipo (o Directo del Líder) y opcionalmente uno de sus Embajadores.'}
+                      ? 'Cascada automática: elegir Distribuidor filtra sus Vendedores y Eventos; elegir Vendedor filtra sus Embajadores.'
+                      : 'Elige un Vendedor de tu equipo (o Directo del Distribuidor) y opcionalmente uno de sus Embajadores.'}
                   </p>
                 </div>
               )}
@@ -3800,7 +3831,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               ? isAiManager && selectedManualLeader
                                 ? `Aún no hay eventos activos para ${selectedManualLeader.displayName || selectedManualLeader.username}. Usa "+ Crear nuevo evento" aquí arriba para agregar el primero.`
                                 : 'Aún no hay eventos activos creados. Usa "+ Crear nuevo evento" aquí arriba para agregar el primero.'
-                              : 'Aún no hay eventos activos creados por tu Líder. Pídele a tu Líder que registre el evento o guarda como Prospecto General.'}
+                              : 'Aún no hay eventos activos creados por tu Distribuidor. Pídele a tu Distribuidor que registre el evento o guarda como Prospecto General.'}
                           </p>
                         )}
 
@@ -4395,13 +4426,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </h4>
                   <span
                     data-preserve-surface={manualScheduleNow ? 'true' : undefined}
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                       manualScheduleNow
                         ? 'border-amber-300/70 bg-gradient-to-r from-orange-500 to-rose-600 text-white'
                         : 'border-slate-300/80 bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {manualScheduleNow ? '🔥 Cita directa' : 'Neutro · Por defecto'}
+                    {manualScheduleNow ? (
+                      <>
+                        <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Cita directa</span>
+                      </>
+                    ) : (
+                      'Neutro · Por defecto'
+                    )}
                   </span>
                 </div>
 
@@ -4506,7 +4544,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                         {manualApptDate && manualApptSlot && (
                           <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-900 flex flex-wrap items-center gap-1.5">
-                            <span>🔥 Cita en caliente:</span>
+                            <span className="inline-flex items-center gap-1">
+                              <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                              <span>Cita en caliente:</span>
+                            </span>
                             <strong>{formatAppointmentDate(manualApptDate)}</strong>
                             <span>·</span>
                             <strong>{formatTimeSlot(manualApptSlot)}</strong>
@@ -4794,13 +4835,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                   <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-900 leading-relaxed">
                     Esta acción eliminará permanentemente al prospecto de tu panel. Ingresa{' '}
-                    <strong>tu contraseña de Líder</strong> o la contraseña del{' '}
+                    <strong>tu contraseña de Distribuidor</strong> o la contraseña del{' '}
                     <strong>AI Manager</strong> para autorizarlo.
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6E5341] mb-1.5">
-                      Contraseña de Líder o AI Manager *
+                      Contraseña de Distribuidor o AI Manager *
                     </label>
                     <div className="relative">
                       <input

@@ -6450,7 +6450,7 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
       },
     });
     return res.status(403).json({
-      error: 'Solo los Líderes y AI Manager pueden editar fotos o avatares de perfil.',
+      error: 'Solo los Distribuidores y AI Manager pueden editar fotos o avatares de perfil.',
     });
   }
 
@@ -6481,7 +6481,7 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
       };
       await persistUpdatedAuthAccount(nextAccount);
 
-      const actor = buildActorFromSession(session, session.role, 'Líder');
+      const actor = buildActorFromSession(session, session.role, 'Distribuidor');
       await recordActivityLog(
         {
           action: 'account_updated',
@@ -6804,7 +6804,7 @@ app.post('/api/accounts', requireAdminRole, async (req, res) => {
             const leaderAcc = accounts.find((a) => a.id === requestedLeader && a.role === 'admin');
             if (!leaderAcc) {
               return res.status(400).json({
-                error: 'El Líder seleccionado no existe o no es válido.',
+                error: 'El Distribuidor seleccionado no existe o no es válido.',
               });
             }
             resolvedLeaderAccountId = leaderAcc.id;
@@ -6941,11 +6941,11 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
           severity: 'critical',
           category: 'access',
           title: isOtherElevated
-            ? 'Intento bloqueado de modificar otra cuenta de líder'
-            : 'Intento bloqueado de modificar cuenta de otro líder',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó modificar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
+            ? 'Intento bloqueado de modificar otra cuenta de distribuidor'
+            : 'Intento bloqueado de modificar cuenta de otro distribuidor',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} intentó modificar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
           actorTag: req.dsbSession?.tag || null,
           leaderAccountId: req.dsbSession.userId || null,
           ipMasked: maskIp(getClientIp(req)),
@@ -6960,8 +6960,8 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
         });
         return res.status(403).json({
           error: isOtherElevated
-            ? 'Solo puedes modificar tu propia cuenta de Líder.'
-            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
+            ? 'Solo puedes modificar tu propia cuenta de Distribuidor.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Distribuidor.',
         });
       }
     } catch (err) {
@@ -6994,11 +6994,11 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
             severity: 'critical',
             category: 'access',
             title: isOtherElevated
-              ? 'Intento bloqueado de modificar otra cuenta de líder'
-              : 'Intento bloqueado de modificar cuenta de otro líder',
-            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó modificar la cuenta "${current.displayName || current.username}" (@${current.username}).`,
+              ? 'Intento bloqueado de modificar otra cuenta de distribuidor'
+              : 'Intento bloqueado de modificar cuenta de otro distribuidor',
+            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} intentó modificar la cuenta "${current.displayName || current.username}" (@${current.username}).`,
             actorRole: req.dsbSession.role,
-            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
             actorTag: req.dsbSession?.tag || null,
             leaderAccountId: req.dsbSession.userId || null,
             ipMasked: maskIp(getClientIp(req)),
@@ -7015,8 +7015,8 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
         );
         return res.status(403).json({
           error: isOtherElevated
-            ? 'Solo puedes modificar tu propia cuenta de Líder.'
-            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
+            ? 'Solo puedes modificar tu propia cuenta de Distribuidor.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Distribuidor.',
         });
       }
 
@@ -7092,14 +7092,14 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
         if (cleanLeader) {
           const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
           if (!leaderAcc) {
-            return res.status(400).json({ error: 'El Líder seleccionado no existe o no es válido.' });
+            return res.status(400).json({ error: 'El Distribuidor seleccionado no existe o no es válido.' });
           }
           nextAccount.leaderAccountId = leaderAcc.id;
         } else if (current.role === 'telemarketing') {
           nextAccount.leaderAccountId = null;
         } else {
           return res.status(400).json({
-            error: 'Un vendedor debe estar asignado a un Líder válido.',
+            error: 'Un vendedor debe estar asignado a un Distribuidor válido.',
           });
         }
       }
@@ -7215,11 +7215,11 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
           severity: 'critical',
           category: 'access',
           title: isOtherElevated
-            ? 'Intento bloqueado de eliminar otra cuenta de líder'
-            : 'Intento bloqueado de eliminar cuenta de otro líder',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó eliminar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
+            ? 'Intento bloqueado de eliminar otra cuenta de distribuidor'
+            : 'Intento bloqueado de eliminar cuenta de otro distribuidor',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} intentó eliminar la cuenta "${preTarget.displayName || preTarget.username}" (@${preTarget.username}).`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
           actorTag: req.dsbSession?.tag || null,
           leaderAccountId: req.dsbSession.userId || null,
           ipMasked: maskIp(getClientIp(req)),
@@ -7235,10 +7235,10 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
       }
       return res.status(403).json({
         error: isForeignTeam
-          ? 'Acceso denegado. Esta cuenta pertenece a otro Líder.'
+          ? 'Acceso denegado. Esta cuenta pertenece a otro Distribuidor.'
           : isOtherElevated
-            ? 'No tienes permisos para eliminar otra cuenta de Líder.'
-            : 'No se pueden eliminar cuentas de Líder.',
+            ? 'No tienes permisos para eliminar otra cuenta de Distribuidor.'
+            : 'No se pueden eliminar cuentas de Distribuidor.',
       });
     }
   } catch (err) {
@@ -7272,11 +7272,11 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
               severity: 'critical',
               category: 'access',
               title: isOtherElevated
-                ? 'Intento bloqueado de eliminar otra cuenta de líder'
-                : 'Intento bloqueado de eliminar cuenta de otro líder',
-              description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó eliminar la cuenta "${target.displayName || target.username}" (@${target.username}).`,
+                ? 'Intento bloqueado de eliminar otra cuenta de distribuidor'
+                : 'Intento bloqueado de eliminar cuenta de otro distribuidor',
+              description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} intentó eliminar la cuenta "${target.displayName || target.username}" (@${target.username}).`,
               actorRole: req.dsbSession.role,
-              actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+              actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
               actorTag: req.dsbSession?.tag || null,
               leaderAccountId: req.dsbSession.userId || null,
               ipMasked: maskIp(getClientIp(req)),
@@ -7294,10 +7294,10 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
         }
         return res.status(403).json({
           error: isForeignTeam
-            ? 'Acceso denegado. Esta cuenta pertenece a otro Líder.'
+            ? 'Acceso denegado. Esta cuenta pertenece a otro Distribuidor.'
             : isOtherElevated
-              ? 'No tienes permisos para eliminar otra cuenta de Líder.'
-              : 'No se pueden eliminar cuentas de Líder.',
+              ? 'No tienes permisos para eliminar otra cuenta de Distribuidor.'
+              : 'No se pueden eliminar cuentas de Distribuidor.',
         });
       }
 
@@ -7387,10 +7387,10 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
             category: 'access',
             title: isElevated
               ? 'Intento bloqueado de cambiar contraseña de cuenta privilegiada'
-              : 'Intento bloqueado de cambiar contraseña de cuenta de otro líder',
-            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} intentó cambiar la contraseña de "${target.displayName || target.username}" (@${target.username}, rol ${target.role}) vía /api/accounts/:id/password.`,
+              : 'Intento bloqueado de cambiar contraseña de cuenta de otro distribuidor',
+            description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} intentó cambiar la contraseña de "${target.displayName || target.username}" (@${target.username}, rol ${target.role}) vía /api/accounts/:id/password.`,
             actorRole: req.dsbSession.role,
-            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+            actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
             actorTag: req.dsbSession?.tag || null,
             leaderAccountId: req.dsbSession.userId || null,
             ipMasked: maskIp(getClientIp(req)),
@@ -7407,8 +7407,8 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
         );
         return res.status(403).json({
           error: isElevated
-            ? 'Solo el AI Manager puede cambiar contraseñas o PINs de cuentas de Líder.'
-            : 'Acceso denegado. Esta cuenta pertenece a otro Líder.',
+            ? 'Solo el AI Manager puede cambiar contraseñas o PINs de cuentas de Distribuidor.'
+            : 'Acceso denegado. Esta cuenta pertenece a otro Distribuidor.',
         });
       }
 
@@ -7907,10 +7907,10 @@ async function handleMasterReset(req, res) {
           code: 'admin_audit_event',
           severity: 'medium',
           category: 'audit',
-          title: 'Reinicio Maestro ejecutado por líder',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          title: 'Reinicio Maestro ejecutado por distribuidor',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
           actorTag: req.dsbSession?.tag || null,
           leaderAccountId: scopedLeaderId,
           ipMasked: maskIp(getClientIp(req)),
@@ -7923,9 +7923,9 @@ async function handleMasterReset(req, res) {
         await recordActivityLog({
           action: 'master_reset',
           category: 'system',
-          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Líder'),
+          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Distribuidor'),
           leaderAccountId: scopedLeaderId,
-          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           fromState: null,
           toState: 'Reiniciado',
           targetType: 'system',
@@ -7977,10 +7977,10 @@ async function handleMasterReset(req, res) {
           code: 'admin_audit_event',
           severity: 'medium',
           category: 'audit',
-          title: 'Reinicio Maestro ejecutado por líder',
-          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          title: 'Reinicio Maestro ejecutado por distribuidor',
+          description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} ejecutó un reinicio maestro de métricas y registros${scopedLeaderId ? ' (alcance de su equipo)' : ' (global)'}${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           actorRole: req.dsbSession.role,
-          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+          actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
           actorTag: req.dsbSession?.tag || null,
           leaderAccountId: scopedLeaderId,
           ipMasked: maskIp(getClientIp(req)),
@@ -7996,9 +7996,9 @@ async function handleMasterReset(req, res) {
         {
           action: 'master_reset',
           category: 'system',
-          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Líder'),
+          ...buildActorFromSession(req.dsbSession, req.dsbSession.role, 'Distribuidor'),
           leaderAccountId: scopedLeaderId,
-          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
+          summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} ejecutó un Reinicio Maestro de métricas y registros${shouldResetCatalog ? ' (incluyendo catálogo y configuración)' : ''}.`,
           fromState: null,
           toState: 'Reiniciado',
           targetType: 'system',
@@ -8394,7 +8394,7 @@ app.post('/api/leads', async (req, res) => {
           const partnerLeaderId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
           if (partnerLeaderId && partnerLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'No puedes asignar prospectos a un canal o embajador de otro Líder.',
+              error: 'No puedes asignar prospectos a un canal o embajador de otro Distribuidor.',
             });
           }
           resolvedOwnerVendedorAccountId =
@@ -8405,7 +8405,7 @@ app.post('/api/leads', async (req, res) => {
           const vendLeaderId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
           if (vendLeaderId && vendLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'No puedes asignar prospectos a un vendedor de otro Líder.',
+              error: 'No puedes asignar prospectos a un vendedor de otro Distribuidor.',
             });
           }
           resolvedOwnerVendedorAccountId = matchedVendedor.id;
@@ -8427,7 +8427,7 @@ app.post('/api/leads', async (req, res) => {
             ) || null;
           if (!explicitLeaderAcc) {
             return res.status(400).json({
-              error: 'El Líder seleccionado no existe o está inactivo.',
+              error: 'El Distribuidor seleccionado no existe o está inactivo.',
             });
           }
         }
@@ -8436,7 +8436,7 @@ app.post('/api/leads', async (req, res) => {
           const partnerLeaderId = getEffectiveReferrerLeaderId(matchedPartner, accounts);
           if (explicitLeaderAcc && partnerLeaderId && partnerLeaderId !== explicitLeaderAcc.id) {
             return res.status(400).json({
-              error: 'El canal o embajador seleccionado no pertenece al Líder indicado.',
+              error: 'El canal o embajador seleccionado no pertenece al Distribuidor indicado.',
             });
           }
           resolvedLeaderAccountId = explicitLeaderAcc
@@ -8450,7 +8450,7 @@ app.post('/api/leads', async (req, res) => {
           const vendLeaderId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
           if (explicitLeaderAcc && vendLeaderId && vendLeaderId !== explicitLeaderAcc.id) {
             return res.status(400).json({
-              error: 'El vendedor seleccionado no pertenece al Líder indicado.',
+              error: 'El vendedor seleccionado no pertenece al Distribuidor indicado.',
             });
           }
           resolvedLeaderAccountId = explicitLeaderAcc
@@ -8505,7 +8505,7 @@ app.post('/api/leads', async (req, res) => {
           if (session.role !== 'ai_manager') {
             if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
               return res.status(403).json({
-                error: 'Acceso denegado. El evento seleccionado pertenece a otro Líder.',
+                error: 'Acceso denegado. El evento seleccionado pertenece a otro Distribuidor.',
               });
             }
           } else {
@@ -8514,13 +8514,13 @@ app.post('/api/leads', async (req, res) => {
             if (hasExplicitLeader) {
               if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
                 return res.status(400).json({
-                  error: 'El evento seleccionado no pertenece al Líder indicado.',
+                  error: 'El evento seleccionado no pertenece al Distribuidor indicado.',
                 });
               }
             } else if (matchedPartner || matchedVendedor) {
               if (eventLeaderId && resolvedLeaderAccountId && eventLeaderId !== resolvedLeaderAccountId) {
                 return res.status(400).json({
-                  error: 'El evento seleccionado no pertenece al Líder del canal seleccionado.',
+                  error: 'El evento seleccionado no pertenece al Distribuidor del canal seleccionado.',
                 });
               }
             } else if (matchedEvent.leaderAccountId) {
@@ -8798,7 +8798,7 @@ app.post('/api/leads', async (req, res) => {
         action: isManualAuthed ? 'lead_created_manual' : 'lead_created',
         category: 'leads',
         ...(isAuthed
-          ? buildActorFromSession(session, session.role, session.role === 'vendedor' ? 'Vendedor' : 'Líder')
+          ? buildActorFromSession(session, session.role, session.role === 'vendedor' ? 'Vendedor' : 'Distribuidor')
           : {
               actorRole: 'public',
               actorId: null,
@@ -9025,7 +9025,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             : null;
         if (teleLeaderId && currentLeadLeaderId && currentLeadLeaderId !== teleLeaderId) {
           return res.status(403).json({
-            error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+            error: 'Acceso denegado. Este prospecto pertenece a otro Distribuidor.',
           });
         }
         const allowedKeys = new Set([
@@ -9436,11 +9436,11 @@ app.patch('/api/leads/:id', async (req, res) => {
                 severity: 'high',
                 category: 'access',
                 title: isUncheckingOrder
-                  ? 'Vendedor intentó desmarcar Orden sin contraseña de Líder o AI Manager'
+                  ? 'Vendedor intentó desmarcar Orden sin contraseña de Distribuidor o AI Manager'
                   : isOrderAlreadyLocked
-                    ? 'Vendedor intentó editar orden bloqueada sin contraseña de su Líder'
-                    : 'Vendedor intentó revertir estatus sin contraseña de su Líder',
-                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de su Líder o del AI Manager.`,
+                    ? 'Vendedor intentó editar orden bloqueada sin contraseña de su Distribuidor'
+                    : 'Vendedor intentó revertir estatus sin contraseña de su Distribuidor',
+                description: `${session.displayName || session.user} intentó cambiar "${current.name}" (${current.claimCode}) de "${current.category}" a "${targetCategory}" sin autorización válida de su Distribuidor o del AI Manager.`,
                 actorRole: 'vendedor',
                 actorName: session.displayName || session.user,
                 actorTag: session.tag || null,
@@ -9461,10 +9461,10 @@ app.patch('/api/leads/:id', async (req, res) => {
             );
             return res.status(403).json({
               error: isUncheckingOrder
-                ? 'Se requiere la contraseña del Líder encargado o del AI Manager para desmarcar la Orden.'
+                ? 'Se requiere la contraseña del Distribuidor encargado o del AI Manager para desmarcar la Orden.'
                 : isOrderAlreadyLocked
-                  ? 'Esta orden está bloqueada pendiente de verificación. Se requiere la contraseña del Líder encargado o del AI Manager para modificarla.'
-                  : 'Se requiere la contraseña del Líder encargado o del AI Manager para revertir el estatus del prospecto.',
+                  ? 'Esta orden está bloqueada pendiente de verificación. Se requiere la contraseña del Distribuidor encargado o del AI Manager para modificarla.'
+                  : 'Se requiere la contraseña del Distribuidor encargado o del AI Manager para revertir el estatus del prospecto.',
               code: 'ADMIN_PASSWORD_REQUIRED',
             });
           }
@@ -9891,8 +9891,8 @@ app.patch('/api/leads/:id', async (req, res) => {
               code: 'rbac_unauthorized_attempt',
               severity: 'critical',
               category: 'access',
-              title: 'Líder intentó modificar prospecto de otro Líder',
-              description: `${session.displayName || session.user} intentó modificar "${current.name}" (${current.claimCode}) perteneciente a otro Líder.`,
+              title: 'Distribuidor intentó modificar prospecto de otro Distribuidor',
+              description: `${session.displayName || session.user} intentó modificar "${current.name}" (${current.claimCode}) perteneciente a otro Distribuidor.`,
               actorRole: 'admin',
               actorName: session.displayName || session.user,
               actorTag: session.tag || null,
@@ -9909,7 +9909,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             { store: USE_SUPABASE ? undefined : store }
           );
           return res.status(403).json({
-            error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+            error: 'Acceso denegado. Este prospecto pertenece a otro Distribuidor.',
           });
         }
         if (updates.hasDemo !== undefined && typeof updates.hasDemo !== 'boolean') {
@@ -9995,8 +9995,8 @@ app.patch('/api/leads/:id', async (req, res) => {
           if (!passwordOk) {
             return res.status(403).json({
               error: isUncheckingOrder
-                ? 'Se requiere la contraseña del Líder encargado o del AI Manager para desmarcar la Orden.'
-                : 'Se requiere la contraseña del Líder encargado o del AI Manager para revertir o desbloquear este prospecto.',
+                ? 'Se requiere la contraseña del Distribuidor encargado o del AI Manager para desmarcar la Orden.'
+                : 'Se requiere la contraseña del Distribuidor encargado o del AI Manager para revertir o desbloquear este prospecto.',
               code: 'ADMIN_PASSWORD_REQUIRED',
             });
           }
@@ -10151,7 +10151,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             if (!isAiManager) {
               const evLeader = getEffectiveEventLeaderId(matchedEvent, accounts);
               if (evLeader && evLeader !== session.userId) {
-                return res.status(403).json({ error: 'El evento seleccionado pertenece a otro Líder.' });
+                return res.status(403).json({ error: 'El evento seleccionado pertenece a otro Distribuidor.' });
               }
             }
             next.leadSourceType = 'event';
@@ -10215,7 +10215,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.sellerConfirmedBy = null;
             if (typeof updates.reposoReason === 'string' && updates.reposoReason.trim()) {
               const adminActorName =
-                session.displayName || session.user || (isAiManager ? 'AI Manager' : 'Líder');
+                session.displayName || session.user || (isAiManager ? 'AI Manager' : 'Distribuidor');
               recordedAdminReposoReason = applyReposoReasonToLead(
                 next,
                 current,
@@ -10520,7 +10520,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const adminActor = buildActorFromSession(session, isAiManager ? 'ai_manager' : 'admin', 'Líder');
+        const adminActor = buildActorFromSession(session, isAiManager ? 'ai_manager' : 'admin', 'Distribuidor');
         const prevRank = CATEGORY_RANK[currentCategory] ?? 0;
         const nextRank = CATEGORY_RANK[next.category] ?? 0;
         if (didVerifyOrder) {
@@ -10920,7 +10920,7 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         targetLeadLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este prospecto pertenece a otro Líder.',
+          error: 'Acceso denegado. Este prospecto pertenece a otro Distribuidor.',
         });
       }
 
@@ -10940,7 +10940,7 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         if (!okPassword) {
           return res.status(403).json({
             error:
-              'Se requiere tu contraseña de Líder o la del AI Manager para eliminar este prospecto.',
+              'Se requiere tu contraseña de Distribuidor o la del AI Manager para eliminar este prospecto.',
             code: 'ADMIN_PASSWORD_REQUIRED',
           });
         }
@@ -10953,7 +10953,7 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         title: 'Prospecto eliminado por administrador',
         description: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Administrador'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
         actorRole: req.dsbSession.role === 'ai_manager' ? 'ai_manager' : 'admin',
-        actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Líder',
+        actorName: req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor',
         actorTag: req.dsbSession?.tag || null,
         leaderAccountId: targetLeadLeaderId,
         leadId: targetLead.id,
@@ -10971,9 +10971,9 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
       const deleteActivity = {
         action: 'lead_deleted',
         category: 'leads',
-        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Líder'),
+        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Distribuidor'),
         leaderAccountId: targetLeadLeaderId,
-        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
+        summary: `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
         fromState: formatLeadCategoryLabel(targetLead.category),
         toState: 'Eliminado',
         targetType: 'lead',
@@ -11766,7 +11766,7 @@ async function handleCreateQrCode(req, res) {
         const embLeaderId = getEffectiveReferrerLeaderId(matchedEmbajador, accounts);
         if (session.role === 'admin' && embLeaderId && embLeaderId !== session.userId) {
           return res.status(403).json({
-            error: 'Acceso denegado. Este embajador pertenece a otro Líder.',
+            error: 'Acceso denegado. Este embajador pertenece a otro Distribuidor.',
           });
         }
         if (!matchedEmbajador.active) {
@@ -11812,7 +11812,7 @@ async function handleCreateQrCode(req, res) {
         const targetLeaderId = getEffectiveAccountLeaderId(targetAccount, accounts);
         if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
           return res.status(403).json({
-            error: 'Acceso denegado. Este vendedor pertenece a otro Líder.',
+            error: 'Acceso denegado. Este vendedor pertenece a otro Distribuidor.',
           });
         }
 
@@ -11968,7 +11968,7 @@ async function handleDeleteQrCode(req, res) {
         qrLeaderId &&
         qrLeaderId !== req.dsbSession.userId
       ) {
-        return res.status(403).json({ error: 'Acceso denegado. Este código QR pertenece a otro Líder.' });
+        return res.status(403).json({ error: 'Acceso denegado. Este código QR pertenece a otro Distribuidor.' });
       }
 
       const qrDeleteActivity = {
@@ -12358,7 +12358,7 @@ app.post('/api/referrals', requireAdminRole, async (req, res) => {
         !accountBelongsToLeader(account, req.dsbSession.userId, accounts)
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Esta cuenta de vendedor pertenece a otro Líder.',
+          error: 'Acceso denegado. Esta cuenta de vendedor pertenece a otro Distribuidor.',
         });
       }
 
@@ -12437,7 +12437,7 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
         currentRefLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
         });
       }
       const linkedAccount =
@@ -12572,11 +12572,11 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
       const refUpdateActivity = {
         action: 'referrer_updated',
         category: 'qr',
-        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Líder'),
+        ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', 'Distribuidor'),
         leaderAccountId: preservedLeaderAccountId,
         summary: resetVisits
-          ? `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} reinició visitas y actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`
-          : `${req.dsbSession?.displayName || req.dsbSession?.user || 'Líder'} actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`,
+          ? `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} reinició visitas y actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`
+          : `${req.dsbSession?.displayName || req.dsbSession?.user || 'Distribuidor'} actualizó al embajador "${nextReferrer.name}" (${nextReferrer.code}).`,
         fromState: current.code,
         toState: nextReferrer.code,
         targetType: 'referrer',
@@ -12695,7 +12695,7 @@ app.delete('/api/referrals/:id', requireAdminRole, async (req, res) => {
         targetRefLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
         });
       }
 
@@ -12886,7 +12886,7 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
           const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
           if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'Acceso denegado. No puedes asignar embajadores a un vendedor de otro Líder.',
+              error: 'Acceso denegado. No puedes asignar embajadores a un vendedor de otro Distribuidor.',
             });
           }
           resolvedOwnerId = ownerAcc.id;
@@ -12989,14 +12989,14 @@ app.post('/api/embajadores', requireDsbAuth, async (req, res) => {
       const actor = buildActorFromSession(
         session,
         session.role,
-        session.role === 'vendedor' ? 'Vendedor' : 'Líder'
+        session.role === 'vendedor' ? 'Vendedor' : 'Distribuidor'
       );
       const createActivity = {
         action: 'embajador_created',
         category: 'qr',
         ...actor,
         leaderAccountId: resolvedLeaderAccountId,
-        summary: `${actor.actorName} creó al embajador "${newEmbajador.name}" (${newEmbajador.code})${newEmbajador.ownerVendedorName ? ` vinculado a ${newEmbajador.ownerVendedorName}` : ` (${resolvedLeaderName || 'Líder Directo'})`}.`,
+        summary: `${actor.actorName} creó al embajador "${newEmbajador.name}" (${newEmbajador.code})${newEmbajador.ownerVendedorName ? ` vinculado a ${newEmbajador.ownerVendedorName}` : ` (${resolvedLeaderName || 'Distribuidor Directo'})`}.`,
         fromState: null,
         toState: newEmbajador.code,
         targetType: 'referrer',
@@ -13171,7 +13171,7 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
         currentRefLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
         });
       }
       if (current.partnerType !== 'embajador') {
@@ -13325,7 +13325,7 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
           const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
           if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otro Líder.',
+              error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otro Distribuidor.',
             });
           }
           nextOwnerId = ownerAcc.id;
@@ -13485,7 +13485,7 @@ app.delete('/api/embajadores/:id', requireAdminRole, async (req, res) => {
         targetRefLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
         });
       }
       if (target.partnerType !== 'embajador') {
@@ -13918,14 +13918,14 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
       const secBulkActivity = {
         action: 'security_alert_updated',
         category: 'security',
-        ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
+        ...buildActorFromSession(req.dsbSession, actorRole, 'Distribuidor'),
         leaderAccountId: leaderScopeId,
         summary:
           action === 'mark_all_reviewed'
             ? `${reviewerName} marcó todas las alertas abiertas como revisadas (${affectedAlerts.length}).`
             : isAiManager
               ? `${reviewerName} eliminó permanentemente ${affectedAlerts.length} alerta(s) revisadas o descartadas.`
-              : `${reviewerName} limpió ${affectedAlerts.length} alerta(s) revisadas o descartadas (ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
+              : `${reviewerName} limpió ${affectedAlerts.length} alerta(s) revisadas o descartadas (ocultadas en panel de Distribuidor; conservadas en registro interno de AI Manager).`,
         fromState: null,
         toState:
           action === 'mark_all_reviewed'
@@ -14128,11 +14128,11 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
         sanitizeActivity = {
           action: 'account_sanitized',
           category: 'security',
-          ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
+          ...buildActorFromSession(req.dsbSession, actorRole, 'Distribuidor'),
           leaderAccountId: leaderScopeId,
           summary: isAiManager
             ? `${actorName} saneó todas las cuentas y purgó permanentemente ${affectedCount} alerta(s) de seguridad.`
-            : `${actorName} saneó todas las cuentas (${affectedCount} alerta(s) ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
+            : `${actorName} saneó todas las cuentas (${affectedCount} alerta(s) ocultadas en panel de Distribuidor; conservadas en registro interno de AI Manager).`,
           fromState: null,
           toState: isAiManager ? 'sanitized' : 'sanitized_leader_hidden',
           targetType: 'security',
@@ -14191,14 +14191,14 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
                 : getEffectiveAccountLeaderId(matchedAccount, accounts);
             if (accountLeaderId && accountLeaderId !== leaderScopeId) {
               return res.status(403).json({
-                error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+                error: 'No puedes sanear cuentas que pertenecen a otro Distribuidor.',
               });
             }
           } else if (matchedReferrer) {
             const refLeaderId = getEffectiveReferrerLeaderId(matchedReferrer, accounts);
             if (refLeaderId && refLeaderId !== leaderScopeId) {
               return res.status(403).json({
-                error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+                error: 'No puedes sanear cuentas que pertenecen a otro Distribuidor.',
               });
             }
           }
@@ -14263,7 +14263,7 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
           );
           if (hasForeignMatch && !hasOwnedMatch) {
             return res.status(403).json({
-              error: 'No puedes sanear cuentas que pertenecen a otro Líder.',
+              error: 'No puedes sanear cuentas que pertenecen a otro Distribuidor.',
             });
           }
         }
@@ -14336,11 +14336,11 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
         sanitizeActivity = {
           action: 'account_sanitized',
           category: 'security',
-          ...buildActorFromSession(req.dsbSession, actorRole, 'Líder'),
+          ...buildActorFromSession(req.dsbSession, actorRole, 'Distribuidor'),
           leaderAccountId: leaderScopeId,
           summary: isAiManager
             ? `${actorName} saneó la cuenta "${targetLabel}" y purgó permanentemente ${affectedCount} alerta(s) de seguridad.`
-            : `${actorName} saneó la cuenta "${targetLabel}" (${affectedCount} alerta(s) ocultadas en panel de Líder; conservadas en registro interno de AI Manager).`,
+            : `${actorName} saneó la cuenta "${targetLabel}" (${affectedCount} alerta(s) ocultadas en panel de Distribuidor; conservadas en registro interno de AI Manager).`,
           fromState: null,
           toState: isAiManager ? 'sanitized' : 'sanitized_leader_hidden',
           targetType: 'account',
@@ -15115,7 +15115,7 @@ app.post('/api/ai-manager/embajadores/:id/reassign', requireAiManagerRole, async
         currentRefLeaderId !== req.dsbSession.userId
       ) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Líder.',
+          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
         });
       }
       if (current.partnerType !== 'embajador') {
@@ -15488,7 +15488,7 @@ app.post('/api/events', requireDsbAuth, async (req, res) => {
         severity: 'high',
         category: 'access',
         title: 'Intento no autorizado de crear evento',
-        description: `${session.displayName || session.user} (${session.role}) intentó crear un evento vía POST /api/events sin permisos de Líder.`,
+        description: `${session.displayName || session.user} (${session.role}) intentó crear un evento vía POST /api/events sin permisos de Distribuidor.`,
         actorRole: session.role,
         actorName: session.displayName || session.user,
         actorTag: session.tag || null,
@@ -15497,7 +15497,7 @@ app.post('/api/events', requireDsbAuth, async (req, res) => {
       });
     }
     return res.status(403).json({
-      error: 'Acceso denegado. Solo Líderes y AI Manager pueden crear eventos.',
+      error: 'Acceso denegado. Solo Distribuidores y AI Manager pueden crear eventos.',
     });
   }
 
@@ -15527,7 +15527,7 @@ app.post('/api/events', requireDsbAuth, async (req, res) => {
         if (cleanLeader) {
           const leaderAcc = accounts.find((a) => a.id === cleanLeader && a.role === 'admin');
           if (!leaderAcc) {
-            return res.status(400).json({ error: 'El Líder seleccionado no existe.' });
+            return res.status(400).json({ error: 'El Distribuidor seleccionado no existe.' });
           }
           resolvedLeaderAccountId = leaderAcc.id;
           resolvedLeaderName = leaderAcc.displayName || leaderAcc.username;
@@ -15552,14 +15552,14 @@ app.post('/api/events', requireDsbAuth, async (req, res) => {
         leaderAccountId: resolvedLeaderAccountId,
         leaderName: resolvedLeaderName,
         createdByUserId: session.userId || null,
-        createdByName: session.displayName || session.user || 'Líder',
+        createdByName: session.displayName || session.user || 'Distribuidor',
         createdAt: nowIso,
       });
 
       const eventActivity = {
         action: 'event_created',
         category: 'leads',
-        ...buildActorFromSession(session, session.role, 'Líder'),
+        ...buildActorFromSession(session, session.role, 'Distribuidor'),
         leaderAccountId: resolvedLeaderAccountId,
         summary: `${session.displayName || session.user} creó el evento "${newEvent.name}".`,
         fromState: null,
@@ -15627,7 +15627,7 @@ app.patch('/api/events/:id', requireDsbAuth, async (req, res) => {
   const session = req.dsbSession;
   if (!session || !isElevatedAdminRole(session.role)) {
     return res.status(403).json({
-      error: 'Acceso denegado. Solo Líderes y AI Manager pueden editar eventos.',
+      error: 'Acceso denegado. Solo Distribuidores y AI Manager pueden editar eventos.',
     });
   }
   const { id } = req.params;
@@ -15647,7 +15647,7 @@ app.patch('/api/events/:id', requireDsbAuth, async (req, res) => {
       const currentLeaderId = getEffectiveEventLeaderId(current, accounts);
       if (session.role === 'admin' && currentLeaderId && currentLeaderId !== session.userId) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este evento pertenece a otro Líder.',
+          error: 'Acceso denegado. Este evento pertenece a otro Distribuidor.',
         });
       }
 
@@ -15698,7 +15698,7 @@ app.patch('/api/events/:id', requireDsbAuth, async (req, res) => {
       const eventActivity = {
         action: 'event_updated',
         category: 'leads',
-        ...buildActorFromSession(session, session.role, 'Líder'),
+        ...buildActorFromSession(session, session.role, 'Distribuidor'),
         leaderAccountId: currentLeaderId,
         summary: `${session.displayName || session.user} actualizó el evento "${updatedEvent.name}".`,
         fromState: current.active ? 'Activo' : 'Inactivo',
@@ -15769,7 +15769,7 @@ app.delete('/api/events/:id', requireDsbAuth, async (req, res) => {
   const session = req.dsbSession;
   if (!session || !isElevatedAdminRole(session.role)) {
     return res.status(403).json({
-      error: 'Acceso denegado. Solo Líderes y AI Manager pueden eliminar eventos.',
+      error: 'Acceso denegado. Solo Distribuidores y AI Manager pueden eliminar eventos.',
     });
   }
   const { id } = req.params;
@@ -15787,14 +15787,14 @@ app.delete('/api/events/:id', requireDsbAuth, async (req, res) => {
       const targetLeaderId = getEffectiveEventLeaderId(target, accounts);
       if (session.role === 'admin' && targetLeaderId && targetLeaderId !== session.userId) {
         return res.status(403).json({
-          error: 'Acceso denegado. Este evento pertenece a otro Líder.',
+          error: 'Acceso denegado. Este evento pertenece a otro Distribuidor.',
         });
       }
 
       const eventActivity = {
         action: 'event_deleted',
         category: 'leads',
-        ...buildActorFromSession(session, session.role, 'Líder'),
+        ...buildActorFromSession(session, session.role, 'Distribuidor'),
         leaderAccountId: targetLeaderId,
         summary: `${session.displayName || session.user} eliminó el evento "${target.name}".`,
         fromState: target.active ? 'Activo' : 'Inactivo',
@@ -15863,7 +15863,7 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
       }
       if (target.role !== 'vendedor' && target.role !== 'telemarketing') {
         return res.status(400).json({
-          error: 'Solo se puede reasignar el Líder de cuentas de Vendedor o Telemarketing.',
+          error: 'Solo se puede reasignar el Distribuidor de cuentas de Vendedor o Telemarketing.',
         });
       }
 
@@ -15873,11 +15873,11 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
       if (cleanLeaderId) {
         targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
         if (!targetLeader) {
-          return res.status(400).json({ error: 'El Líder destino seleccionado no existe.' });
+          return res.status(400).json({ error: 'El Distribuidor destino seleccionado no existe.' });
         }
       } else if (target.role === 'vendedor') {
         return res.status(400).json({
-          error: 'Un Vendedor debe estar asignado a un Líder válido.',
+          error: 'Un Vendedor debe estar asignado a un Distribuidor válido.',
         });
       }
 
@@ -16012,7 +16012,7 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
           ...actor,
           actorRole: 'ai_manager',
           leaderAccountId: nextLeaderId,
-          summary: `${actor.actorName} reasignó a "${updatedAccount.displayName}" (@${updatedAccount.username}) del Líder ${prevLeaderName} a ${nextLeaderName}${target.role === 'vendedor' && shouldCascade ? ` (${movedReferrersCount} referido(s), ${movedLeadsCount} prospecto(s), ${movedQrsCount} QR(s))` : ''}.`,
+          summary: `${actor.actorName} reasignó a "${updatedAccount.displayName}" (@${updatedAccount.username}) del Distribuidor ${prevLeaderName} a ${nextLeaderName}${target.role === 'vendedor' && shouldCascade ? ` (${movedReferrersCount} referido(s), ${movedLeadsCount} prospecto(s), ${movedQrsCount} QR(s))` : ''}.`,
           fromState: prevLeaderName,
           toState: nextLeaderName,
           targetType: 'account',
@@ -16046,7 +16046,7 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
       });
     } catch (err) {
       logServerError('PATCH /api/ai-manager/accounts/:id/leader', err);
-      return res.status(503).json({ error: 'No se pudo reasignar el Líder de la cuenta.' });
+      return res.status(503).json({ error: 'No se pudo reasignar el Distribuidor de la cuenta.' });
     }
   });
 });
@@ -16057,7 +16057,7 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
   const { leaderAccountId: rawLeaderId } = req.body || {};
   const cleanLeaderId = typeof rawLeaderId === 'string' && rawLeaderId.trim() ? rawLeaderId.trim() : '';
   if (!cleanLeaderId) {
-    return res.status(400).json({ error: 'Debes indicar un Líder destino válido.' });
+    return res.status(400).json({ error: 'Debes indicar un Distribuidor destino válido.' });
   }
 
   return withStoreMutationLock(async () => {
@@ -16065,7 +16065,7 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
       const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
       const targetLeader = accounts.find((a) => a.id === cleanLeaderId && a.role === 'admin') || null;
       if (!targetLeader) {
-        return res.status(400).json({ error: 'El Líder destino seleccionado no existe.' });
+        return res.status(400).json({ error: 'El Distribuidor destino seleccionado no existe.' });
       }
       const index = (store.leads || []).findIndex((l) => l.id === id);
       if (index === -1) {
@@ -16073,7 +16073,7 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
       }
       const current = normalizeLeadRecord(store.leads[index]);
       const prevLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
-      const prevLeaderName = prevLeaderId ? getLeaderNameById(prevLeaderId, accounts) || prevLeaderId : 'Sin líder';
+      const prevLeaderName = prevLeaderId ? getLeaderNameById(prevLeaderId, accounts) || prevLeaderId : 'Sin distribuidor';
       const nextLeaderName = targetLeader.displayName || targetLeader.username;
       const updatedLead = {
         ...current,
@@ -16128,7 +16128,7 @@ app.patch('/api/ai-manager/leads/:id/leader', requireAiManagerRole, async (req, 
       });
     } catch (err) {
       logServerError('PATCH /api/ai-manager/leads/:id/leader', err);
-      return res.status(503).json({ error: 'No se pudo reasignar el Líder del prospecto.' });
+      return res.status(503).json({ error: 'No se pudo reasignar el Distribuidor del prospecto.' });
     }
   });
 });

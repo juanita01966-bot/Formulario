@@ -1273,7 +1273,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     ) {
       throw new DsbAuthError({
         ...data,
-        error: data.error || 'Autorización denegada o contraseña de líder incorrecta.',
+        error: data.error || 'Autorización denegada o contraseña de distribuidor incorrecta.',
       });
     }
     if (res.status === 404 && !data.error) {
@@ -2343,7 +2343,7 @@ export async function updateAdminAccountPassword(
         updatedAccount?.displayName ||
         existing?.displayName ||
         updatedAccount?.username ||
-        'Líder',
+        'Distribuidor',
       role: updatedAccount?.role || existing?.role || 'admin',
       tag: updatedAccount?.tag || existing?.tag || 'ADMIN-CIPRIAN',
       avatarUrl: updatedAccount?.avatarUrl ?? existing?.avatarUrl ?? null,
@@ -2352,7 +2352,7 @@ export async function updateAdminAccountPassword(
 
   return {
     ok: true,
-    message: res.message || 'Contraseña de líder actualizada correctamente.',
+    message: res.message || 'Contraseña de distribuidor actualizada correctamente.',
     ...(res.sessionToken ? { sessionToken: res.sessionToken } : {}),
     ...(res.account ? { account: res.account } : {}),
   };
@@ -3084,7 +3084,7 @@ export async function updateDsbCredentials(
     saveSessionStorage(data.sessionToken, {
       userId: existing?.userId || 'default',
       username: data.username || existing?.username || 'AdminCiprian',
-      displayName: existing?.displayName || data.username || 'Líder Ciprian',
+      displayName: existing?.displayName || data.username || 'Distribuidor Ciprian',
       role: existing?.role || 'admin',
       tag: existing?.tag || 'ADMIN-CIPRIAN',
       avatarUrl: existing?.avatarUrl ?? null,
@@ -3411,8 +3411,8 @@ export async function aiManagerReassignEmbajador(
       referrer: normalizeReferralPartner(res.referrer),
       movedLeadsCount: typeof res.movedLeadsCount === 'number' ? res.movedLeadsCount : 0,
       movedQrsCount: typeof res.movedQrsCount === 'number' ? res.movedQrsCount : 0,
-      previousOwnerName: res.previousOwnerName || 'Líder Directo',
-      newOwnerName: res.newOwnerName || 'Líder Directo',
+      previousOwnerName: res.previousOwnerName || 'Distribuidor Directo',
+      newOwnerName: res.newOwnerName || 'Distribuidor Directo',
       message: res.message || 'Embajador reasignado correctamente.',
       state: normalizedState,
     };
@@ -3422,7 +3422,7 @@ export async function aiManagerReassignEmbajador(
 }
 
 // ----------------------------------------------------------------------------
-// Events API (Created/managed by Líder & AI Manager; readable by scoped team)
+// Events API (Created/managed by Distribuidor & AI Manager; readable by scoped team)
 // ----------------------------------------------------------------------------
 
 export interface CreateEventPayload {
@@ -3566,7 +3566,7 @@ export async function aiManagerReassignAccountLeader(
       movedReferrersCount: typeof res.movedReferrersCount === 'number' ? res.movedReferrersCount : 0,
       movedLeadsCount: typeof res.movedLeadsCount === 'number' ? res.movedLeadsCount : 0,
       movedQrsCount: typeof res.movedQrsCount === 'number' ? res.movedQrsCount : 0,
-      message: res.message || 'Líder reasignado correctamente.',
+      message: res.message || 'Distribuidor reasignado correctamente.',
       state: normalizedState,
     };
   } finally {
@@ -3598,7 +3598,7 @@ export async function aiManagerReassignLeadLeader(
     return {
       ok: true,
       lead: normalizeLead(res.lead),
-      message: res.message || 'Prospecto reasignado de líder correctamente.',
+      message: res.message || 'Prospecto reasignado de distribuidor correctamente.',
       state: normalizedState,
     };
   } finally {

@@ -1010,7 +1010,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     <div className="flex items-start justify-between gap-2 pt-1 border-t border-emerald-400/25">
                       <span className="text-[#3C6C80] shrink-0">Vendedor destino:</span>
                       <strong className="text-[#082F40] text-right min-w-0 break-words">
-                        {scheduleAttr?.sellerName || scheduleAttr?.code || 'Equipo del Líder'}
+                        {scheduleAttr?.sellerName || scheduleAttr?.code || 'Equipo del Distribuidor'}
                         {scheduleAttr?.sellerName && scheduleAttr?.code
                           ? ` (${scheduleAttr.code})`
                           : ''}

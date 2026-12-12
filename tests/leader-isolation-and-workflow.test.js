@@ -1341,7 +1341,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
         const body = await res.json();
         assert.strictEqual(
           body.error,
-          'Solo los Líderes y AI Manager pueden editar fotos o avatares de perfil.'
+          'Solo los Distribuidores y AI Manager pueden editar fotos o avatares de perfil.'
         );
       }
     });

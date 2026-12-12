@@ -24,6 +24,7 @@ import type {
 } from '../../types/app';
 import { formatAppointmentDate, formatTimeSlot } from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { AmbassadorEmblemIcon, EventTentIcon } from '../shared/RoyalUiIcons';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
@@ -249,14 +250,13 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
       if (!tag) continue;
 
       if (ref.partnerType === 'embajador') {
-        const prefix = ref.emoji?.trim() ? `${ref.emoji.trim()} ` : '✨ ';
         const ownerCtx =
           !isVendedor && (ref.ownerVendedorName || ref.ownerVendedorTag)
             ? ` · de ${ref.ownerVendedorName || ref.ownerVendedorTag}`
             : '';
         embajadorByTag.set(tag, {
           value: `tag:${tag}`,
-          label: `${prefix}${ref.name} (${tag})${ownerCtx}${ref.active ? '' : ' · Inactivo'}`,
+          label: `${ref.name} (${tag})${ownerCtx}${ref.active ? '' : ' · Inactivo'}`,
           name: ref.name,
           tag,
           avatarUrl: ref.avatarUrl ?? null,
@@ -321,7 +321,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
   const leaderSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
-      { value: 'all', label: `Todos los Líderes (${leaderAccounts.length})` },
+      { value: 'all', label: `Todos los Distribuidores (${leaderAccounts.length})` },
       ...leaderAccounts.map((acc) => ({
         value: acc.id,
         label: `${acc.displayName} (${acc.username})${acc.active ? '' : ' · Inactivo'}`,
@@ -341,6 +341,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
         ...embajadorOptions.map((opt) => ({
           value: opt.value,
           label: opt.label,
+          icon: <AmbassadorEmblemIcon value={opt.emoji} className="h-4 w-4" />,
           group: 'Mis Embajadores',
         })),
       ];
@@ -360,6 +361,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
         ...embajadorOptions.map((opt) => ({
           value: opt.value,
           label: opt.label,
+          icon: <AmbassadorEmblemIcon value={opt.emoji} className="h-4 w-4" />,
           group: 'Embajadores',
         })),
       ];
@@ -379,7 +381,8 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
       { value: 'general', label: 'Prospecto General' },
       ...events.map((ev) => ({
         value: `event:${ev.id}`,
-        label: `🎪 ${ev.name}${ev.active ? '' : ' (Inactivo)'}`,
+        label: `${ev.name}${ev.active ? '' : ' (Inactivo)'}`,
+        icon: <EventTentIcon className="h-4 w-4" />,
         group: 'Eventos',
       })),
     ],
@@ -487,7 +490,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Row 2: AI Manager Líder Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
+      {/* Row 2: AI Manager Distribuidor Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
       {(isAiManager || showAmbassadorFilter || onSourceFilterChange) && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-wrap xl:items-center gap-2 sm:gap-2.5 xl:gap-3 pt-2 border-t border-slate-200/60 min-w-0">
           {/* AI Manager Leader Filter */}
@@ -498,14 +501,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 htmlFor="global-leader-filter"
                 className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0 flex items-center gap-1"
               >
-                <span className="font-role-fraktur text-sm font-normal">Líder</span>:
+                <span className="font-role-fraktur text-sm font-normal">Distribuidor</span>:
               </label>
               <DsbSelect
                 id="global-leader-filter"
                 value={leaderFilter}
                 onChange={onLeaderFilterChange}
                 options={leaderSelectOptions}
-                ariaLabel="Filtrar por Líder"
+                ariaLabel="Filtrar por Distribuidor"
                 searchable={leaderAccounts.length > 5}
                 size="sm"
                 className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"

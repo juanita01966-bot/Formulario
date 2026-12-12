@@ -89,7 +89,7 @@ const ROLE_META: Record<
       'border-[#F5D67B]/60 bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-xs',
   },
   admin: {
-    label: 'Líder',
+    label: 'Distribuidor',
     chipClass: 'border-rose-200 bg-rose-50 text-rose-800',
   },
   telemarketing: {
@@ -565,7 +565,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                   : []),
                 { id: 'vendedor', label: 'Vendedor', count: stats.roleCounts.vendedor },
                 { id: 'telemarketing', label: 'Telemarketing', count: stats.roleCounts.telemarketing },
-                { id: 'admin', label: 'Líder', count: stats.roleCounts.admin },
+                { id: 'admin', label: 'Distribuidor', count: stats.roleCounts.admin },
                 { id: 'public', label: 'Público', count: stats.roleCounts.public },
               ] as Array<{ id: RoleFilter; label: string; count: number }>
             ).map((pill) => {

@@ -65,7 +65,7 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
   },
   admin: {
     role: 'admin',
-    label: 'Líder',
+    label: 'Distribuidor',
     codename: 'Comando Central',
     primary: '#8B0018',
     mid: '#A31629',

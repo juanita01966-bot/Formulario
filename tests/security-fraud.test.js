@@ -1073,7 +1073,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
         aiStateAfterCarlos.activityLogs.some(
           (log) =>
             log.action === 'account_sanitized' &&
-            String(log.summary || '').includes('ocultadas en panel de Líder; conservadas en registro interno de AI Manager')
+            String(log.summary || '').includes('ocultadas en panel de Distribuidor; conservadas en registro interno de AI Manager')
         ),
         'Forensic activity log (account_sanitized) must be recorded for Líder sanitize'
       );

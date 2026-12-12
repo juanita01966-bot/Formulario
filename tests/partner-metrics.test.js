@@ -151,7 +151,7 @@ describe('partnerMetrics — resolveEmbajadorOwner', () => {
     assert.equal(owner.tag, 'LAURA');
   });
 
-  it('returns Líder Directo when no owner vendedor is assigned', () => {
+  it('returns Distribuidor Directo when no owner vendedor is assigned', () => {
     const emb = makePartner({
       id: 'emb-direct',
       partnerType: 'embajador',
@@ -162,7 +162,7 @@ describe('partnerMetrics — resolveEmbajadorOwner', () => {
     const owner = resolveEmbajadorOwner(emb, [makeAccount()], []);
     assert.deepEqual(owner, {
       accountId: null,
-      name: 'Líder Directo',
+      name: 'Distribuidor Directo',
       tag: null,
       avatarUrl: null,
       isDirect: true,

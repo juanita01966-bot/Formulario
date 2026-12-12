@@ -22,12 +22,12 @@ interface SecretKeyModalProps {
 export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
   open,
   title,
-  badgeLabel = 'Autorización de Líder',
+  badgeLabel = 'Autorización de Distribuidor',
   description,
   confirmLabel = 'Autorizar y guardar',
-  inputLabel = 'Tu contraseña de Líder',
+  inputLabel = 'Tu contraseña de Distribuidor',
   inputPlaceholder = 'Ingresa tu contraseña de acceso',
-  emptyErrorMessage = 'Ingresa tu contraseña de Líder.',
+  emptyErrorMessage = 'Ingresa tu contraseña de Distribuidor.',
   bypassPassword = false,
   closeOnNonAuthError = false,
   onNonAuthError,
@@ -95,7 +95,7 @@ export const SecretKeyModal: React.FC<SecretKeyModalProps> = ({
         setError(
           err instanceof Error
             ? err.message
-            : 'Contraseña de Líder incorrecta o error de autorización.'
+            : 'Contraseña de Distribuidor incorrecta o error de autorización.'
         );
       }
     } finally {

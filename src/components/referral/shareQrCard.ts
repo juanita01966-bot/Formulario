@@ -55,10 +55,10 @@ export const BOOST_TIERS: readonly BoostTierInfo[] = [
   {
     level: 4,
     name: 'Máximo Dorado',
-    badge: '⚡ MAX',
-    shortLabel: '⚡ Máximo',
+    badge: 'MAX',
+    shortLabel: 'Máximo',
     progress: 100,
-    message: '¡⚡ Máximo Dorado activado! Cada nuevo envío sigue sumando oportunidades.',
+    message: '¡Máximo Dorado activado! Cada nuevo envío sigue sumando oportunidades.',
   },
 ] as const;
 

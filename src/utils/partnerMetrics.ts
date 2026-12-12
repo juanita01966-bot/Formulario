@@ -165,7 +165,7 @@ export function resolveEmbajadorOwner(
     const leaderLabel =
       typeof embajador.leaderName === 'string' && embajador.leaderName.trim()
         ? `${embajador.leaderName.trim()} (Directo)`
-        : 'Líder Directo';
+        : 'Distribuidor Directo';
     return {
       accountId: null,
       name: leaderLabel,

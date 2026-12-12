@@ -4,7 +4,6 @@ import {
   ChefHat,
   Clock,
   CreditCard,
-  Flame,
   Globe,
   Heart,
   MoonStar,
@@ -32,6 +31,7 @@ import {
   formatTimeSlot,
 } from '../../shared/qualificationCatalog';
 import { RoyalProductIcon, resolveRoyalProductKey } from '../shared/RoyalProductIcon';
+import { FireVipIcon } from '../shared/RoyalUiIcons';
 
 export interface ProspectQualificationBadgesProps {
   lead: Lead;
@@ -337,7 +337,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
             title="Cita agendada en caliente al registrar el prospecto"
             className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-orange-300/80 bg-gradient-to-r from-[#9A3412] via-[#C2410C] to-[#EA580C] font-bold text-white shadow-[0_4px_12px_-4px_rgba(234,88,12,0.52)] ${pillPadding}`}
           >
-            <Flame className={iconClass} />
+            <FireVipIcon className={iconClass} />
             <span>En caliente</span>
           </span>
         )}

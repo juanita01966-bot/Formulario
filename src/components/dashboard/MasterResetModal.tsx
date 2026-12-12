@@ -42,7 +42,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
     e.preventDefault();
     setError(null);
     if (!bypassPassword && !masterPassword) {
-      setError('Ingresa tu contraseña de Líder para confirmar el reinicio.');
+      setError('Ingresa tu contraseña de Distribuidor para confirmar el reinicio.');
       return;
     }
 
@@ -108,7 +108,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                     ) : (
                       <>
                         Autorización de{' '}
-                        <span className="font-role-fraktur text-sm tracking-normal">Líder</span>
+                        <span className="font-role-fraktur text-sm tracking-normal">Distribuidor</span>
                       </>
                     )}
                   </span>
@@ -141,8 +141,8 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
               ) : (
                 <>
                   Esta acción pondrá en <strong className="text-white">0</strong> únicamente las métricas de{' '}
-                  <strong className="text-white">tu equipo de Líder</strong> (prospectos/leads, llamadas, citas, demos,
-                  órdenes, visitas e historial de códigos QR asignados a tu equipo, sin afectar a otros Líderes).
+                  <strong className="text-white">tu equipo de Distribuidor</strong> (prospectos/leads, llamadas, citas, demos,
+                  órdenes, visitas e historial de códigos QR asignados a tu equipo, sin afectar a otros Distribuidores).
                 </>
               )}
             </p>
@@ -186,7 +186,7 @@ export const MasterResetModal: React.FC<MasterResetModalProps> = ({
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[#F4CA73]">
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    Tu contraseña de Líder
+                    Tu contraseña de Distribuidor
                   </label>
                   <div className="relative">
                     <input

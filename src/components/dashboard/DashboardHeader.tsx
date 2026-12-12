@@ -455,10 +455,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             )}
 
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2 lg:gap-3 flex-wrap md:flex-nowrap min-w-0">
+              <div className="flex items-center gap-2 lg:gap-3 flex-nowrap min-w-0">
                 <h1
                   data-dsb-title="true"
-                  className="font-sans text-[13.5px] min-[380px]:text-[15px] sm:text-lg md:text-[17px] lg:text-xl font-extrabold tracking-[-0.02em] leading-tight truncate"
+                  className="font-sans text-[13.5px] min-[380px]:text-[15px] sm:text-lg md:text-[16px] lg:text-[19px] xl:text-xl font-extrabold tracking-[-0.02em] leading-tight truncate"
                   style={{
                     color: '#09090B',
                     WebkitTextStroke: '2px #FFFFFF',
@@ -471,7 +471,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 <RoleEmblemBadge
                   role={userRole}
                   size="md"
-                  className="hidden md:inline-flex shrink-0"
+                  className="hidden md:inline-flex shrink-0 pr-1 [&_[data-dsb-role-label]]:md:text-[19px] [&_[data-dsb-role-label]]:lg:text-[21px] [&_[data-dsb-role-label]]:xl:text-[22px]"
                 />
               </div>
               {greetingName && (
@@ -492,15 +492,15 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           </div>
 
           {/* Mobile & Small-Tablet (< md): Free Rank right below title, opposite the Theme Switcher */}
-          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0 overflow-hidden">
+          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0">
             <RoleEmblemBadge
               role={userRole}
               size="sm"
-              className="inline-flex min-w-0 max-w-full"
+              className="inline-flex min-w-0 max-w-full pr-1 [&_[data-dsb-role-label]]:text-[16px] [&_[data-dsb-role-label]]:min-[390px]:text-[17px] [&_[data-dsb-role-label]]:sm:text-[19px]"
             />
           </div>
 
-          {/* RIGHT: 2-Theme Switcher (Blanco & Negro) + Cerrar sesión + Smart Fraud Bell (Líder only) */}
+          {/* RIGHT: 2-Theme Switcher (Blanco & Negro) + Cerrar sesión + Smart Fraud Bell (Distribuidor only) */}
           <div className="contents md:flex md:items-center md:gap-2 lg:gap-2.5 md:shrink-0">
             {onSurfaceThemeChange && (
               <div

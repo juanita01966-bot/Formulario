@@ -57,6 +57,7 @@ import {
 } from './referralQrExport';
 import { SecretKeyModal } from './SecretKeyModal';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { AmbassadorEmblemIcon, TrophyWinnerIcon } from '../shared/RoyalUiIcons';
 import { AvatarPickerField } from './AvatarPickerField';
 import { DsbSelect } from './DsbSelect';
 import { validateAvatarUrlInput } from '../../utils/avatarImageUtils';
@@ -161,7 +162,7 @@ function findLeadEmbajadorSource(
 
 function formatOwnerLabel(owner: ResolvedOwnerInfo | null, leaderName?: string | null): string {
   if (!owner || owner.isDirect) {
-    return leaderName ? `Líder Directo (${leaderName})` : 'Líder Directo';
+    return leaderName ? `Distribuidor Directo (${leaderName})` : 'Distribuidor Directo';
   }
   return owner.tag ? `${owner.name} (${owner.tag})` : owner.name;
 }
@@ -832,7 +833,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     }
     setPendingSecretAction({
       title: 'Guardar reglas del premio',
-      description: `Ingresa tu contraseña de Líder para actualizar las reglas de "${cleaned.prizeName}".`,
+      description: `Ingresa tu contraseña de Distribuidor para actualizar las reglas de "${cleaned.prizeName}".`,
       confirmLabel: 'Autorizar y guardar',
       run: runSave,
     });
@@ -881,7 +882,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Actualizar a ${targetPartner.name}`,
-      description: 'Ingresa tu contraseña de Líder para guardar los cambios del perfil de embajador.',
+      description: 'Ingresa tu contraseña de Distribuidor para guardar los cambios del perfil de embajador.',
       confirmLabel: 'Autorizar y guardar',
       run: async (masterPassword) => {
         setSavingEdit(true);
@@ -901,7 +902,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: partner.active ? `Desactivar QR de ${partner.name}` : `Activar QR de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Líder para cambiar el estado activo de este embajador.',
+      description: 'Ingresa tu contraseña de Distribuidor para cambiar el estado activo de este embajador.',
       confirmLabel: 'Autorizar cambio',
       run: async (masterPassword) => {
         setBusyPartnerId(partner.id);
@@ -919,7 +920,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Reiniciar visitas de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Líder para poner en 0 el contador e historial de visitas de este QR.',
+      description: 'Ingresa tu contraseña de Distribuidor para poner en 0 el contador e historial de visitas de este QR.',
       confirmLabel: 'Autorizar reinicio',
       run: async (masterPassword) => {
         setResettingVisitsId(partner.id);
@@ -941,7 +942,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
     setBanner(null);
     setPendingSecretAction({
       title: `Eliminar registro de ${partner.name}`,
-      description: 'Ingresa tu contraseña de Líder para eliminar este perfil del ranking de embajadores.',
+      description: 'Ingresa tu contraseña de Distribuidor para eliminar este perfil del ranking de embajadores.',
       confirmLabel: 'Autorizar y eliminar',
       run: async (masterPassword) => {
         setBusyPartnerId(partner.id);
@@ -1249,7 +1250,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   className="flex-1 sm:flex-none min-w-0 sm:min-w-[210px] max-w-full"
                   options={[
                     { value: 'all', label: 'Todos los vendedores' },
-                    { value: 'direct', label: 'Líder Directo' },
+                    { value: 'direct', label: 'Distribuidor Directo' },
                     ...vendedorFilterOptions.map((opt) => ({
                       value: opt.value,
                       label: opt.label,
@@ -1587,7 +1588,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
           <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
             <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
               <Crown className="h-5 w-5 text-[#C88A2B] shrink-0" />
-              Podio de Líderes · Top {podiumRows.length}
+              Podio de Distribuidores · Top {podiumRows.length}
             </h3>
             <span className="text-[11px] sm:text-xs font-semibold text-[#7B5D4A]">
               Ordenado por {metricInfo.label.toLowerCase()}
@@ -1634,8 +1635,13 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
 
                       {row.isWinning ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-300">
-                          <span className={isFirst ? 'text-emerald-300' : 'text-emerald-800'}>
-                            🏆 GANANDO
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              isFirst ? 'text-emerald-300' : 'text-emerald-800'
+                            }`}
+                          >
+                            <TrophyWinnerIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span>GANANDO</span>
                           </span>
                         </span>
                       ) : (
@@ -1713,7 +1719,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                                   : 'border border-[#8B0018]/25 bg-rose-50 text-[#8B0018]'
                               }`}
                             >
-                              <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
+                              <span className="font-role-fraktur text-[12.5px]">Distribuidor</span>:{' '}
                               {row.leaderName}
                             </span>
                           )}
@@ -1749,7 +1755,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                                   : 'border border-[#8B0018]/25 bg-rose-50 text-[#8B0018]'
                               }`}
                             >
-                              <span className="font-role-fraktur text-[12.5px]">Líder</span>:{' '}
+                              <span className="font-role-fraktur text-[12.5px]">Distribuidor</span>:{' '}
                               {row.leaderName}
                             </span>
                           )}
@@ -1937,7 +1943,8 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                 { id: 'all', label: `Todos (${rankedRows.length})` },
                 {
                   id: 'winning',
-                  label: `🏆 Ganando / Meta (${rankedRows.filter((r) => r.isWinning || r.reachedTarget).length})`,
+                  label: `Ganando / Meta (${rankedRows.filter((r) => r.isWinning || r.reachedTarget).length})`,
+                  icon: <TrophyWinnerIcon className="h-3.5 w-3.5 shrink-0" />,
                 },
                 {
                   id: 'active_activity',
@@ -1951,7 +1958,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   id: 'inactive',
                   label: `Inactivos (${rankedRows.filter((r) => !r.partner.active).length})`,
                 },
-              ] as Array<{ id: FilterMode; label: string }>
+              ] as Array<{ id: FilterMode; label: string; icon?: React.ReactNode }>
             ).map((pill) => {
               const active = filterMode === pill.id;
               return (
@@ -1959,13 +1966,14 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                   key={pill.id}
                   type="button"
                   onClick={() => setFilterMode(pill.id)}
-                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[34px] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[34px] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     active
                       ? adminTheme.activePillClass
                       : 'dsb-glass-subtle text-[#594133] hover:bg-white/85'
                   }`}
                 >
-                  {pill.label}
+                  {pill.icon}
+                  <span>{pill.label}</span>
                 </button>
               );
             })}
@@ -2091,7 +2099,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                               </span>
                               {isAiManager && row.leaderName && (
                                 <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
-                                  <span className="font-role-fraktur text-[13px] shrink-0">Líder</span>:{' '}
+                                  <span className="font-role-fraktur text-[13px] shrink-0">Distribuidor</span>:{' '}
                                   <span className="truncate">{row.leaderName}</span>
                                   {!row.owner?.isDirect && <span className="opacity-70 shrink-0">→</span>}
                                 </span>
@@ -2117,7 +2125,7 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                               </span>
                               {isAiManager && row.leaderName && (
                                 <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full truncate">
-                                  <span className="font-role-fraktur text-[13px] shrink-0">Líder</span>:{' '}
+                                  <span className="font-role-fraktur text-[13px] shrink-0">Distribuidor</span>:{' '}
                                   <span className="truncate">{row.leaderName}</span>
                                 </span>
                               )}
@@ -2130,7 +2138,8 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                           )}
                           {row.isWinning ? (
                             <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-900 break-words">
-                              🏆 GANANDO · Meta cumplida
+                              <TrophyWinnerIcon className="h-3.5 w-3.5 shrink-0" />
+                              <span>GANANDO · Meta cumplida</span>
                             </span>
                           ) : row.reachedTarget ? (
                             <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900 break-words">
@@ -2419,9 +2428,11 @@ export const ReferralsLeaderboardPanel: React.FC<ReferralsLeaderboardPanelProps>
                                         {!row.isEmbajador &&
                                           (sourceEmbajador ? (
                                             <span className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-2 py-0.5 text-[9.5px] font-bold text-[#7A4610] max-w-full truncate">
-                                              <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
-                                              {sourceEmbajador.emoji ? `${sourceEmbajador.emoji} ` : ''}
-                                              {sourceEmbajador.name}
+                                              <AmbassadorEmblemIcon
+                                                value={sourceEmbajador.emoji}
+                                                className="h-3 w-3 shrink-0"
+                                              />
+                                              <span className="truncate">{sourceEmbajador.name}</span>
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center rounded-full border border-emerald-300/70 bg-[#E6EEDB] px-2 py-0.5 text-[9.5px] font-bold text-emerald-900">

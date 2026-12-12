@@ -618,8 +618,8 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             alert.ipMasked,
             ...(isAiManager && isHiddenFromLeader(alert)
               ? [
-                  'ocultada por lider',
-                  'ocultada por líder',
+                  'ocultada por distribuidor',
+                  'ocultas por distribuidor',
                   typeof alert.metadata?.hiddenFromLeaderBy === 'string'
                     ? alert.metadata.hiddenFromLeaderBy
                     : '',
@@ -1271,7 +1271,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                 type="button"
                 data-preserve-surface={statusFilter === 'hidden_by_leader' ? 'true' : undefined}
                 onClick={() => setStatusFilter('hidden_by_leader')}
-                title="Filtrar alertas que un Líder limpió de su panel y se conservan en el registro interno de AI Manager"
+                title="Filtrar alertas que un Distribuidor limpió de su panel y se conservan en el registro interno de AI Manager"
                 className={`col-span-2 sm:col-span-1 inline-flex min-h-[38px] items-center justify-between sm:justify-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                   statusFilter === 'hidden_by_leader'
                     ? 'bg-gradient-to-r from-violet-700 to-purple-700 text-white border-white/25 shadow-sm'
@@ -1280,7 +1280,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               >
                 <span className="inline-flex items-center gap-1.5 truncate">
                   <EyeOff className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Ocultas por Líder</span>
+                  <span className="truncate">Ocultas por Distribuidor</span>
                 </span>
                 <span
                   className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
@@ -1355,14 +1355,14 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             </div>
             <p className="text-sm font-bold text-slate-900">
               {statusFilter === 'hidden_by_leader'
-                ? 'Sin alertas ocultadas por Líder'
+                ? 'Sin alertas ocultadas por Distribuidor'
                 : statusFilter === 'open' && alerts.length > 0
                   ? 'Sin alertas abiertas en este filtro'
                   : 'No hay alertas que coincidan con tu búsqueda'}
             </p>
             <p className="text-xs text-slate-600 max-w-md mx-auto">
               {statusFilter === 'hidden_by_leader'
-                ? 'Ningún Líder ha limpiado o saneado alertas de su panel todavía. Cuando lo hagan, permanecerán registradas aquí para auditoría forense.'
+                ? 'Ningún Distribuidor ha limpiado o saneado alertas de su panel todavía. Cuando lo hagan, permanecerán registradas aquí para auditoría forense.'
                 : statusFilter === 'open' && counts.total > 0
                   ? 'Todas las incidencias están controladas. Puedes cambiar el filtro a "Todas" para consultar el historial forense.'
                   : 'El monitor antifraude permanece activo 24/7 registrando duplicados y anomalías automáticamente.'}
@@ -1378,7 +1378,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                 typeof alert.metadata?.hiddenFromLeaderBy === 'string' &&
                 alert.metadata.hiddenFromLeaderBy.trim()
                   ? alert.metadata.hiddenFromLeaderBy.trim()
-                  : 'Líder';
+                  : 'Distribuidor';
               const hiddenAtRaw = alert.metadata?.hiddenFromLeaderAt;
               const hiddenAtFormatted =
                 typeof hiddenAtRaw === 'string' && hiddenAtRaw.trim()
@@ -1434,12 +1434,12 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                         </span>
                         {showLeaderHiddenStamp && (
                           <span
-                            title="El Líder limpió esta alerta de su panel, pero se conserva intacta en el registro interno de AI Manager."
+                            title="El Distribuidor limpió esta alerta de su panel, pero se conserva intacta en el registro interno de AI Manager."
                             className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-2.5 py-0.5 text-[10.5px] font-bold text-violet-800"
                           >
                             <EyeOff className="h-3 w-3 shrink-0" />
                             <span className="break-words">
-                              Ocultada por Líder: {hiddenByLabel}
+                              Ocultada por Distribuidor: {hiddenByLabel}
                               {hiddenAtFormatted ? ` · ${hiddenAtFormatted}` : ''}
                             </span>
                           </span>
@@ -1464,7 +1464,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                             <strong className="text-slate-900 break-words">
                               {alert.actorName ||
                                 (alert.actorRole === 'admin'
-                                  ? 'Líder'
+                                  ? 'Distribuidor'
                                   : alert.actorRole === 'ai_manager'
                                     ? 'AI Manager'
                                     : alert.actorRole === 'vendedor'

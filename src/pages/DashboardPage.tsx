@@ -343,7 +343,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setPasswordInput('');
       setAuthLoading(false);
       setLockoutSeconds(0);
-      setAuthError(detail?.message || 'Tu sesión fue cerrada por un líder.');
+      setAuthError(detail?.message || 'Tu sesión fue cerrada por un distribuidor.');
       setSecurityStage('filter1_credentials');
     };
     window.addEventListener(DSB_SESSION_REVOKED_EVENT, handleSessionRevoked);
@@ -1511,7 +1511,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="relative z-10 space-y-2.5 sm:space-y-4 text-center"
                   autoComplete="off"
                 >
-                  {/* Free-floating Centered Líder Sovereign Rank */}
+                  {/* Free-floating Centered Distribuidor Sovereign Rank */}
                   <div className="flex justify-center">
                     <span className="inline-flex items-center justify-center gap-2.5 text-[#E9D7B0]">
                       <RoleSymbolSvg
@@ -1520,7 +1520,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         animated={false}
                       />
                       <span className="font-role-fraktur text-xl sm:text-2xl font-normal leading-none">
-                        Líder
+                        Distribuidor
                       </span>
                       <span className="text-xs font-bold tracking-[0.12em] uppercase text-[#E9D7B0]/85">
                         · 2FA
@@ -1558,10 +1558,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div>
                     <h2 className="font-serif text-lg sm:text-2xl font-bold text-[#F5F2EB] tracking-wide">
                       Caja Fuerte · PIN de{' '}
-                      <span className="font-role-fraktur font-normal">Líder</span>
+                      <span className="font-role-fraktur font-normal">Distribuidor</span>
                     </h2>
                     <p className="text-[11.5px] sm:text-xs text-[#D5CFC4] mt-0.5">
-                      Marca la combinación numérica de Líder para ingresar.
+                      Marca la combinación numérica de Distribuidor para ingresar.
                     </p>
                   </div>
 

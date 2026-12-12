@@ -200,7 +200,7 @@ export const AVATAR_PRESETS: AvatarPreset[] = [
   },
   {
     id: 'lider-visionario',
-    name: 'Líder Visionario',
+    name: 'Distribuidor Visionario',
     tagline: 'Elegancia moderna',
     config: {
       gender: 'male',

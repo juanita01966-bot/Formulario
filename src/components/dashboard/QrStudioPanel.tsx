@@ -42,6 +42,7 @@ import {
   normalizeReferralCodeInput,
 } from './referralQrExport';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { AmbassadorEmblemIcon } from '../shared/RoyalUiIcons';
 import { getRoleTheme } from './roleTheme';
 import { DsbSelect } from './DsbSelect';
 import {
@@ -1629,11 +1630,14 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                         : emb.ownerVendedorName
                         ? ` · Vendedor: ${emb.ownerVendedorName}`
                         : embLeaderName
-                        ? ` · Líder: ${embLeaderName}`
-                        : ' · Líder Directo';
+                        ? ` · Distribuidor: ${embLeaderName}`
+                        : ' · Distribuidor Directo';
                       return {
                         value: `embajador:${emb.id}`,
-                        label: `${emb.emoji ? `${emb.emoji} ` : ''}${emb.name} · Código: ${emb.code}${ownerTag}`,
+                        label: `${emb.name} · Código: ${emb.code}${ownerTag}`,
+                        icon: emb.emoji ? (
+                          <AmbassadorEmblemIcon value={emb.emoji} className="h-4 w-4 shrink-0" />
+                        ) : undefined,
                         group: 'Embajadores (sin acceso)',
                       };
                     }),

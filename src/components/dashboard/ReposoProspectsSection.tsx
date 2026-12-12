@@ -82,7 +82,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Schedule modal for Líder / AI Manager promoting from Reposo to Agendado
+  // Schedule modal for Distribuidor / AI Manager promoting from Reposo to Agendado
   const [scheduleLead, setScheduleLead] = useState<Lead | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string | null>(null);
   const [scheduleSlot, setScheduleSlot] = useState<TimeSlot | null>(null);
@@ -527,7 +527,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
         </AnimatePresence>
       </section>
 
-      {/* Schedule Modal when Líder / AI Manager promotes a Reposo lead to Scheduled */}
+      {/* Schedule Modal when Distribuidor / AI Manager promotes a Reposo lead to Scheduled */}
       <AnimatePresence>
         {scheduleLead && (
           <motion.div

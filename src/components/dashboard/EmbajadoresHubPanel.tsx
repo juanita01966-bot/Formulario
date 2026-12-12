@@ -54,6 +54,10 @@ import {
   suggestReferralCodeFromName,
 } from './referralQrExport';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import {
+  AMBASSADOR_EMBLEM_PRESETS,
+  AmbassadorEmblemIcon,
+} from '../shared/RoyalUiIcons';
 import { AvatarPickerField } from './AvatarPickerField';
 import { validateAvatarUrlInput } from '../../utils/avatarImageUtils';
 import { getRoleTheme } from './roleTheme';
@@ -138,33 +142,6 @@ const QR_STYLE_PRESETS: EmbajadorStylePreset[] = [
     dotShape: 'dots',
     ringColor: '#B84A27',
   },
-];
-
-const CURATED_EMOJIS: string[] = [
-  '🌟',
-  '👑',
-  '💎',
-  '🔥',
-  '🏆',
-  '🎯',
-  '💐',
-  '✨',
-  '🦁',
-  '🦅',
-  '🌹',
-  '⚡',
-  '🎖️',
-  '🚀',
-  '💫',
-  '🌿',
-  '🏅',
-  '🤝',
-  '☀️',
-  '🦋',
-  '🎉',
-  '💼',
-  '❤️',
-  '🫶',
 ];
 
 const SORT_OPTIONS: Array<{ id: SortMetric; label: string; unit: string }> = [
@@ -492,14 +469,14 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 
   const directLeaderOptionLabel =
     !isAiManager && currentUser?.displayName
-      ? `${currentUser.displayName} (Líder Directo)`
-      : 'Líder Directo';
+      ? `${currentUser.displayName} (Distribuidor Directo)`
+      : 'Distribuidor Directo';
 
   const formatDirectLeaderName = (partner?: ReferralPartner | null): string => {
     const resolved = resolveLeaderLabelForPartner(partner);
-    if (resolved) return `Líder Directo · ${resolved}`;
-    if (!isAiManager && currentUser?.displayName) return `Líder Directo · ${currentUser.displayName}`;
-    return 'Líder Directo';
+    if (resolved) return `Distribuidor Directo · ${resolved}`;
+    if (!isAiManager && currentUser?.displayName) return `Distribuidor Directo · ${currentUser.displayName}`;
+    return 'Distribuidor Directo';
   };
 
   const existingCodesSet = useMemo(
@@ -1094,7 +1071,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 
   const handleConfirmDelete = async (partner: ReferralPartner) => {
     if (!isAiManager && !deletePassword.trim()) {
-      setDeleteError('Ingresa tu contraseña de Líder.');
+      setDeleteError('Ingresa tu contraseña de Distribuidor.');
       return;
     }
     setDeletingBusy(true);
@@ -1216,7 +1193,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                 />
               </div>
 
-              {/* Identidad Visual (Emoji o Imagen) */}
+              {/* Identidad Visual (Emblema o Imagen) */}
               <div className="dsb-glass-subtle rounded-2xl p-3 sm:p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -1238,7 +1215,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                         Identidad visual
                       </span>
                       <span className="block text-[10.5px] text-[#7B5D4A]">
-                        Elige un emoji o sube una foto
+                        Elige un emblema o sube una foto
                       </span>
                     </div>
                   </div>
@@ -1262,7 +1239,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                           : 'text-[#594133] hover:text-[#22150E]'
                       }`}
                     >
-                      Emoji
+                      Emblema
                     </button>
                     <button
                       type="button"
@@ -1289,42 +1266,56 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                 {identityTab === 'emoji' ? (
                   <div className="space-y-2.5">
                     <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
-                      {CURATED_EMOJIS.map((em) => {
-                        const isSelected = formEmoji === em;
+                      {AMBASSADOR_EMBLEM_PRESETS.map((preset) => {
+                        const isSelected = formEmoji === preset.value;
                         return (
                           <button
-                            key={em}
+                            key={preset.value}
                             type="button"
-                            onClick={() => setFormEmoji(em)}
-                            aria-label={`Seleccionar emoji ${em}`}
+                            onClick={() => setFormEmoji(preset.value)}
+                            title={preset.label}
+                            aria-label={preset.label}
                             aria-pressed={isSelected}
-                            className={`flex min-h-[40px] items-center justify-center rounded-xl border text-lg transition-all cursor-pointer ${
+                            className={`flex min-h-[40px] items-center justify-center rounded-xl border transition-all cursor-pointer ${
                               isSelected
                                 ? 'border-[#C88A2B] bg-amber-100/90 ring-2 ring-[#C88A2B]/35 scale-105 shadow-xs'
                                 : 'border-[#E6D5BF] bg-white/75 hover:bg-white hover:border-[#C88A2B]/60'
                             }`}
                           >
-                            {em}
+                            <AmbassadorEmblemIcon
+                              value={preset.value}
+                              className="h-5 w-5"
+                            />
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={formEmoji}
-                        onChange={(e) => setFormEmoji(e.target.value.slice(0, 8))}
-                        maxLength={8}
-                        placeholder="O escribe tu emoji personalizado"
-                        aria-label="Emoji personalizado"
-                        className="flex-1 min-w-0 min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#A8917D] focus:border-[#C88A2B] focus:outline-none"
-                      />
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[#DFCBB3] bg-white/80 px-3 py-2 min-h-[42px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {formEmoji ? (
+                          <>
+                            <AmbassadorEmblemIcon
+                              value={formEmoji}
+                              className="h-4.5 w-4.5 shrink-0"
+                            />
+                            <span className="truncate text-xs font-semibold text-[#22150E]">
+                              {AMBASSADOR_EMBLEM_PRESETS.find(
+                                (p) => p.value === formEmoji
+                              )?.label || 'Emblema seleccionado'}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-xs text-[#8A6D5B]">
+                            Sin emblema (se mostrarán iniciales)
+                          </span>
+                        )}
+                      </div>
                       {formEmoji && (
                         <button
                           type="button"
                           onClick={() => setFormEmoji('')}
-                          className="min-h-[42px] shrink-0 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-rose-50 px-3 text-xs font-semibold text-[#594133] hover:text-rose-700 transition-colors cursor-pointer"
+                          className="min-h-[30px] shrink-0 rounded-lg border border-[#DFCBB3] bg-white/80 hover:bg-rose-50 px-2.5 text-[11px] font-semibold text-[#594133] hover:text-rose-700 transition-colors cursor-pointer"
                         >
                           Limpiar
                         </button>
@@ -1954,7 +1945,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                 </h4>
                 <p className="text-xs sm:text-sm text-[#7B5D4A] max-w-md mx-auto">
                   Crea tu primer Embajador en el estudio de la izquierda con un
-                  emoji o foto y genera su tarjeta QR personalizada al instante.
+                  emblema o foto y genera su tarjeta QR personalizada al instante.
                 </p>
               </div>
             ) : filteredRows.length === 0 ? (
@@ -2081,7 +2072,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                     <>
                                       {isAiManager && rowLeaderName && (
                                         <span className="inline-flex items-center gap-1 rounded-full border border-[#8B0018]/25 bg-rose-50/90 px-2.5 py-0.5 text-[10.5px] font-bold text-[#8B0018] max-w-full">
-                                          <span className="font-role-fraktur text-[13px]">Líder</span>:
+                                          <span className="font-role-fraktur text-[13px]">Distribuidor</span>:
                                           <span className="truncate max-w-[140px]">{rowLeaderName}</span>
                                           {!effectiveRowOwner.isDirect && (
                                             <span className="opacity-70">→</span>
@@ -2298,7 +2289,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                       <>
                                         Eliminar permanentemente a{' '}
                                         <strong>{r.name}</strong>. Ingresa tu
-                                        contraseña de Líder:
+                                        contraseña de Distribuidor:
                                       </>
                                     )}
                                   </span>
@@ -2312,7 +2303,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                                         setDeletePassword(e.target.value);
                                         setDeleteError(null);
                                       }}
-                                      placeholder="Tu contraseña de Líder"
+                                      placeholder="Tu contraseña de Distribuidor"
                                       className="flex-1 min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-rose-500 focus:outline-none"
                                     />
                                   )}

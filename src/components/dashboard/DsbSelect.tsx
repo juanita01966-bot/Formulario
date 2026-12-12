@@ -7,6 +7,7 @@ export interface DsbSelectOption {
   value: string;
   label: string;
   description?: string;
+  icon?: React.ReactNode;
   group?: string;
   disabled?: boolean;
 }
@@ -519,6 +520,15 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
                                   : 'text-slate-700 border border-transparent hover:bg-stone-100 hover:text-[#22150E] cursor-pointer'
                           }`}
                         >
+                          {option.icon ? (
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex shrink-0 items-center justify-center"
+                            >
+                              {option.icon}
+                            </span>
+                          ) : null}
+
                           <div className="min-w-0 flex-1">
                             <div
                               className={`truncate leading-snug ${
@@ -576,11 +586,21 @@ export const DsbSelect: React.FC<DsbSelectProps> = ({
         } ${buttonClassName}`}
       >
         <span
-          className={`min-w-0 truncate ${
+          className={`flex min-w-0 flex-1 items-center gap-2 ${
             selectedOption ? '' : 'text-slate-400 font-normal'
           }`}
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption?.icon ? (
+            <span
+              aria-hidden="true"
+              className="inline-flex shrink-0 items-center justify-center"
+            >
+              {selectedOption.icon}
+            </span>
+          ) : null}
+          <span className="min-w-0 truncate">
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
         </span>
 
         <ChevronDown

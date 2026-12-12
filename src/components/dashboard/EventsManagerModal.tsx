@@ -284,13 +284,13 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                   {isAiManager && (
                     <div>
                       <label className="block text-[11px] font-semibold text-[#594133] mb-1">
-                        Líder asignado
+                        Distribuidor asignado
                       </label>
                       <DsbSelect
                         value={newLeaderId}
                         onChange={setNewLeaderId}
                         size="sm"
-                        ariaLabel="Líder del nuevo evento"
+                        ariaLabel="Distribuidor del nuevo evento"
                         options={activeLeaders.map((l) => ({
                           value: l.id,
                           label: l.displayName || l.username,
@@ -355,9 +355,9 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                       value={filterLeaderId}
                       onChange={setFilterLeaderId}
                       size="sm"
-                      ariaLabel="Filtrar eventos por Líder"
+                      ariaLabel="Filtrar eventos por Distribuidor"
                       options={[
-                        { value: 'all', label: 'Todos los Líderes' },
+                        { value: 'all', label: 'Todos los Distribuidores' },
                         ...activeLeaders.map((l) => ({
                           value: l.id,
                           label: l.displayName || l.username,
@@ -456,7 +456,7 @@ export const EventsManagerModal: React.FC<EventsManagerModalProps> = ({
                                 </span>
                                 {isAiManager && ev.leaderName && (
                                   <span className="rounded-full border border-[#DFCBB3]/70 px-2 py-0.5 text-[10px] font-semibold text-[#6E5341] max-w-full truncate">
-                                    Líder: {ev.leaderName}
+                                    Distribuidor: {ev.leaderName}
                                   </span>
                                 )}
                               </div>

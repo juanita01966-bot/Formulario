@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AmbassadorEmblemIcon } from './RoyalUiIcons';
 
 export type AmbassadorAvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 export type AmbassadorAvatarRing = 'gold' | 'subtle' | 'none';
@@ -14,13 +15,13 @@ export interface AmbassadorAvatarProps {
 
 const SIZE_CLASSES: Record<
   AmbassadorAvatarSize,
-  { box: string; text: string; emoji: string }
+  { box: string; text: string; emblem: string }
 > = {
-  xs: { box: 'h-5 w-5', text: 'text-[9px]', emoji: 'text-[11px]' },
-  sm: { box: 'h-9 w-9', text: 'text-xs', emoji: 'text-base' },
-  md: { box: 'h-11 w-11', text: 'text-sm', emoji: 'text-xl' },
-  lg: { box: 'h-14 w-14', text: 'text-base', emoji: 'text-2xl' },
-  xl: { box: 'h-20 w-20', text: 'text-xl', emoji: 'text-4xl' },
+  xs: { box: 'h-5 w-5', text: 'text-[9px]', emblem: 'h-3.5 w-3.5' },
+  sm: { box: 'h-9 w-9', text: 'text-xs', emblem: 'h-5 w-5' },
+  md: { box: 'h-11 w-11', text: 'text-sm', emblem: 'h-6 w-6' },
+  lg: { box: 'h-14 w-14', text: 'text-base', emblem: 'h-8 w-8' },
+  xl: { box: 'h-20 w-20', text: 'text-xl', emblem: 'h-11 w-11' },
 };
 
 const RING_CLASSES: Record<AmbassadorAvatarRing, string> = {
@@ -80,9 +81,12 @@ export const AmbassadorAvatar: React.FC<AmbassadorAvatarProps> = ({
         <span
           role="img"
           aria-label={name ? `Emblema de ${name}` : 'Emblema de embajador'}
-          className={`font-sans leading-none ${sizeSpec.emoji}`}
+          className="inline-flex items-center justify-center leading-none"
         >
-          {normalizedEmoji}
+          <AmbassadorEmblemIcon
+            value={normalizedEmoji}
+            className={`${sizeSpec.emblem} drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]`}
+          />
         </span>
       ) : (
         <span className={`leading-none tracking-tight ${sizeSpec.text}`}>{initials}</span>

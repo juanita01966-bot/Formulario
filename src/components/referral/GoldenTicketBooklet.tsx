@@ -10,7 +10,6 @@ import {
   MessageCircle,
   RotateCcw,
   Sparkles,
-  Zap,
 } from 'lucide-react';
 import { normalizeReferralCode } from '../../services/storeClient';
 import { getStoredReferralCode } from '../../utils/referralTracking';
@@ -24,6 +23,7 @@ import {
   type ShareQrAssets,
 } from './shareQrCard';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { BoltMaxIcon, CheckSealIcon } from '../shared/RoyalUiIcons';
 
 interface GoldenTicketBookletProps {
   leadName: string;
@@ -716,7 +716,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
           <div className="flex items-center justify-between gap-2.5 mb-3">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.15em] text-[#FDE68A]">
-                <Zap className="h-3.5 w-3.5 text-[#FDE047] fill-[#FDE047]/30 shrink-0" />
+                <BoltMaxIcon className="h-3.5 w-3.5 shrink-0" />
                 <span>Multiplicador de Probabilidades · Hasta $2,000 USD</span>
               </div>
               <p className="mt-0.5 text-xs text-[#E5D3BE] leading-snug">
@@ -749,8 +749,11 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
                       : 'border-[#C88A2B]/45 bg-[#1B0D06] text-[#F4CA73]'
                 }`}
               >
-                <p className="font-mono text-sm sm:text-base font-extrabold leading-none tracking-tight">
-                  {currentTier.badge}
+                <p className="inline-flex items-center justify-center gap-1 font-mono text-sm sm:text-base font-extrabold leading-none tracking-tight">
+                  {currentTier.level >= 4 && (
+                    <BoltMaxIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                  )}
+                  <span>{currentTier.badge}</span>
                 </p>
                 <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider opacity-90">
                   Nivel {currentTier.level}
@@ -798,7 +801,10 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
                           : 'text-[#8E735A]'
                     }`}
                   >
-                    <span className="block truncate">{tier.shortLabel}</span>
+                    <span className="inline-flex max-w-full items-center justify-center gap-0.5 truncate">
+                      {tier.level >= 4 && <BoltMaxIcon className="h-3 w-3 shrink-0" />}
+                      <span className="truncate">{tier.shortLabel}</span>
+                    </span>
                   </div>
                 );
               })}
@@ -862,8 +868,15 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
                 </div>
               )}
               {shareCount > 0 && (
-                <p className="mt-1.5 text-[11px] font-semibold text-emerald-300">
-                  ✓ {shareCount} {shareCount === 1 ? 'impulso dorado registrado' : 'impulsos dorados registrados'} en esta sesión
+                <p className="mt-1.5 inline-flex items-center justify-center min-[400px]:justify-start gap-1.5 text-[11px] font-semibold text-emerald-300">
+                  <CheckSealIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {shareCount}{' '}
+                    {shareCount === 1
+                      ? 'impulso dorado registrado'
+                      : 'impulsos dorados registrados'}{' '}
+                    en esta sesión
+                  </span>
                 </p>
               )}
             </div>

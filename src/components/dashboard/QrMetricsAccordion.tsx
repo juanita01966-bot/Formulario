@@ -31,6 +31,7 @@ import {
 } from './referralQrExport';
 import { DEFAULT_PRIZE_RULE } from './ReferralsLeaderboardPanel';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
+import { AmbassadorEmblemIcon, TrophyWinnerIcon } from '../shared/RoyalUiIcons';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
 import { getRoleTheme } from './roleTheme';
 import {
@@ -714,7 +715,8 @@ export const QrMetricsAccordion: React.FC<QrMetricsAccordionProps> = ({
                         )}
                         {row.isWinning && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                            🏆 Ganando
+                            <TrophyWinnerIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span>Ganando</span>
                           </span>
                         )}
                       </div>
@@ -941,9 +943,11 @@ export const QrMetricsAccordion: React.FC<QrMetricsAccordionProps> = ({
                                         {row.partnerType !== 'embajador' &&
                                           (sourceEmbajador ? (
                                             <span className="inline-flex items-center gap-1 rounded-full border border-[#C8A85B]/55 bg-[#FFF4DC] px-1.5 py-0.5 text-[9.5px] font-bold text-[#7A4610] max-w-full truncate">
-                                              <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
-                                              {sourceEmbajador.emoji ? `${sourceEmbajador.emoji} ` : ''}
-                                              {sourceEmbajador.name}
+                                              <AmbassadorEmblemIcon
+                                                value={sourceEmbajador.emoji}
+                                                className="h-3 w-3 shrink-0"
+                                              />
+                                              <span className="truncate">{sourceEmbajador.name}</span>
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center rounded-full border border-emerald-300/70 bg-[#E6EEDB] px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-900">

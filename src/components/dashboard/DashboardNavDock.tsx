@@ -166,7 +166,7 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
           ? 'Navegación principal del vendedor'
           : isAiManager
             ? 'Navegación principal de AI Manager'
-            : 'Navegación principal del panel de Líder'
+            : 'Navegación principal del panel de Distribuidor'
       }
       className={
         embedded
