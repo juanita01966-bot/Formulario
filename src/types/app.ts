@@ -224,6 +224,7 @@ export interface ReferralPartner {
   ownerVendedorTag?: string | null;
   leaderAccountId?: string | null;
   leaderName?: string | null;
+  leaderRole?: 'lider' | 'admin' | null;
   name: string;
   code: string;
   emoji?: string | null;

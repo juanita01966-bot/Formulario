@@ -653,6 +653,10 @@ function normalizeReferralPartner(partner: ReferralPartner): ReferralPartner {
       typeof partner.leaderName === 'string' && partner.leaderName.trim()
         ? partner.leaderName.trim()
         : null,
+    leaderRole:
+      partner.leaderRole === 'lider' || partner.leaderRole === 'admin'
+        ? partner.leaderRole
+        : null,
     name: String(partner.name || '').trim(),
     code,
     emoji,
@@ -3746,6 +3750,40 @@ export async function setLeaderCreationAuth(
     return {
       account: res.account,
       authorizedLeaderCreatorIds,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function aiManagerUpdateAccountRole(
+  accountId: string,
+  role: 'lider' | 'admin'
+): Promise<{
+  account: UserAccount;
+  message: string;
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      account: UserAccount;
+      message?: string;
+      state: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      account: res.account,
+      message:
+        res.message ||
+        (role === 'lider'
+          ? 'Cuenta promovida a Propietario correctamente.'
+          : 'Cuenta actualizada a Distribuidor correctamente.'),
       state: normalizedState,
     };
   } finally {

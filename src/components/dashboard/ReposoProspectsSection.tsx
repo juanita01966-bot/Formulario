@@ -102,46 +102,118 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   );
 
   const sellerLookup = useMemo(() => {
-    const byId = new Map<string, { name: string; code: string; avatarUrl: string | null }>();
-    const byCode = new Map<string, { name: string; code: string; avatarUrl: string | null }>();
+    type SellerEntry = {
+      name: string;
+      code: string;
+      avatarUrl: string | null;
+      emoji: string | null;
+      isEmbajador: boolean;
+      linkedOwner: {
+        kind: 'vendedor' | 'lider' | 'admin';
+        roleLabel: 'Vendedor' | 'Propietario' | 'Distribuidor';
+        name: string;
+        tag: string | null;
+      } | null;
+    };
+    const byId = new Map<string, SellerEntry>();
+    const byCode = new Map<string, SellerEntry>();
 
     for (const acc of accounts) {
       if (acc.role !== 'vendedor') continue;
       const code = acc.tag.trim().toUpperCase();
-      const entry = { name: acc.displayName, code, avatarUrl: acc.avatarUrl ?? null };
+      const entry: SellerEntry = {
+        name: acc.displayName,
+        code,
+        avatarUrl: acc.avatarUrl ?? null,
+        emoji: null,
+        isEmbajador: false,
+        linkedOwner: null,
+      };
       if (acc.referrerId) byId.set(acc.referrerId, entry);
       if (code) byCode.set(code, entry);
     }
     for (const ref of referrers) {
       const code = ref.code.trim().toUpperCase();
+      const isEmbajador = ref.partnerType === 'embajador';
+      let linkedOwner: SellerEntry['linkedOwner'] = null;
+      if (isEmbajador) {
+        const ownerVendedorAcc = ref.ownerVendedorAccountId
+          ? accounts.find((a) => a.role === 'vendedor' && a.id === ref.ownerVendedorAccountId)
+          : undefined;
+        if (ownerVendedorAcc) {
+          linkedOwner = {
+            kind: 'vendedor',
+            roleLabel: 'Vendedor',
+            name: ownerVendedorAcc.displayName,
+            tag: ownerVendedorAcc.tag || null,
+          };
+        } else if (ref.ownerVendedorName || ref.ownerVendedorTag) {
+          linkedOwner = {
+            kind: 'vendedor',
+            roleLabel: 'Vendedor',
+            name: ref.ownerVendedorName || ref.ownerVendedorTag || '',
+            tag: ref.ownerVendedorTag || null,
+          };
+        } else {
+          const leaderAcc = ref.leaderAccountId
+            ? accounts.find(
+                (a) => (a.role === 'lider' || a.role === 'admin') && a.id === ref.leaderAccountId
+              )
+            : undefined;
+          const leaderKind: 'lider' | 'admin' =
+            leaderAcc?.role === 'lider' || ref.leaderRole === 'lider' ? 'lider' : 'admin';
+          linkedOwner = {
+            kind: leaderKind,
+            roleLabel: leaderKind === 'lider' ? 'Propietario' : 'Distribuidor',
+            name:
+              leaderAcc?.displayName ||
+              ref.leaderName ||
+              (leaderKind === 'lider' ? 'Propietario directo' : 'Distribuidor directo'),
+            tag: leaderAcc?.tag || null,
+          };
+        }
+      }
+      const entry: SellerEntry = {
+        name: ref.name,
+        code,
+        avatarUrl: ref.avatarUrl ?? null,
+        emoji: ref.emoji ?? null,
+        isEmbajador,
+        linkedOwner,
+      };
       const existingById = byId.get(ref.id);
-      if (existingById) {
+      if (existingById && !isEmbajador) {
         if (!existingById.avatarUrl && ref.avatarUrl) existingById.avatarUrl = ref.avatarUrl;
       } else {
-        byId.set(ref.id, { name: ref.name, code, avatarUrl: ref.avatarUrl ?? null });
+        byId.set(ref.id, entry);
       }
       if (code) {
         const existingByCode = byCode.get(code);
-        if (existingByCode) {
+        if (existingByCode && !isEmbajador) {
           if (!existingByCode.avatarUrl && ref.avatarUrl) existingByCode.avatarUrl = ref.avatarUrl;
         } else {
-          byCode.set(code, { name: ref.name, code, avatarUrl: ref.avatarUrl ?? null });
+          byCode.set(code, entry);
         }
       }
     }
     return { byId, byCode };
   }, [accounts, referrers]);
 
-  const resolveSeller = (
-    lead: Lead
-  ): { name: string; code: string; avatarUrl: string | null } | null => {
+  const resolveSeller = (lead: Lead) => {
     const code = (lead.referralCode || '').trim().toUpperCase();
     const matched =
       (lead.referrerId ? sellerLookup.byId.get(lead.referrerId) : undefined) ||
       (code ? sellerLookup.byCode.get(code) : undefined);
     if (matched) return matched;
     if (lead.referrerName || code) {
-      return { name: lead.referrerName || code, code, avatarUrl: null };
+      return {
+        name: lead.referrerName || code,
+        code,
+        avatarUrl: null,
+        emoji: null,
+        isEmbajador: false,
+        linkedOwner: null,
+      };
     }
     return null;
   };
@@ -331,22 +403,51 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                 En Reposo · Ya se llamó
                               </span>
                               {seller ? (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/30 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[10.5px] font-bold text-[#2B3A24]">
-                                  {seller.avatarUrl ? (
-                                    <AmbassadorAvatar
-                                      name={seller.name}
-                                      avatarUrl={seller.avatarUrl}
-                                      size="xs"
-                                      ring="none"
-                                    />
-                                  ) : (
-                                    <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
-                                  )}
-                                  <span className="min-w-0 break-words">
-                                    Vendedor: {seller.name}
-                                    {seller.code ? ` · ${seller.code}` : ''}
+                                <>
+                                  <span
+                                    className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 py-0.5 text-[10.5px] font-bold ${
+                                      seller.isEmbajador
+                                        ? 'border-[#C8A85B]/75 bg-[#FFF4DC] text-[#6B3F0E]'
+                                        : 'border-[#3F5432]/30 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                    }`}
+                                  >
+                                    {seller.avatarUrl || seller.emoji ? (
+                                      <AmbassadorAvatar
+                                        name={seller.name}
+                                        avatarUrl={seller.avatarUrl}
+                                        emoji={seller.emoji}
+                                        size="xs"
+                                        ring="none"
+                                      />
+                                    ) : (
+                                      <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
+                                    )}
+                                    <span className="min-w-0 break-words">
+                                      {seller.isEmbajador ? 'Embajador: ' : 'Vendedor: '}
+                                      {seller.name}
+                                      {seller.code ? ` · ${seller.code}` : ''}
+                                    </span>
                                   </span>
-                                </span>
+                                  {seller.isEmbajador && seller.linkedOwner && (
+                                    <span
+                                      className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                                        seller.linkedOwner.kind === 'vendedor'
+                                          ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                          : seller.linkedOwner.kind === 'lider'
+                                            ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                            : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                                      }`}
+                                    >
+                                      <span className="opacity-70 shrink-0">Vinculado a</span>
+                                      <span className="min-w-0 break-words">
+                                        {seller.linkedOwner.roleLabel}: {seller.linkedOwner.name}
+                                        {seller.linkedOwner.tag
+                                          ? ` (${seller.linkedOwner.tag})`
+                                          : ''}
+                                      </span>
+                                    </span>
+                                  )}
+                                </>
                               ) : (
                                 <span className="rounded-full border border-stone-200/80 bg-white/70 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
                                   Orgánico

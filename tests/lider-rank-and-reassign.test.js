@@ -921,4 +921,96 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       assert.strictEqual(aiCreatedBody.account.canCreateLeaders, false);
     });
   });
+
+  describe('4. AI Manager Promote Distribuidor -> Propietario (PATCH /api/ai-manager/accounts/:id/role)', () => {
+    test('Enforces AI Manager-only RBAC, promotes Distribuidor -> Propietario with zero data loss, and unlocks Propietario capabilities', async () => {
+      const aiHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiToken}`,
+      };
+
+      // Non-AI-Manager roles get 403
+      for (const [label, tok] of [
+        ['Propietario', ciprianToken],
+        ['Distribuidor', distToken],
+        ['Vendedor', vendC1Token],
+        ['Telemarketing', teleToken],
+      ]) {
+        const denied = await fetch(
+          `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent('adm-dist-legacy')}/role`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ role: 'lider' }),
+          }
+        );
+        assert.strictEqual(denied.status, 403, `${label} must get 403 on role promotion`);
+      }
+
+      // Promoting a Vendedor or invalid role gets 400
+      const badTarget = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent(vendC1.id)}/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'lider' }),
+        }
+      );
+      assert.strictEqual(badTarget.status, 400);
+
+      const badRole = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent('adm-dist-legacy')}/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'ai_manager' }),
+        }
+      );
+      assert.strictEqual(badRole.status, 400);
+
+      // AI Manager promotes DistribuidorOtro -> Propietario with ZERO password & zero data loss
+      const promoRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent('adm-dist-legacy')}/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'lider' }),
+        }
+      );
+      assert.strictEqual(promoRes.status, 200);
+      const promoBody = await promoRes.json();
+      assert.strictEqual(promoBody.ok, true);
+      assert.strictEqual(promoBody.account.id, 'adm-dist-legacy');
+      assert.strictEqual(promoBody.account.role, 'lider');
+      assert.strictEqual(promoBody.account.username, 'DistribuidorOtro');
+      assert.strictEqual(promoBody.account.tag, 'DIST-OTRO');
+
+      // Promoted Propietario logs in with their existing password + PIN and receives role='lider'
+      const promotedLogin = await loginPin2FA(baseUrl, 'DistribuidorOtro', DIST_PASS, DIST_PIN);
+      assert.strictEqual(promotedLogin.step2.role, 'lider');
+      const promotedToken = promotedLogin.step2.sessionToken;
+
+      // Promoted Propietario can now be granted leader-creation authorization by AI Manager
+      const authGrant = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent('adm-dist-legacy')}/leader-creation-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: true }),
+        }
+      );
+      assert.strictEqual(authGrant.status, 200);
+      const authBody = await authGrant.json();
+      assert.strictEqual(authBody.account.canCreateLeaders, true);
+
+      // And promoted Propietario still sees their own leads cleanly
+      const stateRes = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${promotedToken}` },
+      });
+      assert.strictEqual(stateRes.status, 200);
+      const stateBody = await stateRes.json();
+      assert.strictEqual(stateBody.role, 'lider');
+      assert.ok(Array.isArray(stateBody.leads));
+    });
+  });
 });

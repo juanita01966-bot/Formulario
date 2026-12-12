@@ -637,6 +637,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     isEmbajador: boolean;
     ownerVendedorName: string | null;
     ownerVendedorTag: string | null;
+    linkedOwner: {
+      kind: 'vendedor' | 'lider' | 'admin';
+      roleLabel: 'Vendedor' | 'Propietario' | 'Distribuidor';
+      name: string;
+      tag: string | null;
+    } | null;
   } | null => {
     const rawCode = (lead.referralCode || '').trim().toUpperCase();
     const matchedPartner =
@@ -649,6 +655,61 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const isEmbajador = matchedPartner?.partnerType === 'embajador';
 
     if (matchedPartner) {
+      let linkedOwner: {
+        kind: 'vendedor' | 'lider' | 'admin';
+        roleLabel: 'Vendedor' | 'Propietario' | 'Distribuidor';
+        name: string;
+        tag: string | null;
+      } | null = null;
+
+      if (isEmbajador) {
+        const ownerVendedorId =
+          lead.ownerVendedorAccountId || matchedPartner.ownerVendedorAccountId || null;
+        const ownerVendedorTagUpper = (matchedPartner.ownerVendedorTag || '').trim().toUpperCase();
+        const ownerVendedorAcc =
+          (ownerVendedorId
+            ? accounts.find((a) => a.role === 'vendedor' && a.id === ownerVendedorId)
+            : undefined) ||
+          (ownerVendedorTagUpper ? accountByTag.get(ownerVendedorTagUpper) : undefined);
+
+        if (ownerVendedorAcc) {
+          linkedOwner = {
+            kind: 'vendedor',
+            roleLabel: 'Vendedor',
+            name: ownerVendedorAcc.displayName,
+            tag: ownerVendedorAcc.tag || null,
+          };
+        } else if (matchedPartner.ownerVendedorName || matchedPartner.ownerVendedorTag) {
+          linkedOwner = {
+            kind: 'vendedor',
+            roleLabel: 'Vendedor',
+            name: matchedPartner.ownerVendedorName || matchedPartner.ownerVendedorTag || '',
+            tag: matchedPartner.ownerVendedorTag || null,
+          };
+        } else {
+          const resolvedLeaderId = lead.leaderAccountId || matchedPartner.leaderAccountId || null;
+          const leaderAcc = resolvedLeaderId
+            ? accounts.find(
+                (a) => (a.role === 'lider' || a.role === 'admin') && a.id === resolvedLeaderId
+              )
+            : undefined;
+          const leaderKind: 'lider' | 'admin' =
+            leaderAcc?.role === 'lider' || matchedPartner.leaderRole === 'lider'
+              ? 'lider'
+              : 'admin';
+          const leaderName =
+            leaderAcc?.displayName ||
+            matchedPartner.leaderName ||
+            (leaderKind === 'lider' ? 'Propietario directo' : 'Distribuidor directo');
+          linkedOwner = {
+            kind: leaderKind,
+            roleLabel: leaderKind === 'lider' ? 'Propietario' : 'Distribuidor',
+            name: leaderName,
+            tag: leaderAcc?.tag || null,
+          };
+        }
+      }
+
       return {
         code: rawCode || matchedPartner.code,
         name: matchedPartner.name,
@@ -656,8 +717,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         avatarUrl,
         emoji,
         isEmbajador,
-        ownerVendedorName: matchedPartner.ownerVendedorName ?? null,
-        ownerVendedorTag: matchedPartner.ownerVendedorTag ?? null,
+        ownerVendedorName:
+          linkedOwner?.kind === 'vendedor'
+            ? linkedOwner.name
+            : matchedPartner.ownerVendedorName ?? null,
+        ownerVendedorTag:
+          linkedOwner?.kind === 'vendedor'
+            ? linkedOwner.tag
+            : matchedPartner.ownerVendedorTag ?? null,
+        linkedOwner,
       };
     }
     if (rawCode || lead.referrerName) {
@@ -670,6 +738,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         isEmbajador: false,
         ownerVendedorName: null,
         ownerVendedorTag: null,
+        linkedOwner: null,
       };
     }
     return null;
@@ -2694,6 +2763,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             </span>
                           </span>
                         )}
+                        {referralSource?.isEmbajador && referralSource.linkedOwner && (
+                          <span
+                            title={`Embajador vinculado a ${referralSource.linkedOwner.roleLabel}: ${referralSource.linkedOwner.name}${
+                              referralSource.linkedOwner.tag
+                                ? ` (${referralSource.linkedOwner.tag})`
+                                : ''
+                            }`}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold max-w-full sm:max-w-[195px] min-w-0 ${
+                              referralSource.linkedOwner.kind === 'vendedor'
+                                ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                : referralSource.linkedOwner.kind === 'lider'
+                                  ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                  : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                            }`}
+                          >
+                            <span className="opacity-70 shrink-0">→</span>
+                            <span className="truncate">
+                              {referralSource.linkedOwner.roleLabel}:{' '}
+                              {referralSource.linkedOwner.name}
+                            </span>
+                          </span>
+                        )}
                         {isReposo && (
                           <>
                             <span
@@ -3192,6 +3283,26 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   Embajador
                                 </span>
                               )}
+                            </span>
+                          )}
+                          {referralSource?.isEmbajador && referralSource.linkedOwner && (
+                            <span
+                              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                                referralSource.linkedOwner.kind === 'vendedor'
+                                  ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                  : referralSource.linkedOwner.kind === 'lider'
+                                    ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                    : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                              }`}
+                            >
+                              <span className="opacity-70 shrink-0">Vinculado a</span>
+                              <span className="min-w-0 break-words">
+                                {referralSource.linkedOwner.roleLabel}:{' '}
+                                {referralSource.linkedOwner.name}
+                                {referralSource.linkedOwner.tag
+                                  ? ` (${referralSource.linkedOwner.tag})`
+                                  : ''}
+                              </span>
                             </span>
                           )}
 

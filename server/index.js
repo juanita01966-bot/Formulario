@@ -5428,13 +5428,34 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     DEFAULT_PROCESS_CONTROLS
   );
 
-  // Enrich referrers with resolved leaderAccountId & leaderName for consistent UI display
+  // Enrich referrers with resolved leaderAccountId, leaderName, leaderRole & ownerVendedor details for consistent UI display
   const enrichedReferrers = normalizedReferrers.map((r) => {
     const resolvedLeaderId = getEffectiveReferrerLeaderId(r, accounts);
+    const leaderAcc = resolvedLeaderId
+      ? accounts.find((a) => a && a.id === resolvedLeaderId) || null
+      : null;
+    const leaderRole =
+      leaderAcc && (leaderAcc.role === 'lider' || leaderAcc.role === 'admin')
+        ? leaderAcc.role
+        : null;
+    const ownerVendedorAcc =
+      r.ownerVendedorAccountId
+        ? accounts.find((a) => a && a.id === r.ownerVendedorAccountId) || null
+        : r.ownerVendedorTag
+          ? accounts.find(
+              (a) =>
+                a &&
+                a.role === 'vendedor' &&
+                normalizeReferralCode(a.tag) === normalizeReferralCode(r.ownerVendedorTag)
+            ) || null
+          : null;
     return {
       ...r,
+      ownerVendedorName: r.ownerVendedorName || ownerVendedorAcc?.displayName || null,
+      ownerVendedorTag: r.ownerVendedorTag || ownerVendedorAcc?.tag || null,
       leaderAccountId: resolvedLeaderId,
-      leaderName: r.leaderName || getLeaderNameById(resolvedLeaderId, accounts),
+      leaderName: r.leaderName || leaderAcc?.displayName || getLeaderNameById(resolvedLeaderId, accounts),
+      leaderRole,
     };
   });
 
@@ -5528,6 +5549,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         ownerVendedorTag: r.ownerVendedorTag ?? null,
         leaderAccountId: r.leaderAccountId ?? null,
         leaderName: r.leaderName ?? null,
+        leaderRole: r.leaderRole ?? null,
         name: r.name,
         code: r.code,
         emoji: r.emoji ?? null,
@@ -12594,6 +12616,7 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
         ownerVendedorTag: r.ownerVendedorTag ?? null,
         leaderAccountId: r.leaderAccountId ?? null,
         leaderName: r.leaderName ?? null,
+        leaderRole: r.leaderRole ?? null,
         name: r.name,
         code: r.code,
         emoji: r.emoji ?? null,
@@ -16908,6 +16931,208 @@ app.patch(
         logServerError('PATCH /api/ai-manager/accounts/:id/leader-creation-auth', err);
         return res.status(503).json({
           error: 'No se pudo actualizar la autorización para crear Propietarios.',
+        });
+      }
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// AI Manager Role Promotion / Change (Distribuidor <-> Propietario, Zero Data Loss)
+// ----------------------------------------------------------------------------
+
+app.patch(
+  '/api/ai-manager/accounts/:id/role',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const rawRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+
+    if (rawRole !== 'lider' && rawRole !== 'admin') {
+      return res.status(400).json({
+        error: 'El rango destino debe ser "lider" (Propietario) o "admin" (Distribuidor).',
+      });
+    }
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (target.role !== 'admin' && target.role !== 'lider') {
+          return res.status(400).json({
+            error: 'Solo las cuentas con rango Distribuidor o Propietario pueden cambiar entre estos rangos.',
+          });
+        }
+        if (target.role === rawRole) {
+          const prevControls = sanitizeProcessControls(
+            store.settings?.processControls,
+            DEFAULT_PROCESS_CONTROLS
+          );
+          const sanitizedState = sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts);
+          const sanitizedAcc = sanitizeAccountForClient(
+            target,
+            store.referrers || [],
+            accounts,
+            prevControls.authorizedLeaderCreatorIds
+          );
+          return res.json({
+            ok: true,
+            account: sanitizedAcc,
+            message: `${target.displayName} ya tiene el rango ${rawRole === 'lider' ? 'Propietario' : 'Distribuidor'}.`,
+            state: sanitizedState,
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const prevRoleLabel = target.role === 'lider' ? 'Propietario' : 'Distribuidor';
+        const nextRoleLabel = rawRole === 'lider' ? 'Propietario' : 'Distribuidor';
+        const isPromotion = target.role === 'admin' && rawRole === 'lider';
+
+        // If demoting from Propietario -> Distribuidor, also revoke leader-creation authorization
+        const prevControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const prevAuthIds = prevControls.authorizedLeaderCreatorIds || [];
+        const shouldRevokeLeaderAuth = rawRole === 'admin' && prevAuthIds.includes(target.id);
+        const nextControls = shouldRevokeLeaderAuth
+          ? sanitizeProcessControls(
+              {
+                ...prevControls,
+                authorizedLeaderCreatorIds: prevAuthIds.filter((cid) => cid !== target.id),
+              },
+              prevControls
+            )
+          : prevControls;
+
+        const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+        const roleActivity = {
+          action: 'account_updated',
+          category: 'accounts',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: target.id,
+          summary: isPromotion
+            ? `${actor.actorName} promovió a "${target.displayName}" (@${target.username}) de Distribuidor a Propietario.`
+            : `${actor.actorName} cambió el rango de "${target.displayName}" (@${target.username}) de Propietario a Distribuidor.`,
+          fromState: prevRoleLabel,
+          toState: nextRoleLabel,
+          targetType: 'account',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (@${target.username})`,
+          metadata: {
+            previousRole: target.role,
+            nextRole: rawRole,
+            promoted: isPromotion,
+          },
+        };
+
+        if (USE_SUPABASE) {
+          await supabaseRest(`dsb_auth?id=eq.${encodeURIComponent(target.id)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              role: rawRole,
+              updated_at: nowIso,
+            }),
+          });
+          if (shouldRevokeLeaderAuth) {
+            memoryProcessControls = nextControls;
+            memorySettingsFallback.processControls = nextControls;
+            saveSupabaseOverlay();
+            await supabaseWriteWithOptionalColumns(
+              'app_settings?id=eq.default',
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              {
+                process_controls: nextControls,
+                updated_at: nowIso,
+              },
+              [
+                'gift_theme',
+                'custom_box_color',
+                'showcase_style',
+                'randomize_gifts',
+                'referral_prize_rule',
+                'process_controls',
+              ]
+            );
+          }
+          await recordActivityLog(roleActivity);
+          const [updatedStore, updatedAccounts] = await Promise.all([
+            getActiveStore(),
+            fetchAllAuthAccounts(),
+          ]);
+          const updatedTarget =
+            updatedAccounts.find((a) => a && a.id === target.id) || { ...target, role: rawRole };
+          const sanitizedState = sanitizeStateForClient(
+            updatedStore,
+            req.dsbSession,
+            'ai_manager',
+            updatedAccounts
+          );
+          const updatedSanitizedAccount = sanitizeAccountForClient(
+            updatedTarget,
+            updatedStore.referrers || [],
+            updatedAccounts,
+            nextControls.authorizedLeaderCreatorIds
+          );
+          return res.json({
+            ok: true,
+            account: updatedSanitizedAccount,
+            message: isPromotion
+              ? `${target.displayName} promovido a Propietario correctamente.`
+              : `${target.displayName} actualizado a Distribuidor correctamente.`,
+            state: sanitizedState,
+          });
+        }
+
+        const authStore = ensureAuthStore();
+        const nextUsers = getUsersList(authStore).map((u) =>
+          u.id === target.id ? { ...u, role: rawRole, updatedAt: nowIso } : u
+        );
+        writeAuthStore({ ...authStore, users: nextUsers });
+
+        if (shouldRevokeLeaderAuth) {
+          store.settings = {
+            ...store.settings,
+            processControls: nextControls,
+          };
+        }
+        await recordActivityLog(roleActivity, { store });
+        writeStore(store);
+
+        const updatedAccounts = await fetchAllAuthAccounts();
+        const updatedTarget =
+          updatedAccounts.find((a) => a && a.id === target.id) || { ...target, role: rawRole };
+        const sanitizedState = sanitizeStateForClient(
+          store,
+          req.dsbSession,
+          'ai_manager',
+          updatedAccounts
+        );
+        const updatedSanitizedAccount = sanitizeAccountForClient(
+          updatedTarget,
+          store.referrers || [],
+          updatedAccounts,
+          nextControls.authorizedLeaderCreatorIds
+        );
+        return res.json({
+          ok: true,
+          account: updatedSanitizedAccount,
+          message: isPromotion
+            ? `${target.displayName} promovido a Propietario correctamente.`
+            : `${target.displayName} actualizado a Distribuidor correctamente.`,
+          state: sanitizedState,
+        });
+      } catch (err) {
+        logServerError('PATCH /api/ai-manager/accounts/:id/role', err);
+        return res.status(503).json({
+          error: 'No se pudo actualizar el rango de la cuenta.',
         });
       }
     });

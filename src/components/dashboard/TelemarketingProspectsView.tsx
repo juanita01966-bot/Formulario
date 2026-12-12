@@ -158,14 +158,60 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
 
   const resolveAttribution = (
     lead: Lead
-  ): { sellerName: string | null; code: string | null; avatarUrl: string | null } => {
+  ): {
+    sellerName: string | null;
+    code: string | null;
+    avatarUrl: string | null;
+    emoji: string | null;
+    isEmbajador: boolean;
+    linkedOwner: {
+      kind: 'vendedor' | 'lider' | 'admin';
+      roleLabel: 'Vendedor' | 'Propietario' | 'Distribuidor';
+      name: string;
+      tag: string | null;
+    } | null;
+  } => {
     const code = (lead.referralCode || '').trim().toUpperCase();
     const partner =
       (lead.referrerId ? referrerLookup.byId.get(lead.referrerId) : undefined) ||
       (code ? referrerLookup.byCode.get(code) : undefined);
     const sellerName = partner?.name || lead.referrerName || null;
     const finalCode = code || partner?.code || null;
-    return { sellerName, code: finalCode, avatarUrl: partner?.avatarUrl ?? null };
+    const isEmbajador = partner?.partnerType === 'embajador';
+    let linkedOwner: {
+      kind: 'vendedor' | 'lider' | 'admin';
+      roleLabel: 'Vendedor' | 'Propietario' | 'Distribuidor';
+      name: string;
+      tag: string | null;
+    } | null = null;
+    if (isEmbajador && partner) {
+      if (partner.ownerVendedorName || partner.ownerVendedorTag) {
+        linkedOwner = {
+          kind: 'vendedor',
+          roleLabel: 'Vendedor',
+          name: partner.ownerVendedorName || partner.ownerVendedorTag || '',
+          tag: partner.ownerVendedorTag || null,
+        };
+      } else {
+        const leaderKind: 'lider' | 'admin' = partner.leaderRole === 'lider' ? 'lider' : 'admin';
+        linkedOwner = {
+          kind: leaderKind,
+          roleLabel: leaderKind === 'lider' ? 'Propietario' : 'Distribuidor',
+          name:
+            partner.leaderName ||
+            (leaderKind === 'lider' ? 'Propietario directo' : 'Distribuidor directo'),
+          tag: null,
+        };
+      }
+    }
+    return {
+      sellerName,
+      code: finalCode,
+      avatarUrl: partner?.avatarUrl ?? null,
+      emoji: partner?.emoji ?? null,
+      isEmbajador,
+      linkedOwner,
+    };
   };
 
   // Queue displays BOTH pending (Por llamar) AND not_scheduled (En Reposo) leads
@@ -617,22 +663,49 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             </span>
                           )}
                           {attr.sellerName || attr.code ? (
-                            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[#3F5432]/35 bg-[#E6EEDB]/80 pl-1 pr-2.5 py-0.5 text-[11px] font-bold text-[#2B3A24] shadow-2xs">
-                              {attr.avatarUrl ? (
-                                <AmbassadorAvatar
-                                  name={attr.sellerName || attr.code}
-                                  avatarUrl={attr.avatarUrl}
-                                  size="xs"
-                                  ring="none"
-                                />
-                              ) : (
-                                <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
-                              )}
-                              <span className="min-w-0 break-words">
-                                Vendedor: {attr.sellerName || attr.code}
-                                {attr.sellerName && attr.code ? ` · ${attr.code}` : ''}
+                            <>
+                              <span
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${
+                                  attr.isEmbajador
+                                    ? 'border-[#C8A85B]/75 bg-[#FFF4DC] text-[#6B3F0E]'
+                                    : 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                }`}
+                              >
+                                {attr.avatarUrl || attr.emoji ? (
+                                  <AmbassadorAvatar
+                                    name={attr.sellerName || attr.code}
+                                    avatarUrl={attr.avatarUrl}
+                                    emoji={attr.emoji}
+                                    size="xs"
+                                    ring="none"
+                                  />
+                                ) : (
+                                  <QrCode className="h-3 w-3 shrink-0 text-[#3F5432] ml-1" />
+                                )}
+                                <span className="min-w-0 break-words">
+                                  {attr.isEmbajador ? 'Embajador: ' : 'Vendedor: '}
+                                  {attr.sellerName || attr.code}
+                                  {attr.sellerName && attr.code ? ` · ${attr.code}` : ''}
+                                </span>
                               </span>
-                            </span>
+                              {attr.isEmbajador && attr.linkedOwner && (
+                                <span
+                                  className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold shadow-2xs ${
+                                    attr.linkedOwner.kind === 'vendedor'
+                                      ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                      : attr.linkedOwner.kind === 'lider'
+                                        ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                        : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                                  }`}
+                                >
+                                  <span className="opacity-70 shrink-0">Vinculado a</span>
+                                  <span className="min-w-0 break-words">
+                                    {attr.linkedOwner.roleLabel}: {attr.linkedOwner.name}
+                                    {attr.linkedOwner.tag ? ` (${attr.linkedOwner.tag})` : ''}
+                                  </span>
+                                </span>
+                              )}
+                            </>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                               Orgánico

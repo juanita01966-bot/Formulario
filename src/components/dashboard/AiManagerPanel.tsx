@@ -58,6 +58,7 @@ import {
   aiManagerRevealAccountPassword,
   aiManagerRevokeSessions,
   aiManagerUpdateAccountCredentials,
+  aiManagerUpdateAccountRole,
   createAccount,
   downloadSystemBackup,
   fetchAiSecurityQuestions,
@@ -235,6 +236,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [otherAccountsPage, setOtherAccountsPage] = useState(1);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
+  const [promotingAccountId, setPromotingAccountId] = useState<string | null>(null);
+  const [confirmPromoteAccount, setConfirmPromoteAccount] = useState<UserAccount | null>(null);
   const [revealedPasswords, setRevealedPasswords] = useState<
     Record<string, { password: string | null; captured: boolean }>
   >({});
@@ -1047,6 +1050,29 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
+  const handleConfirmPromoteToPropietario = async () => {
+    if (!confirmPromoteAccount || promotingAccountId) return;
+    const target = confirmPromoteAccount;
+    setPromotingAccountId(target.id);
+    try {
+      const res = await aiManagerUpdateAccountRole(target.id, 'lider');
+      onStateUpdated(res.state);
+      setConfirmPromoteAccount(null);
+      showToast(
+        'success',
+        res.message || `${target.displayName} promovido de Distribuidor a Propietario.`
+      );
+      void loadHealth();
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo promover la cuenta a Propietario.'
+      );
+    } finally {
+      setPromotingAccountId(null);
+    }
+  };
+
   const handleCreateAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingAdmin) return;
@@ -1829,6 +1855,37 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                     isAuthorizedCreator ? 'translate-x-7' : 'translate-x-1'
                                   }`}
                                 />
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Promote Distribuidor -> Propietario action (AI Manager exclusive) */}
+                          {!isLiderAccount && admin.role === 'admin' && (
+                            <div className="rounded-xl border border-violet-400/35 bg-gradient-to-r from-violet-500/10 via-purple-500/8 to-amber-500/8 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <Crown className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
+                                  <span className="text-[11.5px] font-bold text-[#22150E]">
+                                    Ascender a Propietario
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] text-[#6B5447] leading-snug">
+                                  Habilita reasignación de prospectos de su equipo sin perder datos.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isBusy || promotingAccountId === admin.id}
+                                onClick={() => setConfirmPromoteAccount(admin)}
+                                data-preserve-surface="true"
+                                className="inline-flex min-h-[42px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C4B5FD]/70 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#6D28D9] px-3.5 py-1.5 text-[11.5px] font-bold text-white shadow-[0_6px_18px_-4px_rgba(109,40,217,0.55)] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60"
+                              >
+                                <Crown className="h-3.5 w-3.5 shrink-0 text-[#DDD6FE]" />
+                                <span>
+                                  {promotingAccountId === admin.id
+                                    ? 'Promoviendo...'
+                                    : 'Promover a Propietario'}
+                                </span>
                               </button>
                             </div>
                           )}
@@ -3518,6 +3575,106 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   {reassigningLeaderId ? 'Reasignando...' : 'Confirmar Reasignación'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal: Confirm Promote Distribuidor -> Propietario */}
+      <AnimatePresence>
+        {confirmPromoteAccount && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[9750] flex items-center justify-center bg-[#0C0705]/75 backdrop-blur-md p-3 sm:p-4"
+            onClick={() => !promotingAccountId && setConfirmPromoteAccount(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              data-preserve-surface="true"
+              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[460px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#A78BFA]/55 bg-gradient-to-b from-[#1E1136] via-[#150C26] to-[#0E081A] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
+            >
+              <div
+                className="absolute inset-x-0 top-0 h-1"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #3B0764 0%, #6D28D9 38%, #8B5CF6 72%, #DDD6FE 100%)',
+                }}
+              />
+
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <RoleSymbolSvg role="lider" className="h-10 w-10 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#DDD6FE]">
+                      Ascenso de Rango · Control Supremo
+                    </span>
+                    <h3 className="font-serif text-lg font-bold text-white leading-snug break-words">
+                      Promover a Propietario
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(promotingAccountId)}
+                  onClick={() => setConfirmPromoteAccount(null)}
+                  aria-label="Cerrar confirmación de promoción"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#DDD6FE] hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-[#C4B5FD]/30 bg-white/[0.05] p-3.5 space-y-2 text-xs text-[#EDE9FE]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#C4B5FD]">Cuenta seleccionada:</span>
+                  <strong className="text-white text-right break-words">
+                    {confirmPromoteAccount.displayName} (@{confirmPromoteAccount.username})
+                  </strong>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#C4B5FD]">Cambio de rango:</span>
+                  <strong className="inline-flex items-center gap-1.5 text-right">
+                    <span className="text-rose-300">Distribuidor</span>
+                    <span className="text-white/50">→</span>
+                    <span className="text-[#DDD6FE]">Propietario</span>
+                  </strong>
+                </div>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#E9D5FF]">
+                <strong className="text-white">{confirmPromoteAccount.displayName}</strong>{' '}
+                conservará intacta su contraseña, PIN 2FA, vendedores, telemarketing, embajadores,
+                eventos y prospectos. Al pasar a{' '}
+                <strong className="text-[#DDD6FE]">Propietario</strong>, podrá reasignar prospectos
+                dentro de su equipo (con contraseña) y podrás autorizarle desde aquí la creación de
+                nuevos Propietarios si lo deseas.
+              </p>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(promotingAccountId)}
+                  onClick={() => setConfirmPromoteAccount(null)}
+                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EDE9FE] hover:bg-white/10 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(promotingAccountId)}
+                  onClick={() => void handleConfirmPromoteToPropietario()}
+                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#DDD6FE]/70 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6] px-5 py-2 text-xs font-bold text-white shadow-lg hover:brightness-110 cursor-pointer disabled:opacity-60"
+                >
+                  <Crown className="h-3.5 w-3.5 text-[#DDD6FE]" />
+                  {promotingAccountId ? 'Promoviendo...' : 'Confirmar ascenso a Propietario'}
                 </button>
               </div>
             </motion.div>
