@@ -285,6 +285,7 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   giftRevealEnabled: true,
   clientGuardEnabled: true,
   authorizedLeaderCreatorIds: [],
+  demotedFromLiderIds: [],
 };
 
 export function normalizeProcessControls(
@@ -1592,6 +1593,7 @@ export interface ReassignLeadPayload {
   leaderAccountId?: string | null;
   ownerVendedorAccountId?: string | null;
   referrerId?: string | null;
+  eventId?: string | null;
   adminPassword?: string;
 }
 

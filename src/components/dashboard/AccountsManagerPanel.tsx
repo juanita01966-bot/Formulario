@@ -109,7 +109,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
   const [promotingAccountId, setPromotingAccountId] = useState<string | null>(null);
-  const [confirmPromoteAccount, setConfirmPromoteAccount] = useState<UserAccount | null>(null);
+  const [confirmRoleChange, setConfirmRoleChange] = useState<{
+    account: UserAccount;
+    targetRole: 'lider' | 'admin';
+  } | null>(null);
 
   // Create Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -264,8 +267,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       setBanner({
         type: 'success',
         text: nextAuthorized
-          ? `${acc.displayName} ahora está autorizado para crear nuevas cuentas de Propietario.`
-          : `Se revocó el permiso de ${acc.displayName} para crear cuentas de Propietario.`,
+          ? `${acc.displayName} ahora está autorizado para crear nuevas cuentas de Distribuidor.`
+          : `Se revocó el permiso de ${acc.displayName} para crear cuentas de Distribuidor.`,
       });
     } catch (err) {
       setBanner({
@@ -273,24 +276,28 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         text:
           err instanceof Error
             ? err.message
-            : 'No se pudo actualizar la autorización para crear Propietarios.',
+            : 'No se pudo actualizar la autorización para crear Distribuidores.',
       });
     } finally {
       setTogglingLeaderAuthId(null);
     }
   };
 
-  const handleConfirmPromoteToPropietario = async () => {
-    if (!isAiManager || !confirmPromoteAccount || promotingAccountId) return;
-    const target = confirmPromoteAccount;
+  const handleConfirmRoleChange = async () => {
+    if (!isAiManager || !confirmRoleChange || promotingAccountId) return;
+    const { account: target, targetRole } = confirmRoleChange;
     setPromotingAccountId(target.id);
     try {
-      const res = await aiManagerUpdateAccountRole(target.id, 'lider');
+      const res = await aiManagerUpdateAccountRole(target.id, targetRole);
       onStateChange?.(res.state);
-      setConfirmPromoteAccount(null);
+      setConfirmRoleChange(null);
       setBanner({
         type: 'success',
-        text: res.message || `${target.displayName} fue promovido de Distribuidor a Propietario.`,
+        text:
+          res.message ||
+          (targetRole === 'lider'
+            ? `${target.displayName} fue promovido de Distribuidor a Propietario.`
+            : `${target.displayName} fue bajado de Propietario a Distribuidor.`),
       });
     } catch (err) {
       setBanner({
@@ -298,7 +305,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         text:
           err instanceof Error
             ? err.message
-            : 'No se pudo promover la cuenta de Distribuidor a Propietario.',
+            : 'No se pudo actualizar el rango de la cuenta.',
       });
     } finally {
       setPromotingAccountId(null);
@@ -322,7 +329,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       Boolean(editingAccount) ||
       Boolean(passwordModalAccount) ||
       Boolean(secretActionModal) ||
-      Boolean(confirmPromoteAccount);
+      Boolean(confirmRoleChange);
     onBusyChange?.(busy);
     return () => onBusyChange?.(false);
   }, [
@@ -331,7 +338,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     editingAccount,
     passwordModalAccount,
     secretActionModal,
-    confirmPromoteAccount,
+    confirmRoleChange,
     onBusyChange,
   ]);
 
@@ -388,10 +395,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
 
   const openCreateModal = (initialRole: CreatableRole = 'vendedor') => {
     let resolvedRole: CreatableRole = initialRole;
-    if (resolvedRole === 'admin' && !isAiManager) {
+    if (resolvedRole === 'lider' && !isAiManager) {
       resolvedRole = 'vendedor';
     }
-    if (resolvedRole === 'lider' && !isAiManager && !(isLiderRank && canCreateLeaders)) {
+    if (resolvedRole === 'admin' && !isAiManager && !(isLiderRank && canCreateLeaders)) {
       resolvedRole = 'vendedor';
     }
     setCDisplayName('');
@@ -476,8 +483,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       );
       return;
     }
-    if (cRole === 'lider' && isLiderRank && !canCreateLeaders) {
-      setCError('Requiere autorización previa del AI Manager para crear nuevos Propietarios.');
+    if (cRole === 'lider' && !isAiManager) {
+      setCError('Solo el AI Manager tiene potestad para crear cuentas de Propietario.');
+      return;
+    }
+    if (cRole === 'admin' && isLiderRank && !canCreateLeaders) {
+      setCError('Requiere autorización previa del AI Manager para crear nuevos Distribuidores.');
       return;
     }
 
@@ -521,11 +532,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       return;
     }
 
-    // Authorized Propietario creating a new Propietario uses the inline royal-violet security confirmation input
-    if (isLiderRank && cRole === 'lider') {
+    // Authorized Propietario creating a new Distribuidor uses the inline royal-violet security confirmation input
+    if (isLiderRank && cRole === 'admin') {
       if (!cLeaderAuthPassword.trim()) {
         setCError(
-          'Ingresa tu contraseña de Propietario (o la contraseña del AI Manager) para autorizar la creación del nuevo Propietario.'
+          'Ingresa tu contraseña de Propietario (o la contraseña del AI Manager) para autorizar la creación del nuevo Distribuidor.'
         );
         return;
       }
@@ -540,13 +551,13 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         setCLeaderAuthPassword('');
         setBanner({
           type: 'success',
-          text: `Cuenta "${draft.displayName}" (Propietario) creada con tag ${draft.tag}.`,
+          text: `Cuenta "${draft.displayName}" (Distribuidor) creada con tag ${draft.tag}.`,
         });
       } catch (err) {
         setCError(
           err instanceof DsbAuthError || err instanceof Error
             ? err.message
-            : 'No se pudo autorizar la creación del nuevo Propietario.'
+            : 'No se pudo autorizar la creación del nuevo Distribuidor.'
         );
       } finally {
         setCSubmitting(false);
@@ -804,11 +815,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               </h2>
               <p className="text-xs text-[#594133] mt-0.5 max-w-2xl">
                 {isAiManager
-                  ? 'Crea, edita, activa/desactiva o elimina cualquier cuenta (incluyendo Propietarios y Distribuidores) en 1 clic sin contraseñas. Autoriza qué Propietarios pueden crear nuevos Propietarios o rota claves/PIN 2FA desde Centro AI.'
+                  ? 'Crea, edita, activa/desactiva o elimina cualquier cuenta (incluyendo Propietarios y Distribuidores) en 1 clic sin contraseñas. Autoriza qué Propietarios pueden crear nuevos Distribuidores o rota claves/PIN 2FA desde Centro AI.'
                   : isLiderRank
                     ? `Cada Vendedor / Embajador tiene su Tag único sincronizado con Estudio QR y Métricas. ${
                         canCreateLeaders
-                          ? 'Además, cuentas con autorización activa del AI Manager para crear nuevos Propietarios.'
+                          ? 'Además, cuentas con autorización activa del AI Manager para crear nuevos Distribuidores.'
                           : 'Crear, editar o eliminar cuentas de equipo se autoriza con tu contraseña de Propietario.'
                       } (${adminLabel}).`
                     : `Cada Vendedor / Embajador tiene su Tag único sincronizado con Estudio QR y Métricas. Crear, editar o eliminar cuentas de equipo se autoriza con tu contraseña (${adminLabel}).`}
@@ -1202,7 +1213,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           {isLiderAcc && canCreateLeaders && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#6D28D9]">
                               <ShieldCheck className="h-3 w-3 shrink-0" />
-                              Autorizado para crear Propietarios
+                              Autorizado para crear Distribuidores
                             </span>
                           )}
                         </div>
@@ -1210,52 +1221,76 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* AI Manager Security Toggle: Autorizar crear Propietarios (for role === 'lider') */}
+                  {/* AI Manager Security Toggle: Autorizar crear Distribuidores + Demote Propietario -> Distribuidor */}
                   {isAiManager && isLiderAcc && (
-                    <div className="pl-1.5 pt-2.5 border-t border-violet-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B21B6]">
-                          <Crown className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
-                          <span>Autorizar crear Propietarios</span>
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                    <div className="pl-1.5 pt-2.5 border-t border-violet-400/25 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B21B6]">
+                            <Crown className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
+                            <span>Autorizar crear Distribuidores</span>
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                              liderAuthorized
+                                ? 'border-emerald-400/45 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 text-emerald-700'
+                                : 'border-slate-300/70 bg-slate-500/10 text-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                liderAuthorized ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            {liderAuthorized
+                              ? 'Autorizado para crear Distribuidores'
+                              : 'Creación de Distribuidores bloqueada'}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={liderAuthorized}
+                          aria-label={`Autorizar a ${acc.displayName} para crear Distribuidores`}
+                          disabled={isTogglingThisAuth}
+                          onClick={() => void handleToggleLeaderCreationAuth(acc)}
+                          data-preserve-surface="true"
+                          className={`relative inline-flex h-7 w-13 shrink-0 items-center self-start sm:self-auto rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                             liderAuthorized
-                              ? 'border-emerald-400/45 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 text-emerald-700'
-                              : 'border-slate-300/70 bg-slate-500/10 text-slate-600'
+                              ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                              : 'border-slate-400/45 bg-slate-300/80'
                           }`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              liderAuthorized ? 'bg-emerald-500' : 'bg-slate-400'
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                              liderAuthorized ? 'translate-x-7' : 'translate-x-1'
                             }`}
                           />
-                          {liderAuthorized
-                            ? 'Autorizado para crear Propietarios'
-                            : 'Creación de Propietarios bloqueada'}
-                        </span>
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={liderAuthorized}
-                        aria-label={`Autorizar a ${acc.displayName} para crear Propietarios`}
-                        disabled={isTogglingThisAuth}
-                        onClick={() => void handleToggleLeaderCreationAuth(acc)}
-                        data-preserve-surface="true"
-                        className={`relative inline-flex h-7 w-13 shrink-0 items-center self-start sm:self-auto rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
-                          liderAuthorized
-                            ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
-                            : 'border-slate-400/45 bg-slate-300/80'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
-                            liderAuthorized ? 'translate-x-7' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-rose-400/20">
+                        <span className="text-[11px] text-[#6B5447]">
+                          Revoca privilegios de Propietario conservando equipo y prospectos.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={promotingAccountId === acc.id}
+                          onClick={() =>
+                            setConfirmRoleChange({ account: acc, targetRole: 'admin' })
+                          }
+                          data-preserve-surface="true"
+                          className="inline-flex min-h-[40px] sm:min-h-[34px] shrink-0 items-center justify-center gap-1.5 self-start sm:self-auto rounded-xl border border-rose-400/55 bg-gradient-to-r from-[#6E0A19] via-[#8B0018] to-[#A31629] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:brightness-110 transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                          <span>
+                            {promotingAccountId === acc.id
+                              ? 'Actualizando...'
+                              : 'Bajar a Distribuidor'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1274,7 +1309,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       <button
                         type="button"
                         disabled={promotingAccountId === acc.id}
-                        onClick={() => setConfirmPromoteAccount(acc)}
+                        onClick={() =>
+                          setConfirmRoleChange({ account: acc, targetRole: 'lider' })
+                        }
                         data-preserve-surface="true"
                         className="inline-flex min-h-[42px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start sm:self-auto rounded-xl border border-[#C4B5FD]/70 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#6D28D9] px-3.5 py-1.5 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(109,40,217,0.5)] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60"
                       >
@@ -1394,13 +1431,13 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 {(isAiManager
                   ? (['lider', 'admin', 'vendedor', 'telemarketing'] as const)
                   : isLiderRank
-                    ? (['vendedor', 'telemarketing', 'lider'] as const)
+                    ? (['vendedor', 'telemarketing', 'admin'] as const)
                     : (['vendedor', 'telemarketing'] as const)
                 ).map((roleOption) => {
                   const optTheme = getRoleTheme(roleOption);
                   const selected = cRole === roleOption;
                   const isLockedLiderOption =
-                    roleOption === 'lider' && isLiderRank && !canCreateLeaders;
+                    roleOption === 'admin' && isLiderRank && !canCreateLeaders;
                   return (
                     <button
                       key={roleOption}
@@ -1490,7 +1527,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 <div className="flex items-start gap-2 rounded-xl border border-violet-300/70 bg-violet-50/75 px-3 py-2 text-[11px] font-semibold text-[#5B21B6]">
                   <Lock className="h-3.5 w-3.5 shrink-0 text-[#7C3AED] mt-0.5" />
                   <span>
-                    La opción <strong>Propietario</strong> está bloqueada: <strong>Requiere autorización previa del AI Manager</strong>.
+                    La opción <strong>Distribuidor</strong> está bloqueada: <strong>Requiere autorización previa del AI Manager</strong>.
                   </span>
                 </div>
               )}
@@ -1684,7 +1721,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 </div>
               </div>
 
-              {!isAiManager && isLiderRank && cRole === 'lider' ? (
+              {!isAiManager && isLiderRank && cRole === 'admin' ? (
                 <div
                   data-preserve-surface="true"
                   className="rounded-2xl border border-[#A78BFA]/55 bg-gradient-to-br from-[#1E1038] via-[#2E1065] to-[#170B2B] p-3.5 sm:p-4 text-[#F5F3FF] space-y-2.5 shadow-[0_12px_28px_-12px_rgba(109,40,217,0.65)]"
@@ -1706,8 +1743,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     </button>
                   </div>
                   <p className="text-[11px] text-[#DDD6FE]/85 leading-snug">
-                    Autorización reforzada para crear una cuenta independiente de rango{' '}
-                    <strong className="text-white">Propietario</strong>. Se valida con tu contraseña actual ({adminLabel}) o la del AI Manager.
+                    Autorización reforzada para crear una cuenta de rango{' '}
+                    <strong className="text-white">Distribuidor</strong> vinculada bajo tu supervisión. Se valida con tu contraseña actual ({adminLabel}) o la del AI Manager.
                   </p>
                   <input
                     id="create-lider-auth-password"
@@ -1763,9 +1800,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 <button
                   type="submit"
                   disabled={cSubmitting || Boolean(pendingCreateDraft)}
-                  data-preserve-surface={isLiderRank && cRole === 'lider' ? 'true' : undefined}
+                  data-preserve-surface={isLiderRank && cRole === 'admin' ? 'true' : undefined}
                   className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50 ${
-                    isLiderRank && cRole === 'lider'
+                    isLiderRank && cRole === 'admin'
                       ? 'border border-[#C4B5FD]/55 bg-gradient-to-r from-[#4C1D95] via-[#7C3AED] to-[#5B21B6] text-white shadow-md hover:brightness-110'
                       : 'border border-[#C88A2B]/45 bg-[#22150E] text-[#F4CA73] hover:bg-[#3A2418]'
                   }`}
@@ -1775,8 +1812,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     ? 'Creando cuenta...'
                     : isAiManager
                       ? 'Crear cuenta'
-                      : isLiderRank && cRole === 'lider'
-                        ? 'Autorizar y crear Propietario'
+                      : isLiderRank && cRole === 'admin'
+                        ? 'Autorizar y crear Distribuidor'
                         : 'Continuar y autorizar'}
                 </button>
               </div>
@@ -2335,15 +2372,15 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         onAuthorize={handleAuthorizeCreateAccount}
       />
 
-      {/* Modal 6: Confirm Promote Distribuidor -> Propietario (AI Manager) */}
+      {/* Modal 6: Confirm Promote Distribuidor <-> Demote Propietario (AI Manager) */}
       <AnimatePresence>
-        {confirmPromoteAccount && (
+        {confirmRoleChange && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[9750] flex items-center justify-center bg-[#0C0705]/75 backdrop-blur-md p-3 sm:p-4"
-            onClick={() => !promotingAccountId && setConfirmPromoteAccount(null)}
+            onClick={() => !promotingAccountId && setConfirmRoleChange(null)}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -2352,80 +2389,132 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               transition={{ duration: 0.2 }}
               onClick={(e) => e.stopPropagation()}
               data-preserve-surface="true"
-              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[460px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#A78BFA]/55 bg-gradient-to-b from-[#1E1136] via-[#150C26] to-[#0E081A] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
+              className={`relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[460px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4 ${
+                confirmRoleChange.targetRole === 'lider'
+                  ? 'border border-[#A78BFA]/55 bg-gradient-to-b from-[#1E1136] via-[#150C26] to-[#0E081A]'
+                  : 'border border-rose-400/50 bg-gradient-to-b from-[#2A0B12] via-[#1B070C] to-[#110407]'
+              }`}
             >
               <div
                 className="absolute inset-x-0 top-0 h-1"
                 style={{
                   background:
-                    'linear-gradient(90deg, #3B0764 0%, #6D28D9 38%, #8B5CF6 72%, #DDD6FE 100%)',
+                    confirmRoleChange.targetRole === 'lider'
+                      ? 'linear-gradient(90deg, #3B0764 0%, #6D28D9 38%, #8B5CF6 72%, #DDD6FE 100%)'
+                      : 'linear-gradient(90deg, #4A040E 0%, #8B0018 40%, #C4283D 75%, #FDE68A 100%)',
                 }}
               />
 
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <RoleSymbolSvg role="lider" className="h-10 w-10 shrink-0" />
+                  <RoleSymbolSvg
+                    role={confirmRoleChange.targetRole}
+                    className="h-10 w-10 shrink-0"
+                  />
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#DDD6FE]">
-                      Ascenso de Rango · Control Supremo
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-[0.15em] ${
+                        confirmRoleChange.targetRole === 'lider'
+                          ? 'text-[#DDD6FE]'
+                          : 'text-[#FDE68A]'
+                      }`}
+                    >
+                      {confirmRoleChange.targetRole === 'lider'
+                        ? 'Ascenso de Rango · Control Supremo'
+                        : 'Cambio de Rango · Control Supremo'}
                     </span>
                     <h3 className="font-serif text-lg font-bold text-white leading-snug break-words">
-                      Promover a Propietario
+                      {confirmRoleChange.targetRole === 'lider'
+                        ? 'Promover a Propietario'
+                        : 'Bajar a Distribuidor'}
                     </h3>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={Boolean(promotingAccountId)}
-                  onClick={() => setConfirmPromoteAccount(null)}
-                  aria-label="Cerrar confirmación de promoción"
-                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-[#DDD6FE] hover:bg-white/10 hover:text-white cursor-pointer"
+                  onClick={() => setConfirmRoleChange(null)}
+                  aria-label="Cerrar confirmación de cambio de rango"
+                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-[#C4B5FD]/30 bg-white/[0.05] p-3.5 space-y-2 text-xs text-[#EDE9FE]">
+              <div className="rounded-2xl border border-white/15 bg-white/[0.05] p-3.5 space-y-2 text-xs text-white/90">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#C4B5FD]">Cuenta seleccionada:</span>
+                  <span className="text-white/65">Cuenta seleccionada:</span>
                   <strong className="text-white text-right break-words">
-                    {confirmPromoteAccount.displayName} (@{confirmPromoteAccount.username})
+                    {confirmRoleChange.account.displayName} (@{confirmRoleChange.account.username})
                   </strong>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#C4B5FD]">Cambio de rango:</span>
+                  <span className="text-white/65">Cambio de rango:</span>
                   <strong className="inline-flex items-center gap-1.5 text-right">
-                    <span className="text-rose-300">Distribuidor</span>
-                    <span className="text-white/50">→</span>
-                    <span className="text-[#DDD6FE]">Propietario</span>
+                    {confirmRoleChange.targetRole === 'lider' ? (
+                      <>
+                        <span className="text-rose-300">Distribuidor</span>
+                        <span className="text-white/50">→</span>
+                        <span className="text-[#DDD6FE]">Propietario</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[#DDD6FE]">Propietario</span>
+                        <span className="text-white/50">→</span>
+                        <span className="text-rose-300">Distribuidor</span>
+                      </>
+                    )}
                   </strong>
                 </div>
               </div>
 
-              <p className="text-xs leading-relaxed text-[#E9D5FF]">
-                <strong className="text-white">{confirmPromoteAccount.displayName}</strong>{' '}
-                conservará intacta su contraseña, PIN 2FA, equipo y prospectos, y pasará al rango
-                morado <strong className="text-[#DDD6FE]">Propietario</strong> con permiso para
-                reasignar prospectos de su equipo (con contraseña).
+              <p className="text-xs leading-relaxed text-white/85">
+                {confirmRoleChange.targetRole === 'lider' ? (
+                  <>
+                    <strong className="text-white">{confirmRoleChange.account.displayName}</strong>{' '}
+                    conservará intacta su contraseña, PIN 2FA, equipo y prospectos, y pasará al rango
+                    morado <strong className="text-[#DDD6FE]">Propietario</strong> con permiso para
+                    reasignar prospectos de su equipo (con contraseña).
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-white">{confirmRoleChange.account.displayName}</strong>{' '}
+                    conservará intacta su contraseña, PIN 2FA, equipo y prospectos, y volverá al
+                    rango <strong className="text-rose-300">Distribuidor</strong> sin privilegios de
+                    Propietario.
+                  </>
+                )}
               </p>
 
               <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={Boolean(promotingAccountId)}
-                  onClick={() => setConfirmPromoteAccount(null)}
-                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#EDE9FE] hover:bg-white/10 cursor-pointer"
+                  onClick={() => setConfirmRoleChange(null)}
+                  className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white/90 hover:bg-white/10 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
                   disabled={Boolean(promotingAccountId)}
-                  onClick={() => void handleConfirmPromoteToPropietario()}
-                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#DDD6FE]/70 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6] px-5 py-2 text-xs font-bold text-white shadow-lg hover:brightness-110 cursor-pointer disabled:opacity-60"
+                  onClick={() => void handleConfirmRoleChange()}
+                  className={`inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold text-white shadow-lg hover:brightness-110 cursor-pointer disabled:opacity-60 ${
+                    confirmRoleChange.targetRole === 'lider'
+                      ? 'border border-[#DDD6FE]/70 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6]'
+                      : 'border border-rose-300/60 bg-gradient-to-r from-[#6E0A19] via-[#8B0018] to-[#B91C1C]'
+                  }`}
                 >
-                  <Crown className="h-3.5 w-3.5 text-[#DDD6FE]" />
-                  {promotingAccountId ? 'Promoviendo...' : 'Confirmar ascenso a Propietario'}
+                  {confirmRoleChange.targetRole === 'lider' ? (
+                    <Crown className="h-3.5 w-3.5 text-[#DDD6FE]" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#FDE68A]" />
+                  )}
+                  {promotingAccountId
+                    ? 'Actualizando...'
+                    : confirmRoleChange.targetRole === 'lider'
+                      ? 'Confirmar ascenso a Propietario'
+                      : 'Confirmar bajada a Distribuidor'}
                 </button>
               </div>
             </motion.div>

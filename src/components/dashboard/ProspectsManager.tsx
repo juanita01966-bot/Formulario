@@ -532,6 +532,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [reassignLeaderId, setReassignLeaderId] = useState('');
   const [reassignVendedorId, setReassignVendedorId] = useState('');
   const [reassignEmbajadorId, setReassignEmbajadorId] = useState('');
+  const [reassignEventId, setReassignEventId] = useState('');
   const [reassignPassword, setReassignPassword] = useState('');
   const [showReassignPassword, setShowReassignPassword] = useState(false);
   const [reassignSubmitting, setReassignSubmitting] = useState(false);
@@ -1156,6 +1157,26 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     [reassignCascadingEmbajadores]
   );
 
+  const reassignCascadingEvents = useMemo(() => {
+    const active = events.filter((ev) => ev.active !== false);
+    if (isAiManager && reassignLeaderId) {
+      return active.filter((ev) => !ev.leaderAccountId || ev.leaderAccountId === reassignLeaderId);
+    }
+    return active;
+  }, [events, isAiManager, reassignLeaderId]);
+
+  const reassignEventSelectOptions = useMemo(
+    () => [
+      { value: '', label: 'Prospecto General (Sin evento)' },
+      ...reassignCascadingEvents.map((ev) => ({
+        value: ev.id,
+        label: `${ev.name}${ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}${ev.location ? ` (${ev.location})` : ''}`,
+        icon: <EventTentIcon className="h-4 w-4" />,
+      })),
+    ],
+    [reassignCascadingEvents]
+  );
+
   // Reset reassign cascading selections if current value no longer belongs
   useEffect(() => {
     if (!reassignModalLead) return;
@@ -1170,6 +1191,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       setReassignEmbajadorId('');
     }
   }, [reassignModalLead, reassignEmbajadorId, reassignCascadingEmbajadores]);
+
+  useEffect(() => {
+    if (!reassignModalLead) return;
+    if (reassignEventId && !reassignCascadingEvents.some((ev) => ev.id === reassignEventId)) {
+      setReassignEventId('');
+    }
+  }, [reassignModalLead, reassignEventId, reassignCascadingEvents]);
 
   const openReassignModal = (lead: Lead) => {
     if (!canReassignProspect) return;
@@ -1188,6 +1216,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setReassignLeaderId(initialLeaderId);
     setReassignVendedorId(initialVendedorId);
     setReassignEmbajadorId(initialEmbajadorId);
+    setReassignEventId(lead.leadSourceType === 'event' && lead.eventId ? lead.eventId : '');
     setReassignPassword('');
     setShowReassignPassword(false);
     setReassignError(null);
@@ -1219,6 +1248,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       ...(isAiManager ? { leaderAccountId: reassignLeaderId || null } : {}),
       ownerVendedorAccountId: reassignVendedorId || null,
       referrerId: reassignEmbajadorId || null,
+      eventId: reassignEventId || null,
       ...(!isAiManager ? { adminPassword: reassignPassword } : {}),
     };
 
@@ -1257,6 +1287,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       }
       if (targetEmbajadorObj) {
         summaryParts.push(`Embajador: ${targetEmbajadorObj.name}`);
+      }
+      const targetEventObj = reassignEventId
+        ? reassignCascadingEvents.find((ev) => ev.id === reassignEventId) || null
+        : null;
+      if (targetEventObj) {
+        summaryParts.push(`Evento: ${targetEventObj.name}`);
+      } else if (reassignModalLead.leadSourceType === 'event' && reassignModalLead.eventId) {
+        summaryParts.push('Sin evento (General)');
       }
 
       const leadName = reassignModalLead.name;
@@ -5654,6 +5692,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <span className="text-[#7B5D4A]">Sin embajador (directo)</span>
                           )}
                         </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="text-[#6E5341] font-medium">Origen / Evento:</span>
+                          {reassignModalLead.leadSourceType === 'event' && reassignModalLead.eventName ? (
+                            <span className="inline-flex items-center gap-1 font-bold text-violet-800 break-words">
+                              <EventTentIcon className="h-3.5 w-3.5 shrink-0" />
+                              <span>{reassignModalLead.eventName}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[#7B5D4A]">Prospecto General (sin evento)</span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -5676,6 +5725,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 setReassignLeaderId(nextLeaderId);
                                 setReassignVendedorId('');
                                 setReassignEmbajadorId('');
+                                setReassignEventId('');
                                 setReassignError(null);
                               }}
                               options={manualLeaderSelectOptions}
@@ -5794,10 +5844,36 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </>
                       )}
 
+                      <div className="space-y-1 min-w-0 pt-2 border-t border-violet-300/45">
+                        <label
+                          htmlFor="reassign-event-select"
+                          className="flex items-center gap-1.5 text-xs font-bold text-[#22150E]"
+                        >
+                          <EventTentIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {isAiManager ? '4. Evento (o quitar evento)' : '3. Evento (o quitar evento)'}
+                          </span>
+                        </label>
+                        <DsbSelect
+                          id="reassign-event-select"
+                          value={reassignEventId}
+                          onChange={(nextEvId) => {
+                            setReassignEventId(nextEvId);
+                            setReassignError(null);
+                          }}
+                          options={reassignEventSelectOptions}
+                          placeholder="Prospecto General (Sin evento)"
+                          ariaLabel="Evento asignado al prospecto"
+                          searchable={reassignCascadingEvents.length > 5}
+                          disabled={reassignSubmitting}
+                          size="md"
+                        />
+                      </div>
+
                       <p className="text-[11px] text-[#6E5341] leading-snug">
                         {isAiManager
-                          ? 'Cambiar el Propietario o Distribuidor actualiza automáticamente los Vendedores y Embajadores disponibles.'
-                          : 'Elige un Vendedor de tu equipo (o Directo de tu equipo) y opcionalmente uno de sus Embajadores.'}
+                          ? 'Cambiar el Propietario o Distribuidor actualiza automáticamente los Vendedores, Embajadores y Eventos disponibles.'
+                          : 'Elige un Vendedor, un Embajador y opcionalmente asigna o quita un Evento de tu organización.'}
                       </p>
                     </div>
 

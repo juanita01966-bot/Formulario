@@ -164,6 +164,8 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   onBusyChange,
 }) => {
   const isAiManager = userRole === 'ai_manager';
+  const isPropietario = userRole === 'lider';
+  const canSeeForensicHidden = isAiManager || isPropietario;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
@@ -647,10 +649,10 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
   }, [alerts, statusFilter, severityFilter, categoryFilter, searchQuery, isAiManager]);
 
   useEffect(() => {
-    if (!isAiManager && statusFilter === 'hidden_by_leader') {
+    if (!canSeeForensicHidden && statusFilter === 'hidden_by_leader') {
       setStatusFilter('open');
     }
-  }, [isAiManager, statusFilter]);
+  }, [canSeeForensicHidden, statusFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -1266,12 +1268,16 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               );
             })}
 
-            {isAiManager && (
+            {canSeeForensicHidden && (
               <button
                 type="button"
                 data-preserve-surface={statusFilter === 'hidden_by_leader' ? 'true' : undefined}
                 onClick={() => setStatusFilter('hidden_by_leader')}
-                title="Filtrar alertas que un Distribuidor limpió de su panel y se conservan en el registro interno de AI Manager"
+                title={
+                  isAiManager
+                    ? 'Filtrar alertas que un Propietario o Distribuidor limpió de su panel y se conservan en el registro interno de AI Manager'
+                    : 'Filtrar alertas que un Distribuidor de tu organización limpió de su panel'
+                }
                 className={`col-span-2 sm:col-span-1 inline-flex min-h-[38px] items-center justify-between sm:justify-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                   statusFilter === 'hidden_by_leader'
                     ? 'bg-gradient-to-r from-violet-700 to-purple-700 text-white border-white/25 shadow-sm'
@@ -1280,7 +1286,9 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
               >
                 <span className="inline-flex items-center gap-1.5 truncate">
                   <EyeOff className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Ocultas por Propietario / Dist.</span>
+                  <span className="truncate">
+                    {isAiManager ? 'Ocultas por Propietario / Dist.' : 'Ocultas por Distribuidor'}
+                  </span>
                 </span>
                 <span
                   className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
@@ -1373,7 +1381,7 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
             {paginatedAlerts.map((alert) => {
               const sevMeta = SEVERITY_META[alert.severity] || SEVERITY_META.info;
               const isRowBusy = busyId === alert.id || Boolean(bulkBusy) || Boolean(sanitizingKey);
-              const showLeaderHiddenStamp = isAiManager && isHiddenFromLeader(alert);
+              const showLeaderHiddenStamp = canSeeForensicHidden && isHiddenFromLeader(alert);
               const hiddenByLabel =
                 typeof alert.metadata?.hiddenFromLeaderBy === 'string' &&
                 alert.metadata.hiddenFromLeaderBy.trim()

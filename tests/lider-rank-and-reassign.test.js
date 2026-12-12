@@ -726,16 +726,16 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
         'Content-Type': 'application/json',
       };
 
-      // 1) Unauthorized Propietario trying to create a Propietario -> 403
+      // 1) Unauthorized Propietario trying to create a Distribuidor -> 403
       const unauthAttempt = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: cipHeaders,
         body: JSON.stringify({
           adminPassword: CIPRIAN_PASS,
-          username: 'LiderBloqueado',
-          displayName: 'Propietario Bloqueado',
-          role: 'lider',
-          tag: 'LDR-BLK',
+          username: 'DistBloqueado',
+          displayName: 'Distribuidor Bloqueado',
+          role: 'admin',
+          tag: 'DST-BLK',
           password: 'LiderPassword2026!',
           confirmPassword: 'LiderPassword2026!',
           pin: '5566',
@@ -743,7 +743,7 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(unauthAttempt.status, 403);
 
-      // Distribuidor (admin) trying to create a Propietario -> 403
+      // Distribuidor (admin) trying to create a Propietario or Distribuidor -> 403
       const distAttempt = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: {
@@ -763,7 +763,7 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(distAttempt.status, 403);
 
-      // 2) AI Manager authorizes AdminCiprian to create Propietarios -> 200
+      // 2) AI Manager authorizes AdminCiprian to create Distribuidores -> 200
       const grantRes = await fetch(
         `${baseUrl}/api/ai-manager/accounts/default/leader-creation-auth`,
         {
@@ -796,15 +796,32 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
         true
       );
 
-      // 3) Authorized Propietario WITHOUT password -> 401
+      // 2b) Even when authorized, Propietario CANNOT create another Propietario (AI Manager exclusive) -> 403!
+      const propCannotCreateProp = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: CIPRIAN_PASS,
+          username: 'PropietarioProhibido',
+          displayName: 'Propietario Prohibido',
+          role: 'lider',
+          tag: 'LDR-NOPE',
+          password: 'LiderPassword2026!',
+          confirmPassword: 'LiderPassword2026!',
+          pin: '5566',
+        }),
+      });
+      assert.strictEqual(propCannotCreateProp.status, 403);
+
+      // 3) Authorized Propietario creating Distribuidor WITHOUT password -> 401
       const missingPwd = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: cipHeaders,
         body: JSON.stringify({
-          username: 'LiderSinPass',
-          displayName: 'Propietario Sin Pass',
-          role: 'lider',
-          tag: 'LDR-NOPWD',
+          username: 'DistSinPass',
+          displayName: 'Distribuidor Sin Pass',
+          role: 'admin',
+          tag: 'DST-NOPWD',
           password: 'LiderPassword2026!',
           confirmPassword: 'LiderPassword2026!',
           pin: '5566',
@@ -812,16 +829,16 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(missingPwd.status, 401);
 
-      // 4) Authorized Propietario WITH wrong/other-leader password -> 403
+      // 4) Authorized Propietario creating Distribuidor WITH wrong/other-propietario password -> 403
       const wrongPwd = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: cipHeaders,
         body: JSON.stringify({
           adminPassword: KEVIN_PASS,
-          username: 'LiderWrongPass',
-          displayName: 'Propietario Wrong Pass',
-          role: 'lider',
-          tag: 'LDR-WPWD',
+          username: 'DistWrongPass',
+          displayName: 'Distribuidor Wrong Pass',
+          role: 'admin',
+          tag: 'DST-WPWD',
           password: 'LiderPassword2026!',
           confirmPassword: 'LiderPassword2026!',
           pin: '5566',
@@ -829,16 +846,16 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(wrongPwd.status, 403);
 
-      // 5) Authorized Propietario WITH own password -> 201
+      // 5) Authorized Propietario creating Distribuidor WITH own password -> 201 (linked under AdminCiprian!)
       const okOwn = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: cipHeaders,
         body: JSON.stringify({
           adminPassword: CIPRIAN_PASS,
-          username: 'NuevoLiderUno',
-          displayName: 'Nuevo Propietario Uno',
-          role: 'lider',
-          tag: 'LDR-UNO',
+          username: 'NuevoDistUno',
+          displayName: 'Nuevo Distribuidor Uno',
+          role: 'admin',
+          tag: 'DST-UNO',
           password: 'NuevoLiderPass1!',
           confirmPassword: 'NuevoLiderPass1!',
           pin: '2580',
@@ -846,32 +863,34 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(okOwn.status, 201);
       const okOwnBody = await okOwn.json();
-      assert.strictEqual(okOwnBody.account.role, 'lider');
-      assert.strictEqual(okOwnBody.account.leaderAccountId, null);
+      assert.strictEqual(okOwnBody.account.role, 'admin');
+      assert.strictEqual(okOwnBody.account.leaderAccountId, 'default');
       assert.strictEqual(okOwnBody.account.canCreateLeaders, false);
 
-      // Newly created Propietario logs in with 2FA PIN cleanly
-      const newLiderLogin = await loginPin2FA(baseUrl, 'NuevoLiderUno', 'NuevoLiderPass1!', '2580');
-      assert.strictEqual(newLiderLogin.step2.role, 'lider');
-      assert.strictEqual(newLiderLogin.step2.canCreateLeaders, false);
+      // Newly created Distribuidor logs in with 2FA PIN cleanly as 'admin'
+      const newDistLogin = await loginPin2FA(baseUrl, 'NuevoDistUno', 'NuevoLiderPass1!', '2580');
+      assert.strictEqual(newDistLogin.step2.role, 'admin');
+      assert.strictEqual(newDistLogin.step2.canCreateLeaders, false);
 
-      // 6) Authorized Propietario WITH AI Manager password via /api/auth/accounts alias -> 201
+      // 6) Authorized Propietario creating Distribuidor WITH AI Manager password via /api/auth/accounts alias -> 201
       const okAi = await fetch(`${baseUrl}/api/auth/accounts`, {
         method: 'POST',
         headers: cipHeaders,
         body: JSON.stringify({
           adminPassword: AI_MGR_PASS,
-          username: 'NuevoLiderDos',
-          displayName: 'Nuevo Propietario Dos',
-          role: 'lider',
-          tag: 'LDR-DOS',
+          username: 'NuevoDistDos',
+          displayName: 'Nuevo Distribuidor Dos',
+          role: 'admin',
+          tag: 'DST-DOS',
           password: 'NuevoLiderPass2!',
           confirmPassword: 'NuevoLiderPass2!',
           pin: '3690',
         }),
       });
       assert.strictEqual(okAi.status, 201);
-      assert.strictEqual((await okAi.json()).account.role, 'lider');
+      const okAiBody = await okAi.json();
+      assert.strictEqual(okAiBody.account.role, 'admin');
+      assert.strictEqual(okAiBody.account.leaderAccountId, 'default');
 
       // 7) AI Manager revokes authorization -> 200; Propietario is blocked again -> 403
       const revokeRes = await fetch(
@@ -890,10 +909,10 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
         headers: cipHeaders,
         body: JSON.stringify({
           adminPassword: CIPRIAN_PASS,
-          username: 'LiderPostRevoke',
-          displayName: 'Propietario Post Revoke',
-          role: 'lider',
-          tag: 'LDR-REV',
+          username: 'DistPostRevoke',
+          displayName: 'Distribuidor Post Revoke',
+          role: 'admin',
+          tag: 'DST-REV',
           password: 'LiderPassword2026!',
           confirmPassword: 'LiderPassword2026!',
           pin: '5566',
@@ -901,7 +920,7 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       });
       assert.strictEqual(blockedAgain.status, 403);
 
-      // 8) AI Manager creates a Propietario directly with NO password -> 201
+      // 8) ONLY AI Manager creates a Propietario directly with NO password -> 201
       const aiCreateLider = await fetch(`${baseUrl}/api/accounts`, {
         method: 'POST',
         headers: aiHeaders,
@@ -1070,6 +1089,247 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       assert.strictEqual(vendBody.ok, true);
       assert.strictEqual(vendBody.referrer.ownerVendedorAccountId, vendK1.id);
       assert.strictEqual(vendBody.referrer.leaderAccountId, vendK1.leaderAccountId);
+    });
+  });
+
+  describe('6. Demote Propietario -> Distribuidor (Sticky) & Propietario Audit/Forensic Visibility', () => {
+    test('AI Manager demotes Propietario (including KevinyKaren) -> Distribuidor permanently without auto-re-promotion, and Propietario sees Distribuidor actions/deletions but NEVER other Propietarios or AI Manager', async () => {
+      const aiHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiToken}`,
+      };
+
+      // A) Sub-test: Propietario A (AdminCiprian) vs Subordinate Distribuidor (NuevoDistUno) vs Propietario B (KevinyKaren) vs AI Manager
+      const subDistLogin = await loginPin2FA(baseUrl, 'NuevoDistUno', 'NuevoLiderPass1!', '2580');
+      const subDistToken = subDistLogin.step2.sessionToken;
+      const subDistHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${subDistToken}`,
+      };
+
+      // Subordinate Distribuidor creates a manual lead and then deletes it (with own password)
+      const subCreateLead = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: subDistHeaders,
+        body: JSON.stringify({
+          name: 'Prospecto Borrado Por Dist',
+          phone: '469-555-8899',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(subCreateLead.status, 201);
+      const subLead = (await subCreateLead.json()).lead;
+
+      const subDeleteLead = await fetch(`${baseUrl}/api/leads/${encodeURIComponent(subLead.id)}`, {
+        method: 'DELETE',
+        headers: subDistHeaders,
+        body: JSON.stringify({ adminPassword: 'NuevoLiderPass1!' }),
+      });
+      assert.strictEqual(subDeleteLead.status, 200);
+
+      // Propietario B (KevinyKaren) performs an action (creates a manual lead)
+      const kevinCreateLead = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${kevinToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Prospecto Secreto De Kevin',
+          phone: '469-555-7711',
+          address: 'Plano, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(kevinCreateLead.status, 201);
+
+      // AI Manager performs an action (updates process controls)
+      const aiToggleRes = await fetch(`${baseUrl}/api/ai-manager/process-controls`, {
+        method: 'PATCH',
+        headers: aiHeaders,
+        body: JSON.stringify({ clientGuardEnabled: true }),
+      });
+      assert.strictEqual(aiToggleRes.status, 200);
+
+      // Check AdminCiprian (Propietario A) activity logs:
+      const cipActivityRes = await fetch(`${baseUrl}/api/activity`, {
+        headers: { Authorization: `Bearer ${ciprianToken}` },
+      });
+      assert.strictEqual(cipActivityRes.status, 200);
+      const cipLogs = (await cipActivityRes.json()).logs || [];
+
+      // 1) Propietario A SEES what subordinate Distribuidor did & deleted!
+      assert.ok(
+        cipLogs.some(
+          (l) =>
+            l.actorRole === 'admin' &&
+            l.action === 'lead_deleted' &&
+            String(l.summary || '').includes('Prospecto Borrado Por Dist')
+        ),
+        'Propietario must see lead deletion performed by subordinate Distribuidor'
+      );
+
+      // 2) Propietario A does NOT see actions made by Propietario B (KevinyKaren)!
+      assert.strictEqual(
+        cipLogs.some((l) => String(l.summary || '').includes('Prospecto Secreto De Kevin')),
+        false,
+        'Propietario A must NOT see actions made by Propietario B'
+      );
+      assert.strictEqual(
+        cipLogs.some(
+          (l) => l.actorRole === 'lider' && l.actorId && l.actorId !== 'default'
+        ),
+        false,
+        'Propietario A must NEVER see other Propietarios activity logs'
+      );
+
+      // 3) Propietario A does NOT see actions made by AI Manager!
+      assert.strictEqual(
+        cipLogs.some((l) => l.actorRole === 'ai_manager'),
+        false,
+        'Propietario must NEVER see AI Manager activity logs'
+      );
+
+      // B) Demote KevinyKaren (auto-promoted Propietario) -> Distribuidor via AI Manager
+      const demoteKevin = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/adm-kevin-legacy/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'admin' }),
+        }
+      );
+      assert.strictEqual(demoteKevin.status, 200);
+      const demoteBody = await demoteKevin.json();
+      assert.strictEqual(demoteBody.account.role, 'admin');
+      assert.strictEqual(demoteBody.account.canCreateLeaders, false);
+
+      // Verify KevinyKaren stays 'admin' (Distribuidor) on fresh login & does NOT auto-re-promote!
+      const kevinAfterDemote = await loginPin2FA(baseUrl, 'KevinyKaren', KEVIN_PASS, KEVIN_PIN);
+      assert.strictEqual(kevinAfterDemote.step2.role, 'admin');
+
+      // Re-promote KevinyKaren back to Propietario cleanly
+      const rePromoteKevin = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/adm-kevin-legacy/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'lider' }),
+        }
+      );
+      assert.strictEqual(rePromoteKevin.status, 200);
+      assert.strictEqual((await rePromoteKevin.json()).account.role, 'lider');
+
+      // C) Event assignment & removal inside POST /api/leads/:id/reassign
+      const evCipRes = await fetch(`${baseUrl}/api/events`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ciprianToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Expo Royal Ciprian',
+          eventDate: '2026-12-20',
+          location: 'Dallas, TX',
+        }),
+      });
+      assert.strictEqual(evCipRes.status, 201);
+      const evCip = (await evCipRes.json()).event;
+
+      const evKevRes = await fetch(`${baseUrl}/api/events`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${kevinToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Expo Royal Kevin',
+          eventDate: '2026-12-22',
+          location: 'Plano, TX',
+        }),
+      });
+      assert.strictEqual(evKevRes.status, 201);
+      const evKev = (await evKevRes.json()).event;
+
+      const evLeadRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ciprianToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Prospecto Para Reasignar Evento',
+          phone: '469-555-9012',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(evLeadRes.status, 201);
+      const evLead = (await evLeadRes.json()).lead;
+      assert.strictEqual(evLead.leadSourceType, 'general');
+
+      // Propietario CANNOT assign another Propietario's event -> 403
+      const crossEventAttempt = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(evLead.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${ciprianToken}`,
+          },
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            ownerVendedorAccountId: null,
+            referrerId: null,
+            eventId: evKev.id,
+          }),
+        }
+      );
+      assert.strictEqual(crossEventAttempt.status, 403);
+
+      // Propietario assigns own event with password -> 200
+      const assignEventRes = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(evLead.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${ciprianToken}`,
+          },
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            ownerVendedorAccountId: null,
+            referrerId: null,
+            eventId: evCip.id,
+          }),
+        }
+      );
+      assert.strictEqual(assignEventRes.status, 200);
+      const assignEventBody = await assignEventRes.json();
+      assert.strictEqual(assignEventBody.lead.leadSourceType, 'event');
+      assert.strictEqual(assignEventBody.lead.eventId, evCip.id);
+      assert.strictEqual(assignEventBody.lead.eventName, 'Expo Royal Ciprian');
+
+      // AI Manager removes event (eventId: null) with NO password -> 200 (back to general)
+      const removeEventRes = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(evLead.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: aiHeaders,
+          body: JSON.stringify({
+            leaderAccountId: 'default',
+            ownerVendedorAccountId: null,
+            referrerId: null,
+            eventId: null,
+          }),
+        }
+      );
+      assert.strictEqual(removeEventRes.status, 200);
+      const removeEventBody = await removeEventRes.json();
+      assert.strictEqual(removeEventBody.lead.leadSourceType, 'general');
+      assert.strictEqual(removeEventBody.lead.eventId, null);
+      assert.strictEqual(removeEventBody.lead.eventName, null);
     });
   });
 });

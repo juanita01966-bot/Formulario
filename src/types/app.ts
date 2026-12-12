@@ -258,6 +258,7 @@ export interface ProcessControls {
   giftRevealEnabled: boolean;
   clientGuardEnabled: boolean;
   authorizedLeaderCreatorIds?: string[];
+  demotedFromLiderIds?: string[];
 }
 
 export interface SystemHealthReport {
