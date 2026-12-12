@@ -175,6 +175,26 @@ function leadHasOrder(lead: Lead): boolean {
   return Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
 }
 
+function isLeadReadyForVendedor(lead: Lead): boolean {
+  return (
+    (lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending')) === 'scheduled' ||
+    lead.category !== 'none'
+  );
+}
+
+function getLeadReposoReason(lead: Lead): string {
+  const fromLead = (lead.reposoReason || lead.qualification?.reposoReason || '').trim();
+  if (fromLead) return fromLead;
+  const history =
+    Array.isArray(lead.reposoHistory) && lead.reposoHistory.length > 0
+      ? lead.reposoHistory
+      : Array.isArray(lead.qualification?.reposoHistory)
+        ? lead.qualification.reposoHistory
+        : [];
+  const lastEntry = history.length > 0 ? history[history.length - 1] : null;
+  return (lastEntry?.reason || '').trim();
+}
+
 function isPromoCodeInvalidated(lead: Lead): boolean {
   const extended = lead as LeadWithPromo;
   if (typeof extended.promoCodeInvalidated === 'boolean') {
@@ -272,10 +292,12 @@ const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
 ];
 
 const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
-  { key: 'all', label: 'Todas mis citas' },
-  { key: 'cita', label: 'Citas' },
-  { key: 'demo', label: 'Demos' },
-  { key: 'orden', label: 'Órdenes' },
+  { key: 'all', label: 'Todos' },
+  { key: 'scheduled', label: 'Citas listas' },
+  { key: 'pending', label: 'En Telemarketing' },
+  { key: 'reposo', label: 'En Reposo' },
+  { key: 'demo', label: 'Demo' },
+  { key: 'orden', label: 'Orden' },
   { key: 'ambas', label: 'Demo + Orden' },
   { key: 'pending_verify', label: 'Pend. verificación' },
   { key: 'vip', label: '🔥 VIP' },
@@ -845,40 +867,81 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
   }, [isAiManager, manualLeaderId, manualEventId, modalActiveEvents]);
 
+  const matchesLeadFilter = (lead: Lead, filterKey: KpiFilterKey): boolean => {
+    const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+    if (filterKey === 'all') return true;
+    if (filterKey === 'vip') return lead.qualification?.tier === 'alto';
+    if (filterKey === 'client') return isClientLead(lead) === true;
+    if (filterKey === 'non_client') return isClientLead(lead) === false;
+    if (filterKey === 'pending') {
+      return isVendedor
+        ? !isLeadReadyForVendedor(lead) && outcome === 'pending'
+        : outcome === 'pending';
+    }
+    if (filterKey === 'scheduled') {
+      return isVendedor ? isLeadReadyForVendedor(lead) : outcome === 'scheduled';
+    }
+    if (filterKey === 'reposo') {
+      return isVendedor
+        ? !isLeadReadyForVendedor(lead) && outcome === 'not_scheduled'
+        : outcome === 'not_scheduled';
+    }
+    if (filterKey === 'called') return Boolean(lead.called);
+    if (filterKey === 'cita') {
+      return (
+        !leadHasDemo(lead) &&
+        !leadHasOrder(lead) &&
+        (lead.category === 'cita' ||
+          (outcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
+      );
+    }
+    if (filterKey === 'demo') return leadHasDemo(lead);
+    if (filterKey === 'orden') return leadHasOrder(lead);
+    if (filterKey === 'ambas') {
+      return lead.category === 'ambas' || (leadHasDemo(lead) && leadHasOrder(lead));
+    }
+    if (filterKey === 'pending_verify') {
+      return leadHasOrder(lead) && lead.orderVerificationStatus !== 'verified';
+    }
+    return true;
+  };
+
+  const vendedorPillCounts = useMemo<Record<KpiFilterKey, number>>(() => {
+    const counts: Record<KpiFilterKey, number> = {
+      all: leads.length,
+      vip: 0,
+      client: 0,
+      non_client: 0,
+      pending: 0,
+      called: 0,
+      scheduled: 0,
+      reposo: 0,
+      cita: 0,
+      demo: 0,
+      orden: 0,
+      ambas: 0,
+      pending_verify: 0,
+    };
+    if (!isVendedor) return counts;
+    for (const lead of leads) {
+      if (matchesLeadFilter(lead, 'vip')) counts.vip += 1;
+      if (matchesLeadFilter(lead, 'pending')) counts.pending += 1;
+      if (matchesLeadFilter(lead, 'scheduled')) counts.scheduled += 1;
+      if (matchesLeadFilter(lead, 'reposo')) counts.reposo += 1;
+      if (matchesLeadFilter(lead, 'cita')) counts.cita += 1;
+      if (matchesLeadFilter(lead, 'demo')) counts.demo += 1;
+      if (matchesLeadFilter(lead, 'orden')) counts.orden += 1;
+      if (matchesLeadFilter(lead, 'ambas')) counts.ambas += 1;
+      if (matchesLeadFilter(lead, 'pending_verify')) counts.pending_verify += 1;
+    }
+    return counts;
+  }, [isVendedor, leads]);
+
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rawCodeQuery = q.replace(/^#/, '');
     return leads.filter((lead) => {
-      const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
-      if (activeFilter === 'vip' && lead.qualification?.tier !== 'alto') return false;
-      if (activeFilter === 'client' && isClientLead(lead) !== true) return false;
-      if (activeFilter === 'non_client' && isClientLead(lead) !== false) return false;
-      if (activeFilter === 'pending' && outcome !== 'pending') return false;
-      if (activeFilter === 'scheduled' && outcome !== 'scheduled') return false;
-      if (activeFilter === 'reposo' && outcome !== 'not_scheduled') return false;
-      if (activeFilter === 'called' && !lead.called) return false;
-      if (
-        activeFilter === 'cita' &&
-        !(
-          !leadHasDemo(lead) &&
-          !leadHasOrder(lead) &&
-          (lead.category === 'cita' ||
-            (outcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
-        )
-      ) {
-        return false;
-      }
-      if (activeFilter === 'demo' && !leadHasDemo(lead)) return false;
-      if (activeFilter === 'orden' && !leadHasOrder(lead)) return false;
-      if (activeFilter === 'ambas' && !(lead.category === 'ambas' || (leadHasDemo(lead) && leadHasOrder(lead)))) {
-        return false;
-      }
-      if (
-        activeFilter === 'pending_verify' &&
-        !(leadHasOrder(lead) && lead.orderVerificationStatus !== 'verified')
-      ) {
-        return false;
-      }
+      if (!matchesLeadFilter(lead, activeFilter)) return false;
 
       if (!hideOriginFilter && originFilter !== 'all') {
         const ref = resolveLeadReferral(lead);
@@ -904,11 +967,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       const claimDigits = claimLower.replace(/^otn-/, '');
       const refInfo = resolveLeadReferral(lead);
       const usCreditInfo = getUsCreditDisplay(lead);
-      const reposoReasonLower = (
-        lead.reposoReason ||
-        lead.qualification?.reposoReason ||
-        ''
-      ).toLowerCase();
+      const reposoReasonLower = getLeadReposoReason(lead).toLowerCase();
       const goldenArticlesLower = (
         Array.isArray(lead.qualification?.goldenTicketArticles) &&
         lead.qualification.goldenTicketArticles.length > 0
@@ -936,7 +995,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         reposoReasonLower.includes(q)
       );
     });
-  }, [leads, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter]);
+  }, [leads, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -1063,6 +1122,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   // Stage 2: Independent [✓] Demo checkbox (FREE for Vendedor, Líder & AI Manager — no password!)
   const handleToggleDemoCheckbox = async (lead: Lead) => {
     if (updatingStatusLeadId) return;
+    if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const isDemoChecked = leadHasDemo(lead);
     const inCitaStage =
@@ -1094,6 +1154,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   // Stage 2: Independent [✓] Orden checkbox
   const handleToggleOrderCheckbox = (lead: Lead) => {
     if (updatingStatusLeadId) return;
+    if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const isOrderChecked = leadHasOrder(lead);
     const inCitaStage =
@@ -1174,6 +1235,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const handleConfirmOrderAssign = async () => {
     if (!confirmOrderModal || confirmLoading) return;
     const { lead } = confirmOrderModal;
+    if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     const trimmedAmount = confirmOrderAmount.trim();
     const parsed = trimmedAmount === '' ? defaultTicketAmount : Number(trimmedAmount);
     if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -1216,6 +1278,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     e.preventDefault();
     if (!leaderRevertModal || leaderLoading) return;
     const { lead, mode, requirePassword } = leaderRevertModal;
+    if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     if (requirePassword && !leaderPassword) {
       setLeaderError('Ingresa la contraseña del Líder encargado o del AI Manager.');
       return;
@@ -1268,6 +1331,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   const handleSaveOrderAmount = async (lead: Lead) => {
     if (savingOrderAmountId) return;
+    if (isVendedor && !isLeadReadyForVendedor(lead)) return;
     if (lead.orderAmount !== null && lead.orderAmount !== undefined) return;
     const raw = amountDraft[lead.id] ?? String(defaultTicketAmount);
     const parsed = Number(raw);
@@ -1701,12 +1765,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       setManualOpen(false);
       if (isHotScheduleSubmit && submittedApptDate && submittedApptSlot) {
         const formattedTime = formatAppointmentTime(submittedApptTime);
+        const apptSummary = `${formatAppointmentDate(submittedApptDate)} · ${formatTimeSlot(submittedApptSlot)}${formattedTime ? ` · ${formattedTime}` : ''}`;
         showToast(
-          `🔥 Cita en caliente agendada para "${createdName}" (${formatAppointmentDate(submittedApptDate)} · ${formatTimeSlot(submittedApptSlot)}${formattedTime ? ` · ${formattedTime}` : ''}). Ya pasa directo al Vendedor.`
+          isVendedor
+            ? `🔥 Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya está desbloqueada en tu lista para marcar Demo u Orden.`
+            : `🔥 Cita en caliente agendada para "${createdName}" (${apptSummary}). Ya pasa directo al Vendedor.`
         );
       } else {
         showToast(
-          `Prospecto "${createdName}" registrado en estado neutro y enviado a la cola de Telemarketing.`
+          isVendedor
+            ? `Prospecto "${createdName}" registrado. Ya está visible en tu lista en modo solo lectura mientras Telemarketing lo llama y agenda la cita.`
+            : `Prospecto "${createdName}" registrado en estado neutro y enviado a la cola de Telemarketing.`
         );
       }
     } catch (err) {
@@ -1718,7 +1787,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
   };
 
-  const activeFilterPills = isVendedor ? VENDEDOR_FILTER_PILLS : ADMIN_FILTER_PILLS;
+  const activeFilterPills = useMemo(() => {
+    if (!isVendedor) return ADMIN_FILTER_PILLS;
+    if (activeFilter === 'cita') {
+      return [
+        VENDEDOR_FILTER_PILLS[0],
+        { key: 'cita' as KpiFilterKey, label: 'Solo Citas' },
+        ...VENDEDOR_FILTER_PILLS.slice(1),
+      ];
+    }
+    return VENDEDOR_FILTER_PILLS;
+  }, [isVendedor, activeFilter]);
 
   return (
     <>
@@ -1734,23 +1813,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-snug">
-                {isVendedor ? 'Mis Citas y Prospectos Agendados' : 'Prospectos del Show de Cocina'}
+                {isVendedor ? 'Mis Prospectos y Citas' : 'Prospectos del Show de Cocina'}
               </h2>
               <span className="dsb-glass-subtle inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-[#594133] tabular-nums">
                 {filteredLeads.length}
               </span>
               {isVendedor && telemarketingQueueCount > 0 && (
                 <span
-                  data-preserve-surface="true"
-                  title={`Por llamar: ${telemarketingPendingCount} · En Reposo: ${telemarketingReposoCount}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#0891B2]/40 bg-[#0B4F6C]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#0E7490]"
+                  title={`En gestión de Telemarketing: ${telemarketingPendingCount} · En Reposo: ${telemarketingReposoCount}`}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-cyan-300/80 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-800"
                 >
                   <Clock className="h-3 w-3 shrink-0" />
-                  <span>
+                  <span className="min-w-0 break-words">
                     {telemarketingQueueCount}{' '}
                     {telemarketingQueueCount === 1
-                      ? 'prospecto en cola de Telemarketing'
-                      : 'prospectos en cola de Telemarketing'}
+                      ? 'prospecto en solo lectura'
+                      : 'prospectos en solo lectura'}
                   </span>
                 </span>
               )}
@@ -1763,9 +1841,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </>
               ) : isVendedor ? (
                 <>
-                  Marca tus citas con las casillas <strong>Demo</strong> (libre) y/o{' '}
-                  <strong>Orden</strong>. Desmarcar una orden requiere contraseña de tu{' '}
-                  <span className="font-role-fraktur text-sm">Líder</span> o AI Manager.
+                  Todos tus prospectos aparecen aquí al instante. Los que están en Telemarketing o
+                  En Reposo son visibles en <strong>solo lectura</strong>; al agendarse la cita
+                  podrás marcar <strong>Demo</strong> (libre) y/o <strong>Orden</strong>.
                 </>
               ) : (
                 <>
@@ -1851,6 +1929,33 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           </div>
         </div>
 
+        {/* Informative Telemarketing Read-Only Summary Banner for Vendedor */}
+        {isVendedor && telemarketingQueueCount > 0 && (
+          <div
+            data-dsb-banner="cyan"
+            className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-cyan-200/90 bg-cyan-50/80 px-3.5 py-2.5 text-xs min-w-0"
+          >
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <Eye className="h-4 w-4 shrink-0 text-cyan-700 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-bold text-cyan-900 leading-snug break-words">
+                  {telemarketingQueueCount === 1
+                    ? '1 prospecto visible abajo en modo solo lectura esperando agenda de Telemarketing'
+                    : `${telemarketingQueueCount} prospectos visibles abajo en modo solo lectura esperando agenda de Telemarketing`}
+                </p>
+                <p className="text-[11px] text-cyan-800 leading-snug break-words">
+                  {telemarketingPendingCount > 0 && telemarketingReposoCount > 0
+                    ? `${telemarketingPendingCount} en gestión de Telemarketing · ${telemarketingReposoCount} en reposo. `
+                    : telemarketingPendingCount > 0
+                      ? `${telemarketingPendingCount} en gestión de Telemarketing. `
+                      : `${telemarketingReposoCount} en reposo (seguimiento de Telemarketing). `}
+                  Podrás marcar Demo u Orden en cuanto Telemarketing agende la cita.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Success Toast Banner */}
         <AnimatePresence>
           {successToast && (
@@ -1858,12 +1963,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              data-preserve-surface="true"
-              className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-400/60 bg-emerald-600/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-700"
+              className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800"
             >
-              <div className="flex items-start gap-2">
+              <div className="flex items-start gap-2 min-w-0">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
-                <span>{successToast}</span>
+                <span className="min-w-0 break-words">{successToast}</span>
               </div>
               <button
                 type="button"
@@ -1923,13 +2027,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   onClick={() => onFilterChange(pill.key)}
                   data-preserve-surface={active ? 'true' : undefined}
-                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[34px] rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[42px] sm:min-h-[34px] rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     active
                       ? roleTheme.activePillClass
                       : 'dsb-glass-subtle text-[#594133] hover:bg-white/85'
                   }`}
                 >
-                  {pill.label}
+                  <span>{pill.label}</span>
+                  {isVendedor && (
+                    <span
+                      className={`inline-flex items-center justify-center rounded-full px-1.5 py-[1px] text-[10px] font-bold tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-slate-900/10 text-[#594133]'
+                      }`}
+                    >
+                      {vendedorPillCounts[pill.key]}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1958,14 +2071,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             <div className="dsb-glass-subtle rounded-2xl border-dashed border-[#DFCBB3] py-10 px-4 text-center">
               <p className="font-serif text-lg font-semibold text-[#594133]">
                 {isVendedor
-                  ? 'Sin citas agendadas en esta vista'
+                  ? activeFilter === 'all'
+                    ? 'Sin prospectos registrados todavía'
+                    : 'Sin prospectos en este filtro'
                   : 'Sin prospectos en esta vista'}
               </p>
               <p className="mt-1 text-xs text-[#7B5D4A]">
                 {isVendedor
-                  ? telemarketingQueueCount > 0
-                    ? `Tienes ${telemarketingQueueCount} ${telemarketingQueueCount === 1 ? 'prospecto' : 'prospectos'} en cola de Telemarketing. Aparecerán aquí en cuanto agenden la cita.`
-                    : 'Cuando Telemarketing agende una cita de tus prospectos aparecerá automáticamente aquí.'
+                  ? (activeFilter === 'scheduled' || activeFilter === 'cita') &&
+                    telemarketingQueueCount > 0
+                    ? `Tienes ${telemarketingQueueCount} ${telemarketingQueueCount === 1 ? 'prospecto visible' : 'prospectos visibles'} en "Todos" en modo solo lectura esperando agenda de Telemarketing.`
+                    : 'Cuando se registre un prospecto con tu enlace QR o de forma manual aparecerá aquí automáticamente.'
                   : 'Cuando alguien complete el formulario o se registre manualmente aparecerá automáticamente aquí.'}
               </p>
             </div>
@@ -1987,6 +2103,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 !isReposo &&
                 (leadOutcome === 'scheduled' || hasDemo || hasOrder || lead.category === 'cita');
               const isPendingNeutral = !isReposo && !isInCitaStage && !hasDemo && !hasOrder;
+              const isVendedorReadOnly = isVendedor && !isLeadReadyForVendedor(lead);
+              const leadReposoReason = getLeadReposoReason(lead);
               const resolvedAppointmentTime =
                 lead.appointmentTime || lead.qualification?.appointmentTime || null;
               const formattedAppointmentTime = formatAppointmentTime(resolvedAppointmentTime);
@@ -2122,12 +2240,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             🔥 En caliente
                           </span>
                         )}
-                        {isPendingNeutral && (
-                          <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                            <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                            <span className="break-words">Sin gestionar · Neutro</span>
-                          </span>
-                        )}
+                        {isPendingNeutral &&
+                          (isVendedorReadOnly ? (
+                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
+                              <Clock className="h-2.5 w-2.5 shrink-0" />
+                              <span className="break-words">
+                                En gestión de Telemarketing · Solo lectura
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                              <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                              <span className="break-words">Sin gestionar · Neutro</span>
+                            </span>
+                          ))}
                         {referralSource && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-full sm:max-w-[160px] min-w-0">
                             {referralSource.isEmbajador && (
@@ -2139,18 +2265,34 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </span>
                         )}
                         {isReposo && (
-                          <span
-                            data-preserve-surface="true"
-                            title={
-                              (lead.reposoReason || lead.qualification?.reposoReason || '').trim()
-                                ? `Motivo de Reposo: ${(lead.reposoReason || lead.qualification?.reposoReason || '').trim()}`
-                                : 'En Reposo'
-                            }
-                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                          >
-                            <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                            En Reposo
-                          </span>
+                          <>
+                            <span
+                              data-preserve-surface="true"
+                              title={
+                                leadReposoReason
+                                  ? `Motivo de Reposo: ${leadReposoReason}`
+                                  : isVendedorReadOnly
+                                    ? 'En Reposo (Telemarketing) · Solo lectura'
+                                    : 'En Reposo'
+                              }
+                              className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                            >
+                              <PauseCircle className="h-2.5 w-2.5 shrink-0" />
+                              <span className="break-words">
+                                {isVendedorReadOnly
+                                  ? 'En Reposo (Telemarketing) · Solo lectura'
+                                  : 'En Reposo'}
+                              </span>
+                            </span>
+                            {isVendedorReadOnly && leadReposoReason && (
+                              <span
+                                title={`Motivo de Reposo: ${leadReposoReason}`}
+                                className="inline-flex max-w-full sm:max-w-[220px] min-w-0 items-center gap-1 rounded-full border border-orange-300/80 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-800"
+                              >
+                                <span className="truncate">Motivo: {leadReposoReason}</span>
+                              </span>
+                            )}
+                          </>
                         )}
                         {!isReposo && hasDemo && (
                           <span
@@ -2273,70 +2415,85 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </button>
                         )}
 
-                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
-                        {(isInCitaStage || isVendedor) && (
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked in read-only for Vendedor) */}
+                        {isVendedorReadOnly ? (
                           <div
-                            role="group"
-                            aria-label="Casillas de Demo y Orden"
-                            className="inline-flex flex-wrap max-w-full items-center gap-1.5"
+                            data-dsb-disabled-control="true"
+                            role="status"
+                            aria-label="Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende la cita"
+                            className="inline-flex flex-1 md:flex-initial min-h-[38px] sm:min-h-[32px] max-w-full min-w-0 items-center gap-1.5 rounded-xl border border-stone-300/80 bg-stone-100/80 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold text-stone-600"
                           >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={hasDemo}
-                              disabled={isUpdatingStatusThis}
-                              data-preserve-surface={hasDemo ? 'true' : undefined}
-                              onClick={() => handleToggleDemoCheckbox(lead)}
-                              title={
-                                hasDemo
-                                  ? 'Desmarcar Demo (libre, sin contraseña)'
-                                  : 'Marcar Demo (libre, sin contraseña)'
-                              }
-                              className={`inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                hasDemo
-                                  ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
-                              }`}
-                            >
-                              {hasDemo ? (
-                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                              ) : (
-                                <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              )}
-                              <span>Demo</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={hasOrder}
-                              disabled={isUpdatingStatusThis}
-                              data-preserve-surface={hasOrder ? 'true' : undefined}
-                              onClick={() => handleToggleOrderCheckbox(lead)}
-                              title={
-                                hasOrder
-                                  ? isAiManager
-                                    ? 'Desmarcar Orden (confirmación AI Manager)'
-                                    : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
-                                  : 'Marcar Orden (ingresar monto)'
-                              }
-                              className={`inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                hasOrder
-                                  ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
-                              }`}
-                            >
-                              {hasOrder ? (
-                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                              ) : (
-                                <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              )}
-                              <span>Orden</span>
-                              {hasOrder && !isAiManager && (
-                                <Lock className="h-2.5 w-2.5 shrink-0 opacity-85" />
-                              )}
-                            </button>
+                            <Lock className="h-3 w-3 shrink-0 opacity-85" />
+                            <span className="min-w-0 break-words leading-snug">
+                              Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende
+                              la cita
+                            </span>
                           </div>
+                        ) : (
+                          isInCitaStage && (
+                            <div
+                              role="group"
+                              aria-label="Casillas de Demo y Orden"
+                              className="inline-flex flex-wrap max-w-full items-center gap-1.5"
+                            >
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={hasDemo}
+                                disabled={isUpdatingStatusThis}
+                                data-preserve-surface={hasDemo ? 'true' : undefined}
+                                onClick={() => handleToggleDemoCheckbox(lead)}
+                                title={
+                                  hasDemo
+                                    ? 'Desmarcar Demo (libre, sin contraseña)'
+                                    : 'Marcar Demo (libre, sin contraseña)'
+                                }
+                                className={`inline-flex min-h-[42px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                  hasDemo
+                                    ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
+                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
+                                }`}
+                              >
+                                {hasDemo ? (
+                                  <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                                ) : (
+                                  <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                )}
+                                <span>Demo</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={hasOrder}
+                                disabled={isUpdatingStatusThis}
+                                data-preserve-surface={hasOrder ? 'true' : undefined}
+                                onClick={() => handleToggleOrderCheckbox(lead)}
+                                title={
+                                  hasOrder
+                                    ? isAiManager
+                                      ? 'Desmarcar Orden (confirmación AI Manager)'
+                                      : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                    : 'Marcar Orden (ingresar monto)'
+                                }
+                                className={`inline-flex min-h-[42px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                  hasOrder
+                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
+                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
+                                }`}
+                              >
+                                {hasOrder ? (
+                                  <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                                ) : (
+                                  <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                )}
+                                <span>Orden</span>
+                                {hasOrder && !isAiManager && (
+                                  <Lock className="h-2.5 w-2.5 shrink-0 opacity-85" />
+                                )}
+                              </button>
+                            </div>
+                          )
                         )}
 
                         <div className="inline-flex items-center gap-1.5 ml-auto md:ml-0 shrink-0">
@@ -2381,7 +2538,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             onClick={() => toggleCompactRowExpanded(lead.id)}
                             aria-label={`Expandir detalles de ${lead.name}`}
                             title="Ver detalles completos"
-                            className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
+                            className="inline-flex h-[42px] w-[42px] sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
                           >
                             <ChevronDown className="h-4 w-4" />
                           </button>
@@ -2490,10 +2647,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           {isReposo ? (
                             <span
                               data-preserve-surface="true"
-                              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                             >
                               <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                              <span>En Reposo</span>
+                              <span className="break-words">
+                                {isVendedorReadOnly
+                                  ? 'En Reposo (Telemarketing) · Solo lectura'
+                                  : 'En Reposo'}
+                              </span>
                             </span>
                           ) : (
                             <>
@@ -2535,12 +2696,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   <span>Cita agendada · Disponible</span>
                                 </span>
                               )}
-                              {!hasDemo && !hasOrder && !isInCitaStage && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100/90 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
-                                  <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                                  <span>Sin gestionar · Neutro</span>
-                                </span>
-                              )}
+                              {!hasDemo && !hasOrder && !isInCitaStage &&
+                                (isVendedorReadOnly ? (
+                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2.5 py-0.5 text-[10px] font-bold text-cyan-800">
+                                    <Clock className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="break-words">
+                                      En gestión de Telemarketing · Solo lectura
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                    <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                                    <span>Sin gestionar · Neutro</span>
+                                  </span>
+                                ))}
                             </>
                           )}
 
@@ -2808,70 +2977,85 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </button>
                         )}
 
-                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita) */}
-                        {(isInCitaStage || isVendedor) && (
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked read-only for Vendedor) */}
+                        {isVendedorReadOnly ? (
                           <div
-                            role="group"
-                            aria-label="Casillas independientes de Demo y Orden"
-                            className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto"
+                            data-dsb-disabled-control="true"
+                            role="status"
+                            aria-label="Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende la cita"
+                            className="flex items-start gap-2 rounded-xl border border-stone-300/80 bg-stone-100/80 px-3 py-2.5 text-xs font-semibold text-stone-600 w-full lg:max-w-[290px] min-w-0"
                           >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={hasDemo}
-                              disabled={isUpdatingStatusThis}
-                              data-preserve-surface={hasDemo ? 'true' : undefined}
-                              onClick={() => handleToggleDemoCheckbox(lead)}
-                              title={
-                                hasDemo
-                                  ? 'Desmarcar Demo (libre, sin contraseña)'
-                                  : 'Marcar Demo (libre, sin contraseña)'
-                              }
-                              className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                hasDemo
-                                  ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
-                              }`}
-                            >
-                              {hasDemo ? (
-                                <CheckSquare className="h-4 w-4 shrink-0" />
-                              ) : (
-                                <Square className="h-4 w-4 shrink-0 opacity-75" />
-                              )}
-                              <span>Demo</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={hasOrder}
-                              disabled={isUpdatingStatusThis}
-                              data-preserve-surface={hasOrder ? 'true' : undefined}
-                              onClick={() => handleToggleOrderCheckbox(lead)}
-                              title={
-                                hasOrder
-                                  ? isAiManager
-                                    ? 'Desmarcar Orden (confirmación AI Manager)'
-                                    : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
-                                  : 'Marcar Orden (ingresar monto)'
-                              }
-                              className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                hasOrder
-                                  ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                  : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
-                              }`}
-                            >
-                              {hasOrder ? (
-                                <CheckSquare className="h-4 w-4 shrink-0" />
-                              ) : (
-                                <Square className="h-4 w-4 shrink-0 opacity-75" />
-                              )}
-                              <span>Orden</span>
-                              {hasOrder && !isAiManager && (
-                                <Lock className="h-3 w-3 shrink-0 opacity-85" />
-                              )}
-                            </button>
+                            <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 opacity-85" />
+                            <span className="min-w-0 leading-snug break-words text-[11.5px]">
+                              Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende
+                              la cita
+                            </span>
                           </div>
+                        ) : (
+                          isInCitaStage && (
+                            <div
+                              role="group"
+                              aria-label="Casillas independientes de Demo y Orden"
+                              className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto"
+                            >
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={hasDemo}
+                                disabled={isUpdatingStatusThis}
+                                data-preserve-surface={hasDemo ? 'true' : undefined}
+                                onClick={() => handleToggleDemoCheckbox(lead)}
+                                title={
+                                  hasDemo
+                                    ? 'Desmarcar Demo (libre, sin contraseña)'
+                                    : 'Marcar Demo (libre, sin contraseña)'
+                                }
+                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                  hasDemo
+                                    ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
+                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
+                                }`}
+                              >
+                                {hasDemo ? (
+                                  <CheckSquare className="h-4 w-4 shrink-0" />
+                                ) : (
+                                  <Square className="h-4 w-4 shrink-0 opacity-75" />
+                                )}
+                                <span>Demo</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={hasOrder}
+                                disabled={isUpdatingStatusThis}
+                                data-preserve-surface={hasOrder ? 'true' : undefined}
+                                onClick={() => handleToggleOrderCheckbox(lead)}
+                                title={
+                                  hasOrder
+                                    ? isAiManager
+                                      ? 'Desmarcar Orden (confirmación AI Manager)'
+                                      : 'Desmarcar Orden (requiere contraseña del Líder o AI Manager)'
+                                    : 'Marcar Orden (ingresar monto)'
+                                }
+                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                  hasOrder
+                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
+                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
+                                }`}
+                              >
+                                {hasOrder ? (
+                                  <CheckSquare className="h-4 w-4 shrink-0" />
+                                ) : (
+                                  <Square className="h-4 w-4 shrink-0 opacity-75" />
+                                )}
+                                <span>Orden</span>
+                                {hasOrder && !isAiManager && (
+                                  <Lock className="h-3 w-3 shrink-0 opacity-85" />
+                                )}
+                              </button>
+                            </div>
+                          )
                         )}
 
                         <AnimatePresence>
@@ -3408,8 +3592,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#B84A27] block">
                     {manualScheduleNow
-                      ? 'Cita en caliente · Pasa directo al Vendedor'
-                      : 'Estado neutro · Se envía a la cola de Telemarketing'}
+                      ? isVendedor
+                        ? 'Cita en caliente · Desbloqueada al instante para Demo/Orden'
+                        : 'Cita en caliente · Pasa directo al Vendedor'
+                      : isVendedor
+                        ? 'Visible en tu lista (solo lectura) · Telemarketing agenda la cita'
+                        : 'Estado neutro · Se envía a la cola de Telemarketing'}
                   </span>
                   <h3
                     id="manual-prospect-title"
@@ -4245,7 +4433,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         !manualScheduleNow ? 'text-white/90' : 'text-[#6E5341]'
                       }`}
                     >
-                      Entra en estado neutro (sin agendar) para que Telemarketing lo llame.
+                      {isVendedor
+                        ? 'Aparece de inmediato en tu lista en modo solo lectura mientras Telemarketing lo llama y agenda.'
+                        : 'Entra en estado neutro (sin agendar) para que Telemarketing lo llame.'}
                     </span>
                   </button>
 
@@ -4275,7 +4465,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         manualScheduleNow ? 'text-white/90' : 'text-[#6E5341]'
                       }`}
                     >
-                      Agenda la cita de inmediato y pasa directo al Vendedor sin pasar por Telemarketing.
+                      {isVendedor
+                        ? 'Agenda la cita de inmediato y desbloquea Demo y Orden al instante sin pasar por Telemarketing.'
+                        : 'Agenda la cita de inmediato y pasa directo al Vendedor sin pasar por Telemarketing.'}
                     </span>
                   </button>
                 </div>

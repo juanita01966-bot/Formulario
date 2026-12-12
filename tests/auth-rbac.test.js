@@ -571,7 +571,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       });
       assert.strictEqual(crossSeller.status, 403);
 
-      // Reposo (not_scheduled) lead -> 409
+      // Reposo (not_scheduled) lead is read-only for Vendedor -> 403
       const reposoTry = await fetch(`${baseUrl}/api/leads/${leadBId}`, {
         method: 'PATCH',
         headers: {
@@ -580,7 +580,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
         },
         body: JSON.stringify({ category: 'cita', confirmLock: true }),
       });
-      assert.strictEqual(reposoTry.status, 409);
+      assert.strictEqual(reposoTry.status, 403);
 
       // Explicit confirmLock: false on forward advance (cita -> demo) -> 400
       const rejectFalseConfirm = await fetch(`${baseUrl}/api/leads/${leadAId}`, {

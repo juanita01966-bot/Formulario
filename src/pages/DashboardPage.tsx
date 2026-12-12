@@ -852,28 +852,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
   }, [leadsBeforeCalendarFilter, appointmentDateFilter, appointmentSlotFilter]);
 
-  // Vendedor Visibility Split: scheduled/classified leads in ProspectsManager; pending/reposo counted in Telemarketing queue indicator
+  // Vendedor Telemarketing Queue Counters: ALL own filteredLeads stay visible in ProspectsManager (pending/reposo in read-only mode)
   const {
-    vendedorVisibleLeads,
     vendedorQueueCount,
     vendedorPendingQueueCount,
     vendedorReposoQueueCount,
   } = useMemo(() => {
     if (userRole !== 'vendedor') {
       return {
-        vendedorVisibleLeads: filteredLeads,
         vendedorQueueCount: 0,
         vendedorPendingQueueCount: 0,
         vendedorReposoQueueCount: 0,
       };
     }
-    const visible: typeof filteredLeads = [];
     let pendingCount = 0;
     let reposoCount = 0;
     for (const lead of filteredLeads) {
       const outcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
       if (outcome === 'scheduled' || lead.category !== 'none') {
-        visible.push(lead);
+        continue;
       } else if (outcome === 'not_scheduled') {
         reposoCount += 1;
       } else {
@@ -881,7 +878,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       }
     }
     return {
-      vendedorVisibleLeads: visible,
       vendedorQueueCount: pendingCount + reposoCount,
       vendedorPendingQueueCount: pendingCount,
       vendedorReposoQueueCount: reposoCount,
@@ -2129,7 +2125,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   />
 
                   <ProspectsManager
-                    leads={vendedorVisibleLeads}
+                    leads={filteredLeads}
                     gifts={appState.gifts}
                     events={appState.events ?? []}
                     referrers={appState.referrers ?? []}

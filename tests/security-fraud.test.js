@@ -512,7 +512,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
       });
       assert.strictEqual(lockedTry.status, 403);
 
-      // Vendedor tries to classify unscheduled/reposo lead 4 -> 409 + rbac_unauthorized_attempt
+      // Vendedor tries to classify unscheduled/reposo lead 4 -> 403 workflow read-only lock (NO high-severity fraud alert)
       const unschedTry = await fetch(`${baseUrl}/api/leads/${leadIds[4]}`, {
         method: 'PATCH',
         headers: {
@@ -521,7 +521,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
         },
         body: JSON.stringify({ category: 'demo', confirmLock: true }),
       });
-      assert.strictEqual(unschedTry.status, 409);
+      assert.strictEqual(unschedTry.status, 403);
 
       // Maria tries to touch Carlos's lead 3 -> 403 + rbac_unauthorized_attempt
       const crossSellerTry = await fetch(`${baseUrl}/api/leads/${leadIds[3]}`, {
@@ -577,9 +577,10 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
         alerts.some((a) => a.code === 'rbac_unauthorized_attempt' && a.metadata?.reason === 'vendedor_locked_lead_attempt'),
         'Expected rbac_unauthorized_attempt for locked lead attempt'
       );
-      assert.ok(
+      assert.strictEqual(
         alerts.some((a) => a.code === 'rbac_unauthorized_attempt' && a.metadata?.reason === 'vendedor_unscheduled_lead_attempt'),
-        'Expected rbac_unauthorized_attempt for unscheduled lead attempt'
+        false,
+        'Normal read-only Telemarketing workflow lock must NOT pollute high-severity security alerts'
       );
 
       // Admin reverts locked lead 0 -> admin_audit_event (lead_revert_or_unlock)

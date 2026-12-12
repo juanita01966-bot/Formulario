@@ -812,7 +812,7 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
   });
 
   describe('4. Telemarketing-First Gate for Vendedor 3-State Progression & Admin-Password Downgrades', () => {
-    test('Vendedor is blocked (409) on pending lead until Telemarketing marks scheduled, then advances none -> cita -> demo -> orden without password; downgrades require valid Admin password; Reposo stays locked', async () => {
+    test('Vendedor is read-only (403) on pending lead until Telemarketing marks scheduled, then advances none -> cita -> demo -> orden without password; downgrades require valid Admin password; Reposo stays read-only (403)', async () => {
       // Create a fresh PUBLIC pending lead (NOT touched by Telemarketing)
       const pubRes = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
@@ -830,7 +830,7 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.strictEqual(pendingLead.callOutcome, 'pending');
       assert.strictEqual(pendingLead.called, false);
 
-      // 0. Vendedor attempting to classify a PENDING lead without Telemarketing -> 409
+      // 0. Vendedor attempting to classify a PENDING lead without Telemarketing -> 403
       const blockedPending = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
         method: 'PATCH',
         headers: {
@@ -839,9 +839,9 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
         },
         body: JSON.stringify({ category: 'cita', notes: 'Intento sin Telemarketing' }),
       });
-      assert.strictEqual(blockedPending.status, 409);
+      assert.strictEqual(blockedPending.status, 403);
       const blockedBody = await blockedPending.json();
-      assert.match(String(blockedBody.error || ''), /Pendiente de Telemarketing/i);
+      assert.match(String(blockedBody.error || ''), /gestión de Telemarketing/i);
 
       // 0b. Telemarketing marks callOutcome: 'scheduled' WITH appointmentDate + appointmentSlot
       const teleSchedule = await fetch(`${baseUrl}/api/leads/${pendingLead.id}`, {
@@ -954,7 +954,7 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
       assert.strictEqual(revertedToDemo.category, 'demo');
       assert.strictEqual(revertedToDemo.orderAmount, null);
 
-      // 8. Reposo (not_scheduled) lead remains locked for Vendedor (409)
+      // 8. Reposo (not_scheduled) lead remains read-only for Vendedor (403)
       const reposoPub = await fetch(`${baseUrl}/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -987,7 +987,7 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
         },
         body: JSON.stringify({ category: 'cita' }),
       });
-      assert.strictEqual(vendOnReposo.status, 409);
+      assert.strictEqual(vendOnReposo.status, 403);
 
       // 9. Verify EVERY forward and revert transition is logged in GET /api/activity
       const { logs } = await (

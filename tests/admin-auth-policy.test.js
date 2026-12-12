@@ -570,7 +570,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
       assert.strictEqual(createLead.status, 201);
       const leadId = (await createLead.json()).lead.id;
 
-      // Telemarketing-First Gate: Vendedor cannot classify pending lead (409)
+      // Telemarketing-First Gate: Vendedor has read-only visibility on pending lead (403)
       const advBlocked = await fetch(`${baseUrl}/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: {
@@ -579,7 +579,7 @@ describe('Unified Admin Password Policy & Strict Self-Only Admin Isolation Suite
         },
         body: JSON.stringify({ hasDemo: true }),
       });
-      assert.strictEqual(advBlocked.status, 409);
+      assert.strictEqual(advBlocked.status, 403);
 
       // Admin/Telemarketing marks lead as scheduled
       const markScheduled = await fetch(`${baseUrl}/api/leads/${leadId}`, {

@@ -9331,40 +9331,14 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        if (current.callOutcome !== 'scheduled') {
-          const isReposo = current.callOutcome === 'not_scheduled';
-          await recordSecurityAlert(
-            {
-              code: 'rbac_unauthorized_attempt',
-              severity: 'high',
-              category: 'access',
-              title: isReposo
-                ? 'Vendedor intentó clasificar prospecto en Reposo'
-                : 'Vendedor intentó clasificar prospecto sin cita agendada',
-              description: isReposo
-                ? `${session.displayName || session.user} intentó clasificar "${current.name}" (${current.claimCode}) cuyo estado de llamada es "not_scheduled" (En Reposo).`
-                : `${session.displayName || session.user} intentó clasificar "${current.name}" (${current.claimCode}) cuyo estado de llamada es "${current.callOutcome}" (pendiente de Telemarketing).`,
-              actorRole: 'vendedor',
-              actorName: session.displayName || session.user,
-              actorTag: session.tag || null,
-              leaderAccountId: currentLeadLeaderId,
-              leadId: current.id,
-              leadName: current.name,
-              claimCode: current.claimCode,
-              phoneMasked: maskPhone(current.phone),
-              referralCode: current.referralCode,
-              ipMasked,
-              metadata: {
-                reason: 'vendedor_unscheduled_lead_attempt',
-                callOutcome: current.callOutcome,
-              },
-            },
-            { store: USE_SUPABASE ? undefined : store }
-          );
-          return res.status(409).json({
-            error: isReposo
-              ? 'Este prospecto se encuentra en Reposo en Telemarketing.'
-              : 'Este prospecto aún está pendiente de Telemarketing. Se habilitará cuando Telemarketing agende la cita.',
+        const isVendedorTurn =
+          (current.callOutcome ?? (current.called ? 'scheduled' : 'pending')) === 'scheduled' ||
+          (Boolean(current.category) && current.category !== 'none');
+
+        if (!isVendedorTurn) {
+          return res.status(403).json({
+            error:
+              'Este prospecto aún está en gestión de Telemarketing. Solo estará visible hasta que se agende la cita para poder marcar Demo u Orden.',
           });
         }
 
@@ -9394,12 +9368,13 @@ app.patch('/api/leads/:id', async (req, res) => {
         let nextHasDemo = currentHasDemo;
         let nextHasOrder = currentHasOrder;
         let targetCategory = current.category;
+        const effectiveCallOutcomeForCategory = isVendedorTurn ? 'scheduled' : current.callOutcome;
 
         if (updates.hasDemo !== undefined || updates.hasOrder !== undefined) {
           nextHasDemo = typeof updates.hasDemo === 'boolean' ? updates.hasDemo : currentHasDemo;
           nextHasOrder = typeof updates.hasOrder === 'boolean' ? updates.hasOrder : currentHasOrder;
           targetCategory = deriveLeadCategoryFromFlags(
-            current.callOutcome,
+            effectiveCallOutcomeForCategory,
             nextHasDemo,
             nextHasOrder
           );
@@ -9412,7 +9387,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             nextHasDemo = updates.category === 'demo' || updates.category === 'ambas';
             nextHasOrder = updates.category === 'orden' || updates.category === 'ambas';
             targetCategory = deriveLeadCategoryFromFlags(
-              current.callOutcome,
+              effectiveCallOutcomeForCategory,
               nextHasDemo,
               nextHasOrder
             );
