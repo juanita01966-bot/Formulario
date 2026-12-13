@@ -59,6 +59,15 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+/* Native-feel hidden scrollbars for horizontal mobile pill/tab strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Calligraphic Script typography (𝓣𝓮𝔁𝓽𝓸) for Free-Floating Role & Rank Signatures */
 .font-role-fraktur {
   font-family: var(--font-fraktur);
@@ -111,12 +120,6 @@ a {
 
 .animate-shimmer {
   animation: autumnShimmer 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-shimmer {
-    animation: none !important;
-  }
 }
 
 /* Custom subtle scrollbar */
@@ -235,6 +238,7 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-shimmer,
   .dsb-orbit-slow,
   .dsb-orbit-reverse,
   .dsb-pulse-ring,
@@ -1454,6 +1458,7 @@ a {
 }
 
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
+  .hover\:bg-amber-50,
   .hover\:bg-amber-100,
   .hover\:bg-amber-100\/70,
   .hover\:bg-amber-100\/90,
@@ -1464,6 +1469,7 @@ a {
 
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
   .hover\:bg-orange-50,
+  .hover\:bg-orange-50\/40,
   .hover\:bg-orange-100
 ):hover:not([data-preserve-surface]):not([data-preserve-surface] *) {
   background-color: rgba(234, 88, 12, 0.28) !important;
@@ -1480,6 +1486,7 @@ a {
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
   .hover\:bg-rose-50,
   .hover\:bg-rose-100,
+  .hover\:bg-rose-100\/80,
   .hover\:bg-red-50,
   .hover\:bg-\[\#FEE2E2\]\/60,
   .hover\:bg-\[\#FEE2E2\]\/70
@@ -2060,6 +2067,7 @@ a {
   .text-emerald-600,
   .text-emerald-700,
   .text-emerald-800,
+  .text-emerald-800\/85,
   .text-emerald-900,
   .text-emerald-950,
   .text-green-700,
@@ -2091,6 +2099,7 @@ a {
   .text-sky-600,
   .text-sky-700,
   .text-sky-800,
+  .text-sky-800\/85,
   .text-sky-900,
   .text-sky-950,
   .text-cyan-700,
@@ -2142,6 +2151,9 @@ a {
 
 /* Hover text contrast protection on dark themes */
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] :is(
+  .hover\:text-slate-700:hover,
+  .hover\:text-slate-800:hover,
+  .hover\:text-slate-900:hover,
   .hover\:text-slate-950:hover,
   .hover\:text-\[\#22150E\]:hover,
   .group:hover .group-hover\:text-slate-700,
@@ -2151,6 +2163,9 @@ a {
 }
 
 .dsb-theme-root[data-dsb-surface="royal-blue"] :is(
+  .hover\:text-slate-700:hover,
+  .hover\:text-slate-800:hover,
+  .hover\:text-slate-900:hover,
   .hover\:text-slate-950:hover,
   .hover\:text-\[\#22150E\]:hover,
   .group:hover .group-hover\:text-slate-700,
@@ -2161,10 +2176,19 @@ a {
 
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
   .group\/row:hover .group-hover\/row\:text-\[\#8C3318\],
+  .hover\:text-\[\#8B0018\]:hover,
+  .hover\:text-rose-700:hover,
   .hover\:text-rose-800:hover,
   .hover\:text-red-600:hover
 ):not([data-preserve-surface]) {
   color: #efc2c9 !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) :is(
+  .hover\:text-amber-950:hover,
+  .hover\:text-orange-700:hover
+):not([data-preserve-surface]) {
+  color: #f0d794 !important;
 }
 
 .dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .hover\:text-\[\#0891B2\]:hover:not([data-preserve-surface]) {
@@ -2401,5 +2425,29 @@ a {
   .dsb-float-aura,
   .dsb-float-aura-delayed {
     animation: none !important;
+  }
+}
+
+/* Compact Phones (< 640px) — Further lighten heavy backdrop blur for locked 60 FPS scrolling */
+@media (max-width: 639px) {
+  .dsb-glass,
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass,
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass {
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    backdrop-filter: blur(10px) saturate(125%);
+  }
+
+  .dsb-glass-strong,
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-strong,
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-strong {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+  }
+
+  .dsb-glass-subtle,
+  .dsb-theme-root[data-dsb-surface="obsidian-marble"] .dsb-glass-subtle,
+  .dsb-theme-root[data-dsb-surface="royal-blue"] .dsb-glass-subtle {
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    backdrop-filter: blur(8px) saturate(120%);
   }
 }

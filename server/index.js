@@ -529,6 +529,27 @@ function sanitizeVisitorId(raw) {
   return cleaned || null;
 }
 
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_JSON_SANITIZE_DEPTH = 16;
+
+function stripDangerousKeys(value, depth = 0) {
+  if (depth > MAX_JSON_SANITIZE_DEPTH || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      value[i] = stripDangerousKeys(value[i], depth + 1);
+    }
+    return value;
+  }
+  const clean = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_OBJECT_KEYS.has(key)) continue;
+    clean[key] = stripDangerousKeys(value[key], depth + 1);
+  }
+  return clean;
+}
+
 function sanitizeSecurityMetadata(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
@@ -536,7 +557,7 @@ function sanitizeSecurityMetadata(raw) {
   for (const [k, v] of Object.entries(raw)) {
     if (count >= 32) break;
     const key = String(k || '').trim().slice(0, 64);
-    if (!key) continue;
+    if (!key || DANGEROUS_OBJECT_KEYS.has(key)) continue;
     if (v === null) {
       out[key] = null;
       count += 1;
@@ -760,6 +781,7 @@ const MAX_AVATAR_URL_LENGTH = 2048;
 const MAX_AVATAR_DATA_URL_LENGTH = 550000;
 const AVATAR_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\r\n]+)$/i;
 const AVATAR_SVG_DATA_URL_RE = /^data:image\/svg\+xml;base64,([A-Za-z0-9+/=\r\n]+)$/i;
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
 const UNSAFE_SVG_PATTERNS = [
   /<script\b/i,
   /javascript\s*:/i,
@@ -769,22 +791,57 @@ const UNSAFE_SVG_PATTERNS = [
   /<iframe\b/i,
   /<object\b/i,
   /<embed\b/i,
+  /<animate\b/i,
+  /<set\b/i,
+  /<use\b/i,
+  /<style\b/i,
+  /<link\b/i,
+  /<meta\b/i,
+  /expression\s*\(/i,
   /data\s*:\s*text\/html/i,
+  /&#x?[0-9a-f]+;?/i,
+  /\b(?:xlink:)?href\s*=\s*["']?\s*(?!#)/i,
 ];
 
-function sanitizeAvatarUrl(raw) {
+function isSafeRelativeAssetPath(trimmed) {
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return false;
+  }
+  if (CONTROL_CHARS_RE.test(trimmed) || trimmed.includes('\\')) {
+    return false;
+  }
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(trimmed)) {
+    return false;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('javascript:') || lower.includes('vbscript:') || lower.includes('data:text/html')) {
+    return false;
+  }
+  return true;
+}
+
+function sanitizeImageUrl(
+  raw,
+  { allowRelative = false, emptyValue = null, fieldLabel = 'La foto de perfil' } = {}
+) {
   if (raw === undefined || raw === null) {
-    return { ok: true, value: null };
+    return { ok: true, value: emptyValue };
   }
   if (typeof raw !== 'string') {
     return {
       ok: false,
-      error: 'La foto de perfil debe ser una URL válida o una imagen JPG, PNG, WebP o avatar SVG seguro.',
+      error: `${fieldLabel} debe ser una URL válida o una imagen JPG, PNG, WebP o avatar SVG seguro.`,
     };
   }
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { ok: true, value: null };
+    return { ok: true, value: emptyValue };
+  }
+  if (CONTROL_CHARS_RE.test(trimmed)) {
+    return {
+      ok: false,
+      error: `${fieldLabel} contiene caracteres de control no permitidos.`,
+    };
   }
 
   if (/^data:/i.test(trimmed)) {
@@ -864,6 +921,16 @@ function sanitizeAvatarUrl(raw) {
     };
   }
 
+  if (allowRelative && trimmed.startsWith('/')) {
+    if (!isSafeRelativeAssetPath(trimmed)) {
+      return {
+        ok: false,
+        error: 'Ruta relativa de imagen inválida o no permitida.',
+      };
+    }
+    return { ok: true, value: trimmed };
+  }
+
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -885,6 +952,22 @@ function sanitizeAvatarUrl(raw) {
       error: 'URL de foto inválida. Usa un enlace https:// o sube una imagen JPG, PNG o WebP.',
     };
   }
+}
+
+function sanitizeAvatarUrl(raw) {
+  return sanitizeImageUrl(raw, {
+    allowRelative: false,
+    emptyValue: null,
+    fieldLabel: 'La foto de perfil',
+  });
+}
+
+function sanitizeGiftImageUrl(raw) {
+  return sanitizeImageUrl(raw, {
+    allowRelative: true,
+    emptyValue: undefined,
+    fieldLabel: 'La imagen del regalo',
+  });
 }
 
 function sanitizeEmojiInput(raw) {
@@ -933,11 +1016,19 @@ function hashSecret(secret, saltHex) {
 }
 
 function verifySecretConstantTime(candidate, saltHex, expectedHashHex) {
-  if (typeof candidate !== 'string' || !saltHex || !expectedHashHex) return false;
+  if (
+    typeof candidate !== 'string' ||
+    typeof saltHex !== 'string' ||
+    !saltHex ||
+    typeof expectedHashHex !== 'string' ||
+    !/^[0-9a-fA-F]{128}$/.test(expectedHashHex)
+  ) {
+    return false;
+  }
   try {
     const derived = crypto.scryptSync(candidate, saltHex, 64);
     const expected = Buffer.from(expectedHashHex, 'hex');
-    if (derived.length !== expected.length) return false;
+    if (derived.length !== 64 || derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
   } catch {
     return false;
@@ -1392,20 +1483,30 @@ function signToken(payloadObj, secret) {
   return `${payloadB64}.${sig}`;
 }
 
+const MAX_TOKEN_LENGTH = 4096;
+
 function verifyToken(token, secret, expectedScope) {
-  if (typeof token !== 'string' || !token.includes('.')) return null;
-  const [payloadB64, sig] = token.split('.');
+  if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
+    return null;
+  }
+  if (typeof secret !== 'string' || !secret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
   if (!payloadB64 || !sig) return null;
   const expectedSig = crypto.createHmac('sha256', secret).update(payloadB64).digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length === 0 || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
   try {
     const data = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     if (expectedScope && data.scope !== expectedScope) return null;
-    if (typeof data.exp !== 'number' || Date.now() > data.exp) return null;
+    if (typeof data.exp !== 'number' || !Number.isFinite(data.exp) || Date.now() > data.exp) {
+      return null;
+    }
     return data;
   } catch {
     return null;
@@ -1672,12 +1773,34 @@ function sanitizeReferralPrizeRule(input, fallback = DEFAULT_REFERRAL_PRIZE_RULE
   };
 }
 
+const MAX_PROCESS_CONTROL_IDS = 200;
+
+function sanitizeStringIdList(inputList, fallbackList = [], maxItems = MAX_PROCESS_CONTROL_IDS) {
+  const source = Array.isArray(inputList)
+    ? inputList
+    : Array.isArray(fallbackList)
+      ? fallbackList
+      : [];
+  const out = [];
+  const seen = new Set();
+  for (const id of source) {
+    if (typeof id !== 'string') continue;
+    const trimmed = id.trim().slice(0, 120);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
   const base =
-    fallback && typeof fallback === 'object'
-      ? { ...DEFAULT_PROCESS_CONTROLS, ...fallback }
+    fallback && typeof fallback === 'object' && !Array.isArray(fallback)
+      ? { ...DEFAULT_PROCESS_CONTROLS, ...stripDangerousKeys(fallback) }
       : { ...DEFAULT_PROCESS_CONTROLS };
-  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const input =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? stripDangerousKeys(raw) : {};
 
   const pickBool = (key) =>
     typeof input[key] === 'boolean'
@@ -1696,43 +1819,18 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     return DEFAULT_PROCESS_CONTROLS[key];
   };
 
-  const rawAuthCreatorIds = Array.isArray(input.authorizedLeaderCreatorIds)
-    ? input.authorizedLeaderCreatorIds
-    : Array.isArray(base.authorizedLeaderCreatorIds)
-      ? base.authorizedLeaderCreatorIds
-      : DEFAULT_PROCESS_CONTROLS.authorizedLeaderCreatorIds;
-  const authorizedLeaderCreatorIds = Array.from(
-    new Set(
-      (Array.isArray(rawAuthCreatorIds) ? rawAuthCreatorIds : [])
-        .filter((id) => typeof id === 'string' && id.trim().length > 0)
-        .map((id) => id.trim().slice(0, 120))
-    )
+  const authorizedLeaderCreatorIds = sanitizeStringIdList(
+    input.authorizedLeaderCreatorIds,
+    base.authorizedLeaderCreatorIds ?? DEFAULT_PROCESS_CONTROLS.authorizedLeaderCreatorIds
   );
-
-  const rawAuthCrossDistIds = Array.isArray(input.authorizedCrossDistribuidorTransferIds)
-    ? input.authorizedCrossDistribuidorTransferIds
-    : Array.isArray(base.authorizedCrossDistribuidorTransferIds)
-      ? base.authorizedCrossDistribuidorTransferIds
-      : DEFAULT_PROCESS_CONTROLS.authorizedCrossDistribuidorTransferIds;
-  const authorizedCrossDistribuidorTransferIds = Array.from(
-    new Set(
-      (Array.isArray(rawAuthCrossDistIds) ? rawAuthCrossDistIds : [])
-        .filter((id) => typeof id === 'string' && id.trim().length > 0)
-        .map((id) => id.trim().slice(0, 120))
-    )
+  const authorizedCrossDistribuidorTransferIds = sanitizeStringIdList(
+    input.authorizedCrossDistribuidorTransferIds,
+    base.authorizedCrossDistribuidorTransferIds ??
+      DEFAULT_PROCESS_CONTROLS.authorizedCrossDistribuidorTransferIds
   );
-
-  const rawDemotedIds = Array.isArray(input.demotedFromLiderIds)
-    ? input.demotedFromLiderIds
-    : Array.isArray(base.demotedFromLiderIds)
-      ? base.demotedFromLiderIds
-      : DEFAULT_PROCESS_CONTROLS.demotedFromLiderIds;
-  const demotedFromLiderIds = Array.from(
-    new Set(
-      (Array.isArray(rawDemotedIds) ? rawDemotedIds : [])
-        .filter((id) => typeof id === 'string' && id.trim().length > 0)
-        .map((id) => id.trim().slice(0, 120))
-    )
+  const demotedFromLiderIds = sanitizeStringIdList(
+    input.demotedFromLiderIds,
+    base.demotedFromLiderIds ?? DEFAULT_PROCESS_CONTROLS.demotedFromLiderIds
   );
   syncMemoryDemotedFromLiderIds(demotedFromLiderIds);
 
@@ -1747,6 +1845,42 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     authorizedLeaderCreatorIds,
     authorizedCrossDistribuidorTransferIds,
     demotedFromLiderIds,
+  };
+}
+
+function sanitizeProcessControlsForRole(processControls, session) {
+  if (session?.role === 'ai_manager') {
+    return processControls;
+  }
+  const basePublic = {
+    publicFormEnabled: processControls.publicFormEnabled,
+    publicFormDisabledTitle: processControls.publicFormDisabledTitle,
+    publicFormDisabledMessage: processControls.publicFormDisabledMessage,
+    welcomeVideoEnabled: processControls.welcomeVideoEnabled,
+    qualificationQuizEnabled: processControls.qualificationQuizEnabled,
+    giftRevealEnabled: processControls.giftRevealEnabled,
+    clientGuardEnabled: processControls.clientGuardEnabled,
+  };
+  if (session && isOrgLeaderRole(session.role) && session.userId) {
+    const uid = String(session.userId);
+    return {
+      ...basePublic,
+      authorizedLeaderCreatorIds: (processControls.authorizedLeaderCreatorIds || []).includes(uid)
+        ? [uid]
+        : [],
+      authorizedCrossDistribuidorTransferIds: (
+        processControls.authorizedCrossDistribuidorTransferIds || []
+      ).includes(uid)
+        ? [uid]
+        : [],
+      demotedFromLiderIds: [],
+    };
+  }
+  return {
+    ...basePublic,
+    authorizedLeaderCreatorIds: [],
+    authorizedCrossDistribuidorTransferIds: [],
+    demotedFromLiderIds: [],
   };
 }
 
@@ -1984,16 +2118,92 @@ function applyAppointmentMetaToLead(next, { appointmentTime, scheduledInHot } = 
   }
 }
 
+const VALID_US_CREDIT_ESTABLISHED = new Set(['yes', 'building', 'no']);
+const QUALIFICATION_TEXT_FIELD_LIMITS = {
+  creditProfile: 240,
+  housingStatus: 240,
+  investmentPriority: 240,
+  tier: 40,
+  healthyEatingInterest: 240,
+  desiredProduct: 240,
+  usCreditLabel: 160,
+};
+
 function sanitizeQualification(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const cleaned = { ...raw };
-  if ('cedeGoldenTicket' in raw && raw.cedeGoldenTicket !== undefined) {
+  const cleaned = {};
+  const hasOwn = (k) => Object.prototype.hasOwnProperty.call(raw, k);
+
+  for (const [key, maxLen] of Object.entries(QUALIFICATION_TEXT_FIELD_LIMITS)) {
+    if (!hasOwn(key) || raw[key] === undefined) continue;
+    if (raw[key] === null) {
+      cleaned[key] = null;
+    } else if (typeof raw[key] === 'string') {
+      cleaned[key] = raw[key].trim().slice(0, maxLen);
+    }
+  }
+  if (hasOwn('score') && raw.score !== undefined) {
+    if (raw.score === null) {
+      cleaned.score = null;
+    } else if (typeof raw.score === 'number' && Number.isFinite(raw.score)) {
+      cleaned.score = Math.max(0, Math.min(1000, raw.score));
+    }
+  }
+  if (hasOwn('knowsBrand') && raw.knowsBrand !== undefined) {
+    cleaned.knowsBrand = Boolean(raw.knowsBrand);
+  }
+  if (hasOwn('isClient') && raw.isClient !== undefined) {
+    cleaned.isClient = Boolean(raw.isClient);
+  }
+  if (hasOwn('productRating') && raw.productRating !== undefined) {
+    if (raw.productRating === null || raw.productRating === '') {
+      cleaned.productRating = null;
+    } else if (typeof raw.productRating === 'number' && Number.isFinite(raw.productRating)) {
+      cleaned.productRating = Math.max(0, Math.min(10, raw.productRating));
+    }
+  }
+  if (hasOwn('usCreditEstablished') && raw.usCreditEstablished !== undefined) {
+    if (raw.usCreditEstablished === null || raw.usCreditEstablished === '') {
+      cleaned.usCreditEstablished = null;
+    } else if (typeof raw.usCreditEstablished === 'string') {
+      const val = raw.usCreditEstablished.trim().toLowerCase();
+      cleaned.usCreditEstablished = VALID_US_CREDIT_ESTABLISHED.has(val) ? val : null;
+    } else {
+      cleaned.usCreditEstablished = null;
+    }
+  }
+  if (hasOwn('addressCoords') && raw.addressCoords !== undefined) {
+    if (raw.addressCoords === null) {
+      cleaned.addressCoords = null;
+    } else if (
+      raw.addressCoords &&
+      typeof raw.addressCoords === 'object' &&
+      !Array.isArray(raw.addressCoords)
+    ) {
+      const lat = Number(raw.addressCoords.lat);
+      const lng = Number(raw.addressCoords.lng);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        cleaned.addressCoords = { lat, lng };
+      } else {
+        cleaned.addressCoords = null;
+      }
+    } else {
+      cleaned.addressCoords = null;
+    }
+  }
+  if (hasOwn('cedeGoldenTicket') && raw.cedeGoldenTicket !== undefined) {
     cleaned.cedeGoldenTicket = Boolean(raw.cedeGoldenTicket);
   }
-  if ('usCreditScore' in raw) {
+  if (hasOwn('usCreditScore') && raw.usCreditScore !== undefined) {
     if (
       raw.usCreditScore === null ||
-      raw.usCreditScore === undefined ||
       raw.usCreditScore === '' ||
       typeof raw.usCreditScore === 'boolean'
     ) {
@@ -2009,31 +2219,31 @@ function sanitizeQualification(raw) {
           : null;
     }
   }
-  if ('whoCooks' in raw) {
+  if (hasOwn('whoCooks') && raw.whoCooks !== undefined) {
     const val = typeof raw.whoCooks === 'string' ? raw.whoCooks.trim().toLowerCase() : '';
     cleaned.whoCooks = VALID_HOUSEHOLD_ROLES.has(val) ? val : null;
   }
-  if ('preferredTimeSlot' in raw) {
+  if (hasOwn('preferredTimeSlot') && raw.preferredTimeSlot !== undefined) {
     const val =
       typeof raw.preferredTimeSlot === 'string' ? raw.preferredTimeSlot.trim().toLowerCase() : '';
     cleaned.preferredTimeSlot = VALID_TIME_SLOTS.has(val) ? val : null;
   }
-  if ('decisionMaker' in raw) {
+  if (hasOwn('decisionMaker') && raw.decisionMaker !== undefined) {
     const val =
       typeof raw.decisionMaker === 'string' ? raw.decisionMaker.trim().toLowerCase() : '';
     cleaned.decisionMaker = VALID_HOUSEHOLD_ROLES.has(val) ? val : null;
   }
-  if ('usesGoldenTicket' in raw) {
+  if (hasOwn('usesGoldenTicket') && raw.usesGoldenTicket !== undefined) {
     cleaned.usesGoldenTicket =
       typeof raw.usesGoldenTicket === 'boolean' ? raw.usesGoldenTicket : null;
   }
-  if ('goldenTicketArticle' in raw) {
+  if (hasOwn('goldenTicketArticle') && raw.goldenTicketArticle !== undefined) {
     cleaned.goldenTicketArticle =
       typeof raw.goldenTicketArticle === 'string' && raw.goldenTicketArticle.trim()
         ? raw.goldenTicketArticle.trim().slice(0, 160)
         : null;
   }
-  if ('goldenTicketArticles' in raw) {
+  if (hasOwn('goldenTicketArticles') && raw.goldenTicketArticles !== undefined) {
     if (Array.isArray(raw.goldenTicketArticles)) {
       const seen = new Set();
       const articles = [];
@@ -2058,19 +2268,19 @@ function sanitizeQualification(raw) {
       cleaned.goldenTicketArticles = null;
     }
   }
-  if ('reposoReason' in raw) {
+  if (hasOwn('reposoReason') && raw.reposoReason !== undefined) {
     cleaned.reposoReason =
       typeof raw.reposoReason === 'string' && raw.reposoReason.trim()
         ? raw.reposoReason.trim().slice(0, 500)
         : null;
   }
-  if ('reposoHistory' in raw) {
+  if (hasOwn('reposoHistory') && raw.reposoHistory !== undefined) {
     cleaned.reposoHistory = sanitizeReposoHistory(raw.reposoHistory);
   }
-  if ('appointmentTime' in raw) {
+  if (hasOwn('appointmentTime') && raw.appointmentTime !== undefined) {
     cleaned.appointmentTime = sanitizeAppointmentTime(raw.appointmentTime);
   }
-  if ('scheduledInHot' in raw) {
+  if (hasOwn('scheduledInHot') && raw.scheduledInHot !== undefined) {
     cleaned.scheduledInHot = Boolean(raw.scheduledInHot);
   }
   return cleaned;
@@ -2615,25 +2825,36 @@ function sanitizeAccountForClient(
   referrers = [],
   allAccounts = [],
   authorizedLeaderCreatorIds = [],
-  authorizedCrossDistribuidorTransferIds = []
+  authorizedCrossDistribuidorTransferIds = [],
+  lookupIndex = null
 ) {
-  const linkedRef = Array.isArray(referrers)
-    ? referrers.find(
+  let linkedRef = null;
+  if (lookupIndex) {
+    linkedRef =
+      (account.id && lookupIndex.nonEmbajadorRefByAccountId.get(account.id)) ||
+      (account.tag && lookupIndex.nonEmbajadorRefByRawCode.get(account.tag)) ||
+      null;
+  } else if (Array.isArray(referrers)) {
+    linkedRef =
+      referrers.find(
         (r) =>
           r.partnerType !== 'embajador' &&
           (r.accountId === account.id || r.code === account.tag)
-      ) || null
-    : null;
+      ) || null;
+  }
   const effectiveLeaderId =
     account.role === 'vendedor'
-      ? getEffectiveAccountLeaderId(account, allAccounts)
+      ? getEffectiveAccountLeaderId(account, allAccounts, lookupIndex)
       : account.role === 'telemarketing' || account.role === 'admin'
         ? account.leaderAccountId ?? null
         : null;
-  const leaderAcc =
-    effectiveLeaderId && Array.isArray(allAccounts)
-      ? allAccounts.find((a) => a && a.id === effectiveLeaderId) || null
-      : null;
+  const leaderAcc = effectiveLeaderId
+    ? lookupIndex
+      ? lookupIndex.accountsById.get(effectiveLeaderId) || null
+      : Array.isArray(allAccounts)
+        ? allAccounts.find((a) => a && a.id === effectiveLeaderId) || null
+        : null
+    : null;
   const canCreateLeaders = Boolean(
     account.role === 'lider' &&
       Array.isArray(authorizedLeaderCreatorIds) &&
@@ -2959,8 +3180,15 @@ function sanitizeGiftProbability(value, fallback = DEFAULT_GIFT_PROBABILITY) {
 
 function normalizeGiftRecord(gift, fallbackProbability = DEFAULT_GIFT_PROBABILITY) {
   if (!gift || typeof gift !== 'object') return gift;
+  const imgCheck = sanitizeGiftImageUrl(gift.customImageUrl);
+  const accentColor =
+    typeof gift.accentColor === 'string' && HEX_COLOR_RE.test(gift.accentColor.trim())
+      ? gift.accentColor.trim()
+      : '#C88A2B';
   return {
     ...gift,
+    customImageUrl: imgCheck.ok ? imgCheck.value : undefined,
+    accentColor,
     probability: sanitizeGiftProbability(gift.probability, fallbackProbability),
   };
 }
@@ -3133,19 +3361,24 @@ function generateClaimCode() {
 function isValidQrTargetUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return false;
   const clean = rawUrl.trim();
-  if (!clean || clean.length > 2048) return false;
-  if (clean.startsWith('/') && !clean.startsWith('//')) {
-    return true;
+  if (!clean || clean.length > 2048 || CONTROL_CHARS_RE.test(clean)) return false;
+  if (clean.startsWith('/')) {
+    return isSafeRelativeAssetPath(clean);
   }
   try {
     const parsed = new URL(clean);
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      Boolean(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    );
   } catch {
     return false;
   }
 }
 
-function isMissingQrTableError(err) {
+function isMissingTableError(err, tableName) {
   if (!err) return false;
   const msg = String(err.message || '').toLowerCase();
   const code = String(err.code || '').toUpperCase();
@@ -3154,79 +3387,33 @@ function isMissingQrTableError(err) {
     code === '42P01' ||
     code === 'PGRST205' ||
     msg.includes('42p01') ||
-    (msg.includes('qr_codes') &&
+    (msg.includes(tableName) &&
       (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
   );
+}
+
+function isMissingQrTableError(err) {
+  return isMissingTableError(err, 'qr_codes');
 }
 
 function isMissingReferrersTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || '').toLowerCase();
-  const code = String(err.code || '').toUpperCase();
-  return (
-    err.status === 404 ||
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('42p01') ||
-    (msg.includes('referrers') &&
-      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
-  );
+  return isMissingTableError(err, 'referrers');
 }
 
 function isMissingReferralVisitsTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || '').toLowerCase();
-  const code = String(err.code || '').toUpperCase();
-  return (
-    err.status === 404 ||
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('42p01') ||
-    (msg.includes('referral_visits') &&
-      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
-  );
+  return isMissingTableError(err, 'referral_visits');
 }
 
 function isMissingSecurityAlertsTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || '').toLowerCase();
-  const code = String(err.code || '').toUpperCase();
-  return (
-    err.status === 404 ||
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('42p01') ||
-    (msg.includes('security_alerts') &&
-      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
-  );
+  return isMissingTableError(err, 'security_alerts');
 }
 
 function isMissingActivityLogsTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || '').toLowerCase();
-  const code = String(err.code || '').toUpperCase();
-  return (
-    err.status === 404 ||
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('42p01') ||
-    (msg.includes('activity_logs') &&
-      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
-  );
+  return isMissingTableError(err, 'activity_logs');
 }
 
 function isMissingEventsTableError(err) {
-  if (!err) return false;
-  const msg = String(err.message || '').toLowerCase();
-  const code = String(err.code || '').toUpperCase();
-  return (
-    err.status === 404 ||
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('42p01') ||
-    (msg.includes('events') &&
-      (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('not found')))
-  );
+  return isMissingTableError(err, 'events');
 }
 
 let memoryQrFallback = null;
@@ -4209,7 +4396,7 @@ function getUnassignedDistribuidorIds(accounts = []) {
   return ids;
 }
 
-function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = null) {
+function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = null, lookupIndex = null) {
   const list = Array.isArray(logs) ? logs : [];
   const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
   const rawRole = isSessionObj ? sessionOrRole.role : sessionOrRole;
@@ -4218,6 +4405,16 @@ function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = n
     return list;
   }
   const nonAi = list.filter((entry) => !isAiManagerHiddenLog(entry));
+  const idx =
+    lookupIndex ||
+    (nonAi.length > 0
+      ? buildLookupIndex({
+          accounts,
+          referrers: store?.referrers || [],
+          leads: store?.leads || [],
+          events: store?.events || [],
+        })
+      : null);
   if (isSessionObj && normalizedRole === 'lider' && sessionOrRole.userId) {
     const propietarioId = String(sessionOrRole.userId);
     const subordinateDistIds = getSubordinateDistribuidorIds(propietarioId, accounts);
@@ -4234,7 +4431,7 @@ function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = n
       if (entryActorRole === 'lider' && entryActorId && entryActorId !== propietarioId) {
         return false;
       }
-      const effLeaderId = getEffectiveActivityLeaderId(entry, accounts, store);
+      const effLeaderId = getEffectiveActivityLeaderId(entry, accounts, store, idx);
       if (effLeaderId === propietarioId) return true;
       // NEVER leak entries rooted in another Propietario's org
       if (effLeaderId && allPropietarioIds.has(effLeaderId) && effLeaderId !== propietarioId) {
@@ -4256,7 +4453,7 @@ function filterActivityLogsForRole(logs, sessionOrRole, accounts = [], store = n
   }
   if (isSessionObj && isOrgLeaderRole(normalizedRole) && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
-    return nonAi.filter((entry) => getEffectiveActivityLeaderId(entry, accounts, store) === leaderId);
+    return nonAi.filter((entry) => getEffectiveActivityLeaderId(entry, accounts, store, idx) === leaderId);
   }
   return nonAi;
 }
@@ -4297,7 +4494,7 @@ function markSecurityAlertHiddenFromLeader(alert, { nowIso, actorName, actorId, 
   });
 }
 
-function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store = null) {
+function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store = null, lookupIndex = null) {
   const list = Array.isArray(alerts) ? alerts : [];
   const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
   const rawRole = isSessionObj ? sessionOrRole.role : sessionOrRole;
@@ -4306,11 +4503,21 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
     return list;
   }
   const nonAiAlerts = list.filter((alert) => !isAiManagerHiddenSecurityAlert(alert));
+  const idx =
+    lookupIndex ||
+    (nonAiAlerts.length > 0
+      ? buildLookupIndex({
+          accounts,
+          referrers: store?.referrers || [],
+          leads: store?.leads || [],
+          events: store?.events || [],
+        })
+      : null);
   if (isSessionObj && normalizedRole === 'lider' && sessionOrRole.userId) {
     const propietarioId = String(sessionOrRole.userId);
     const subordinateDistIds = getSubordinateDistribuidorIds(propietarioId, accounts);
     return nonAiAlerts.filter((alert) => {
-      const alertLeaderId = getEffectiveSecurityAlertLeaderId(alert, accounts, store);
+      const alertLeaderId = getEffectiveSecurityAlertLeaderId(alert, accounts, store, idx);
       if (alertLeaderId === propietarioId) {
         // Own alerts respect this Propietario's own soft-hide (still preserved forensically for AI Manager)
         return !isHiddenFromLeaderSecurityAlert(alert);
@@ -4327,7 +4534,7 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
   if (isSessionObj && isOrgLeaderRole(normalizedRole) && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
     return visibleToLeader.filter(
-      (alert) => getEffectiveSecurityAlertLeaderId(alert, accounts, store) === leaderId
+      (alert) => getEffectiveSecurityAlertLeaderId(alert, accounts, store, idx) === leaderId
     );
   }
   return visibleToLeader;
@@ -5285,7 +5492,105 @@ async function verifyAnyAdminPassword(candidate) {
 // Multi-Leader Isolation & Legacy Ownership Resolution Helpers
 // ----------------------------------------------------------------------------
 
-function resolveDefaultLegacyLeaderId(accounts = []) {
+function buildLookupIndex({ accounts = [], referrers = [], leads = [], events = [] } = {}) {
+  const accountsById = new Map();
+  const vendedorByTag = new Map();
+  const accountByTag = new Map();
+  const accountByName = new Map();
+
+  if (Array.isArray(accounts)) {
+    for (const a of accounts) {
+      if (!a || typeof a !== 'object') continue;
+      if (a.id && !accountsById.has(a.id)) accountsById.set(a.id, a);
+      const normTag = normalizeReferralCode(a.tag);
+      if (normTag) {
+        if (!accountByTag.has(normTag)) accountByTag.set(normTag, a);
+        if (a.role === 'vendedor' && !vendedorByTag.has(normTag)) {
+          vendedorByTag.set(normTag, a);
+        }
+      }
+      const lowerUser = String(a.username || '').trim().toLowerCase();
+      if (lowerUser && !accountByName.has(lowerUser)) accountByName.set(lowerUser, a);
+      const lowerDisp = String(a.displayName || '').trim().toLowerCase();
+      if (lowerDisp && !accountByName.has(lowerDisp)) accountByName.set(lowerDisp, a);
+    }
+  }
+
+  const referrersById = new Map();
+  const referrersByCode = new Map();
+  const nonEmbajadorRefByAccountId = new Map();
+  const nonEmbajadorRefByRawCode = new Map();
+  const nonEmbajadorRefByCode = new Map();
+  const embajadorById = new Map();
+  const embajadorByCode = new Map();
+  const embajadoresByOwnerId = new Map();
+
+  if (Array.isArray(referrers)) {
+    for (const r of referrers) {
+      if (!r || typeof r !== 'object') continue;
+      if (r.id && !referrersById.has(r.id)) referrersById.set(r.id, r);
+      const normCode = normalizeReferralCode(r.code);
+      if (normCode && !referrersByCode.has(normCode)) referrersByCode.set(normCode, r);
+      if (r.partnerType === 'embajador') {
+        if (r.id && !embajadorById.has(r.id)) embajadorById.set(r.id, r);
+        if (normCode && !embajadorByCode.has(normCode)) embajadorByCode.set(normCode, r);
+        if (r.ownerVendedorAccountId) {
+          let list = embajadoresByOwnerId.get(r.ownerVendedorAccountId);
+          if (!list) {
+            list = [];
+            embajadoresByOwnerId.set(r.ownerVendedorAccountId, list);
+          }
+          list.push(r);
+        }
+      } else {
+        if (r.accountId && !nonEmbajadorRefByAccountId.has(r.accountId)) {
+          nonEmbajadorRefByAccountId.set(r.accountId, r);
+        }
+        if (r.code && !nonEmbajadorRefByRawCode.has(r.code)) {
+          nonEmbajadorRefByRawCode.set(r.code, r);
+        }
+        if (normCode && !nonEmbajadorRefByCode.has(normCode)) {
+          nonEmbajadorRefByCode.set(normCode, r);
+        }
+      }
+    }
+  }
+
+  const leadsById = new Map();
+  if (Array.isArray(leads)) {
+    for (const l of leads) {
+      if (l && l.id && !leadsById.has(l.id)) leadsById.set(l.id, l);
+    }
+  }
+
+  const eventsById = new Map();
+  if (Array.isArray(events)) {
+    for (const e of events) {
+      if (e && e.id && !eventsById.has(e.id)) eventsById.set(e.id, e);
+    }
+  }
+
+  return {
+    accountsById,
+    vendedorByTag,
+    accountByTag,
+    accountByName,
+    referrersById,
+    referrersByCode,
+    nonEmbajadorRefByAccountId,
+    nonEmbajadorRefByRawCode,
+    nonEmbajadorRefByCode,
+    embajadorById,
+    embajadorByCode,
+    embajadoresByOwnerId,
+    leadsById,
+    eventsById,
+    defaultLegacyLeaderId: resolveDefaultLegacyLeaderId(accounts),
+  };
+}
+
+function resolveDefaultLegacyLeaderId(accounts = [], lookupIndex = null) {
+  if (lookupIndex) return lookupIndex.defaultLegacyLeaderId;
   if (!Array.isArray(accounts) || accounts.length === 0) return null;
   const activeLeaders = accounts.filter(
     (a) => a && isOrgLeaderRole(a.role) && a.active !== false
@@ -5299,13 +5604,17 @@ function resolveDefaultLegacyLeaderId(accounts = []) {
   return anyLeader ? anyLeader.id : null;
 }
 
-function getLeaderNameById(leaderId, accounts = []) {
-  if (!leaderId || !Array.isArray(accounts)) return null;
-  const leader = accounts.find((a) => a && a.id === leaderId);
+function getLeaderNameById(leaderId, accounts = [], lookupIndex = null) {
+  if (!leaderId) return null;
+  const leader = lookupIndex
+    ? lookupIndex.accountsById.get(leaderId) || null
+    : Array.isArray(accounts)
+      ? accounts.find((a) => a && a.id === leaderId) || null
+      : null;
   return leader ? leader.displayName || leader.username || null : null;
 }
 
-function getEffectiveAccountLeaderId(account, accounts = []) {
+function getEffectiveAccountLeaderId(account, accounts = [], lookupIndex = null) {
   if (!account || typeof account !== 'object') return null;
   if (isOrgLeaderRole(account.role)) return account.id;
   if (account.role === 'ai_manager') return null;
@@ -5316,10 +5625,10 @@ function getEffectiveAccountLeaderId(account, accounts = []) {
     // Explicit null means Global Telemarketing (visible/managed by AI Manager, sees all leaders)
     return null;
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveReferrerLeaderId(referrer, accounts = []) {
+function getEffectiveReferrerLeaderId(referrer, accounts = [], lookupIndex = null) {
   if (!referrer || typeof referrer !== 'object') return null;
   if (typeof referrer.leaderAccountId === 'string' && referrer.leaderAccountId.trim()) {
     return referrer.leaderAccountId.trim();
@@ -5328,162 +5637,248 @@ function getEffectiveReferrerLeaderId(referrer, accounts = []) {
     referrer.partnerType === 'embajador'
       ? referrer.ownerVendedorAccountId
       : referrer.accountId;
-  if (ownerId && Array.isArray(accounts)) {
-    const ownerAcc = accounts.find((a) => a && a.id === ownerId);
-    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  if (ownerId) {
+    const ownerAcc = lookupIndex
+      ? lookupIndex.accountsById.get(ownerId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === ownerId) || null
+        : null;
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts, lookupIndex);
   }
-  if (referrer.partnerType !== 'embajador' && referrer.code && Array.isArray(accounts)) {
+  if (referrer.partnerType !== 'embajador' && referrer.code) {
     const normCode = normalizeReferralCode(referrer.code);
-    const byTag = accounts.find(
-      (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
-    );
-    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts);
+    const byTag = normCode
+      ? lookupIndex
+        ? lookupIndex.vendedorByTag.get(normCode) || null
+        : Array.isArray(accounts)
+          ? accounts.find(
+              (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
+            ) || null
+          : null
+      : null;
+    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts, lookupIndex);
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveLeadLeaderId(lead, accounts = [], referrers = []) {
+function getEffectiveLeadLeaderId(lead, accounts = [], referrers = [], lookupIndex = null) {
   if (!lead || typeof lead !== 'object') return null;
   if (typeof lead.leaderAccountId === 'string' && lead.leaderAccountId.trim()) {
     return lead.leaderAccountId.trim();
   }
-  if (lead.ownerVendedorAccountId && Array.isArray(accounts)) {
-    const ownerAcc = accounts.find((a) => a && a.id === lead.ownerVendedorAccountId);
-    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  if (lead.ownerVendedorAccountId) {
+    const ownerAcc = lookupIndex
+      ? lookupIndex.accountsById.get(lead.ownerVendedorAccountId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === lead.ownerVendedorAccountId) || null
+        : null;
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts, lookupIndex);
   }
-  if (Array.isArray(referrers) && (lead.referrerId || lead.referralCode)) {
+  if (lead.referrerId || lead.referralCode) {
     const normCode = normalizeReferralCode(lead.referralCode);
-    const matchedRef =
-      referrers.find(
-        (r) =>
-          r &&
-          ((lead.referrerId && r.id === lead.referrerId) ||
-            (normCode && normalizeReferralCode(r.code) === normCode))
-      ) || null;
-    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts);
+    let matchedRef = null;
+    if (lookupIndex) {
+      matchedRef =
+        (lead.referrerId && lookupIndex.referrersById.get(lead.referrerId)) ||
+        (normCode && lookupIndex.referrersByCode.get(normCode)) ||
+        null;
+    } else if (Array.isArray(referrers)) {
+      matchedRef =
+        referrers.find(
+          (r) =>
+            r &&
+            ((lead.referrerId && r.id === lead.referrerId) ||
+              (normCode && normalizeReferralCode(r.code) === normCode))
+        ) || null;
+    }
+    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts, lookupIndex);
   }
-  if (lead.referralCode && Array.isArray(accounts)) {
+  if (lead.referralCode) {
     const normCode = normalizeReferralCode(lead.referralCode);
-    const byTag = accounts.find(
-      (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
-    );
-    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts);
+    const byTag = normCode
+      ? lookupIndex
+        ? lookupIndex.vendedorByTag.get(normCode) || null
+        : Array.isArray(accounts)
+          ? accounts.find(
+              (a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normCode
+            ) || null
+          : null
+      : null;
+    if (byTag) return getEffectiveAccountLeaderId(byTag, accounts, lookupIndex);
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveQrLeaderId(qr, accounts = [], referrers = []) {
+function getEffectiveQrLeaderId(qr, accounts = [], referrers = [], lookupIndex = null) {
   if (!qr || typeof qr !== 'object') return null;
   if (typeof qr.leaderAccountId === 'string' && qr.leaderAccountId.trim()) {
     return qr.leaderAccountId.trim();
   }
-  if (qr.accountId && Array.isArray(accounts)) {
-    const ownerAcc = accounts.find((a) => a && a.id === qr.accountId);
-    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts);
+  if (qr.accountId) {
+    const ownerAcc = lookupIndex
+      ? lookupIndex.accountsById.get(qr.accountId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === qr.accountId) || null
+        : null;
+    if (ownerAcc) return getEffectiveAccountLeaderId(ownerAcc, accounts, lookupIndex);
   }
-  if (Array.isArray(referrers) && (qr.referrerId || qr.referralCode)) {
+  if (qr.referrerId || qr.referralCode) {
     const normCode = normalizeReferralCode(qr.referralCode);
-    const matchedRef =
-      referrers.find(
-        (r) =>
-          r &&
-          ((qr.referrerId && r.id === qr.referrerId) ||
-            (normCode && normalizeReferralCode(r.code) === normCode))
-      ) || null;
-    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts);
+    let matchedRef = null;
+    if (lookupIndex) {
+      matchedRef =
+        (qr.referrerId && lookupIndex.referrersById.get(qr.referrerId)) ||
+        (normCode && lookupIndex.referrersByCode.get(normCode)) ||
+        null;
+    } else if (Array.isArray(referrers)) {
+      matchedRef =
+        referrers.find(
+          (r) =>
+            r &&
+            ((qr.referrerId && r.id === qr.referrerId) ||
+              (normCode && normalizeReferralCode(r.code) === normCode))
+        ) || null;
+    }
+    if (matchedRef) return getEffectiveReferrerLeaderId(matchedRef, accounts, lookupIndex);
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveEventLeaderId(event, accounts = []) {
+function getEffectiveEventLeaderId(event, accounts = [], lookupIndex = null) {
   if (!event || typeof event !== 'object') return null;
   if (typeof event.leaderAccountId === 'string' && event.leaderAccountId.trim()) {
     return event.leaderAccountId.trim();
   }
-  if (event.createdByUserId && Array.isArray(accounts)) {
-    const creator = accounts.find((a) => a && a.id === event.createdByUserId);
+  if (event.createdByUserId) {
+    const creator = lookupIndex
+      ? lookupIndex.accountsById.get(event.createdByUserId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === event.createdByUserId) || null
+        : null;
     if (creator) {
       if (isOrgLeaderRole(creator.role)) return creator.id;
       if (creator.role === 'vendedor' || creator.role === 'telemarketing') {
-        return getEffectiveAccountLeaderId(creator, accounts);
+        return getEffectiveAccountLeaderId(creator, accounts, lookupIndex);
       }
     }
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveActivityLeaderId(entry, accounts = [], store = null) {
+function getEffectiveActivityLeaderId(entry, accounts = [], store = null, lookupIndex = null) {
   if (!entry || typeof entry !== 'object') return null;
   if (typeof entry.leaderAccountId === 'string' && entry.leaderAccountId.trim()) {
     return entry.leaderAccountId.trim();
   }
-  if (entry.actorId && Array.isArray(accounts)) {
-    const actor = accounts.find((a) => a && a.id === entry.actorId);
+  if (entry.actorId) {
+    const actor = lookupIndex
+      ? lookupIndex.accountsById.get(entry.actorId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === entry.actorId) || null
+        : null;
     if (actor) {
       if (isOrgLeaderRole(actor.role)) return actor.id;
       if (actor.role === 'vendedor' || actor.role === 'telemarketing') {
-        const lid = getEffectiveAccountLeaderId(actor, accounts);
+        const lid = getEffectiveAccountLeaderId(actor, accounts, lookupIndex);
         if (lid) return lid;
       }
     }
   }
-  if (store && entry.targetType === 'lead' && entry.targetId && Array.isArray(store.leads)) {
-    const lead = store.leads.find((l) => l && l.id === entry.targetId);
-    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+  if (entry.targetType === 'lead' && entry.targetId) {
+    const lead = lookupIndex
+      ? lookupIndex.leadsById.get(entry.targetId) || null
+      : store && Array.isArray(store.leads)
+        ? store.leads.find((l) => l && l.id === entry.targetId) || null
+        : null;
+    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store?.referrers || [], lookupIndex);
   }
-  if (entry.targetType === 'account' && entry.targetId && Array.isArray(accounts)) {
-    const targetAcc = accounts.find((a) => a && a.id === entry.targetId);
-    if (targetAcc) return getEffectiveAccountLeaderId(targetAcc, accounts);
+  if (entry.targetType === 'account' && entry.targetId) {
+    const targetAcc = lookupIndex
+      ? lookupIndex.accountsById.get(entry.targetId) || null
+      : Array.isArray(accounts)
+        ? accounts.find((a) => a && a.id === entry.targetId) || null
+        : null;
+    if (targetAcc) return getEffectiveAccountLeaderId(targetAcc, accounts, lookupIndex);
   }
-  if (store && entry.targetType === 'referrer' && entry.targetId && Array.isArray(store.referrers)) {
-    const ref = store.referrers.find((r) => r && r.id === entry.targetId);
-    if (ref) return getEffectiveReferrerLeaderId(ref, accounts);
+  if (entry.targetType === 'referrer' && entry.targetId) {
+    const ref = lookupIndex
+      ? lookupIndex.referrersById.get(entry.targetId) || null
+      : store && Array.isArray(store.referrers)
+        ? store.referrers.find((r) => r && r.id === entry.targetId) || null
+        : null;
+    if (ref) return getEffectiveReferrerLeaderId(ref, accounts, lookupIndex);
   }
-  if (store && entry.targetType === 'event' && entry.targetId && Array.isArray(store.events)) {
-    const ev = store.events.find((e) => e && e.id === entry.targetId);
-    if (ev) return getEffectiveEventLeaderId(ev, accounts);
+  if (entry.targetType === 'event' && entry.targetId) {
+    const ev = lookupIndex
+      ? lookupIndex.eventsById.get(entry.targetId) || null
+      : store && Array.isArray(store.events)
+        ? store.events.find((e) => e && e.id === entry.targetId) || null
+        : null;
+    if (ev) return getEffectiveEventLeaderId(ev, accounts, lookupIndex);
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
-function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null) {
+function getEffectiveSecurityAlertLeaderId(alert, accounts = [], store = null, lookupIndex = null) {
   if (!alert || typeof alert !== 'object') return null;
   if (typeof alert.leaderAccountId === 'string' && alert.leaderAccountId.trim()) {
     return alert.leaderAccountId.trim();
   }
-  if (store && alert.leadId && Array.isArray(store.leads)) {
-    const lead = store.leads.find((l) => l && l.id === alert.leadId);
-    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+  if (alert.leadId) {
+    const lead = lookupIndex
+      ? lookupIndex.leadsById.get(alert.leadId) || null
+      : store && Array.isArray(store.leads)
+        ? store.leads.find((l) => l && l.id === alert.leadId) || null
+        : null;
+    if (lead) return getEffectiveLeadLeaderId(lead, accounts, store?.referrers || [], lookupIndex);
   }
-  if (store && alert.referralCode && Array.isArray(store.referrers)) {
+  if (alert.referralCode) {
     const normCode = normalizeReferralCode(alert.referralCode);
-    const ref = store.referrers.find((r) => r && normalizeReferralCode(r.code) === normCode);
-    if (ref) return getEffectiveReferrerLeaderId(ref, accounts);
+    const ref = normCode
+      ? lookupIndex
+        ? lookupIndex.referrersByCode.get(normCode) || null
+        : store && Array.isArray(store.referrers)
+          ? store.referrers.find((r) => r && normalizeReferralCode(r.code) === normCode) || null
+          : null
+      : null;
+    if (ref) return getEffectiveReferrerLeaderId(ref, accounts, lookupIndex);
   }
-  if (alert.actorTag && Array.isArray(accounts)) {
+  if (alert.actorTag) {
     const normTag = normalizeReferralCode(alert.actorTag);
-    const acc = accounts.find((a) => a && normalizeReferralCode(a.tag) === normTag);
+    const acc = normTag
+      ? lookupIndex
+        ? lookupIndex.accountByTag.get(normTag) || null
+        : Array.isArray(accounts)
+          ? accounts.find((a) => a && normalizeReferralCode(a.tag) === normTag) || null
+          : null
+      : null;
     if (acc) {
       if (isOrgLeaderRole(acc.role)) return acc.id;
-      const lid = getEffectiveAccountLeaderId(acc, accounts);
+      const lid = getEffectiveAccountLeaderId(acc, accounts, lookupIndex);
       if (lid) return lid;
     }
   }
-  if (alert.actorName && Array.isArray(accounts)) {
+  if (alert.actorName) {
     const cleanName = String(alert.actorName).trim().toLowerCase();
-    const acc = accounts.find(
-      (a) =>
-        a &&
-        (String(a.username || '').trim().toLowerCase() === cleanName ||
-          String(a.displayName || '').trim().toLowerCase() === cleanName)
-    );
+    const acc = cleanName
+      ? lookupIndex
+        ? lookupIndex.accountByName.get(cleanName) || null
+        : Array.isArray(accounts)
+          ? accounts.find(
+              (a) =>
+                a &&
+                (String(a.username || '').trim().toLowerCase() === cleanName ||
+                  String(a.displayName || '').trim().toLowerCase() === cleanName)
+            ) || null
+          : null
+      : null;
     if (acc) {
       if (isOrgLeaderRole(acc.role)) return acc.id;
-      const lid = getEffectiveAccountLeaderId(acc, accounts);
+      const lid = getEffectiveAccountLeaderId(acc, accounts, lookupIndex);
       if (lid) return lid;
     }
   }
-  return resolveDefaultLegacyLeaderId(accounts);
+  return resolveDefaultLegacyLeaderId(accounts, lookupIndex);
 }
 
 function deriveLeadCategoryFromFlags(callOutcome, hasDemo, hasOrder) {
@@ -5492,6 +5887,59 @@ function deriveLeadCategoryFromFlags(callOutcome, hasDemo, hasOrder) {
   if (hasOrder) return 'orden';
   if (hasDemo) return 'demo';
   return 'cita';
+}
+
+async function verifyLeaderPasswordWithRateLimit(
+  req,
+  res,
+  { candidatePassword, targetLeaderId, accounts = [], scope = 'admin_action', errorMessage, errorCode = 'INVALID_ADMIN_PASSWORD' }
+) {
+  const enforceRateLimit = shouldEnforceAuthRateLimit(req);
+  const bucketKey = getBucketKey(req, scope);
+  if (enforceRateLimit) {
+    const status = checkRateLimit(bucketKey);
+    if (status.locked) {
+      res.status(429).json({
+        error: `Autorización administrativa bloqueada temporalmente (${status.retryAfterSeconds}s).`,
+        locked: true,
+        retryAfterSeconds: status.retryAfterSeconds,
+        remainingAttempts: 0,
+      });
+      return false;
+    }
+  }
+  const okPass =
+    typeof candidatePassword === 'string' &&
+    candidatePassword.length > 0 &&
+    (await verifyLeaderOrAiManagerPassword(candidatePassword, targetLeaderId, accounts));
+  if (!okPass) {
+    if (enforceRateLimit) {
+      const fail = recordFailedAttempt(bucketKey);
+      if (fail.locked) {
+        res.status(429).json({
+          error: 'Contraseña incorrecta. Bloqueo preventivo activado por 15 minutos.',
+          locked: true,
+          retryAfterSeconds: fail.retryAfterSeconds,
+          remainingAttempts: 0,
+          code: errorCode,
+        });
+        return false;
+      }
+      res.status(403).json({
+        error: errorMessage,
+        code: errorCode,
+        remainingAttempts: fail.remainingAttempts,
+      });
+      return false;
+    }
+    res.status(403).json({
+      error: errorMessage,
+      code: errorCode,
+    });
+    return false;
+  }
+  if (enforceRateLimit) clearAttempts(bucketKey);
+  return true;
 }
 
 async function verifyLeaderOrAiManagerPassword(candidate, targetLeaderId, accounts = []) {
@@ -5605,21 +6053,29 @@ function getOwnedEmbajadoresForVendedor(session, allReferrers = []) {
   );
 }
 
-function leadBelongsToVendedor(lead, session, linkedReferrer, allReferrers = []) {
+function leadBelongsToVendedor(lead, session, linkedReferrer, allReferrers = [], lookupIndex = null) {
   if (!lead || !session) return false;
   const sessionTag = normalizeReferralCode(session.tag);
   const leadCode = normalizeReferralCode(lead.referralCode);
 
   // If lead is attributed to a specific Embajador, that Embajador's CURRENT ownerVendedorAccountId is authoritative
-  if (Array.isArray(allReferrers) && (lead.referrerId || leadCode)) {
-    const matchedEmbajador =
-      allReferrers.find(
-        (r) =>
-          r &&
-          r.partnerType === 'embajador' &&
-          ((lead.referrerId && r.id === lead.referrerId) ||
-            (leadCode && r.code && normalizeReferralCode(r.code) === leadCode))
-      ) || null;
+  if (lead.referrerId || leadCode) {
+    let matchedEmbajador = null;
+    if (lookupIndex) {
+      matchedEmbajador =
+        (lead.referrerId && lookupIndex.embajadorById.get(lead.referrerId)) ||
+        (leadCode && lookupIndex.embajadorByCode.get(leadCode)) ||
+        null;
+    } else if (Array.isArray(allReferrers)) {
+      matchedEmbajador =
+        allReferrers.find(
+          (r) =>
+            r &&
+            r.partnerType === 'embajador' &&
+            ((lead.referrerId && r.id === lead.referrerId) ||
+              (leadCode && r.code && normalizeReferralCode(r.code) === leadCode))
+        ) || null;
+    }
     if (matchedEmbajador) {
       return Boolean(session.userId && matchedEmbajador.ownerVendedorAccountId === session.userId);
     }
@@ -5630,7 +6086,9 @@ function leadBelongsToVendedor(lead, session, linkedReferrer, allReferrers = [])
   if (session.userId && lead.ownerVendedorAccountId && lead.ownerVendedorAccountId === session.userId) {
     return true;
   }
-  const ownedEmbajadores = getOwnedEmbajadoresForVendedor(session, allReferrers);
+  const ownedEmbajadores = lookupIndex
+    ? (session.userId && lookupIndex.embajadoresByOwnerId.get(session.userId)) || []
+    : getOwnedEmbajadoresForVendedor(session, allReferrers);
   for (const emb of ownedEmbajadores) {
     if (lead.referrerId && lead.referrerId === emb.id) return true;
     if (leadCode && emb.code && leadCode === emb.code) return true;
@@ -5651,18 +6109,6 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   const normalizedGifts = Array.isArray(store.gifts)
     ? store.gifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY))
     : [];
-  const normalizedReferrers = Array.isArray(store.referrers)
-    ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
-    : [];
-  const normalizedLeads = Array.isArray(store.leads)
-    ? store.leads.map(normalizeLeadRecord)
-    : [];
-  const normalizedEvents = Array.isArray(store.events)
-    ? store.events.map(normalizeEventRecord).filter(Boolean)
-    : [];
-  const normalizedVisitLog = Array.isArray(store.visitLog)
-    ? store.visitLog.map(normalizeVisitEvent).filter(Boolean)
-    : [];
   const defaultRandomize =
     typeof store.settings?.randomizeGifts === 'boolean' ? store.settings.randomizeGifts : true;
   const referralPrizeRule = sanitizeReferralPrizeRule(
@@ -5673,37 +6119,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     store.settings?.processControls,
     DEFAULT_PROCESS_CONTROLS
   );
-
-  // Enrich referrers with resolved leaderAccountId, leaderName, leaderRole & ownerVendedor details for consistent UI display
-  const enrichedReferrers = normalizedReferrers.map((r) => {
-    const resolvedLeaderId = getEffectiveReferrerLeaderId(r, accounts);
-    const leaderAcc = resolvedLeaderId
-      ? accounts.find((a) => a && a.id === resolvedLeaderId) || null
-      : null;
-    const leaderRole =
-      leaderAcc && (leaderAcc.role === 'lider' || leaderAcc.role === 'admin')
-        ? leaderAcc.role
-        : null;
-    const ownerVendedorAcc =
-      r.ownerVendedorAccountId
-        ? accounts.find((a) => a && a.id === r.ownerVendedorAccountId) || null
-        : r.ownerVendedorTag
-          ? accounts.find(
-              (a) =>
-                a &&
-                a.role === 'vendedor' &&
-                normalizeReferralCode(a.tag) === normalizeReferralCode(r.ownerVendedorTag)
-            ) || null
-          : null;
-    return {
-      ...r,
-      ownerVendedorName: r.ownerVendedorName || ownerVendedorAcc?.displayName || null,
-      ownerVendedorTag: r.ownerVendedorTag || ownerVendedorAcc?.tag || null,
-      leaderAccountId: resolvedLeaderId,
-      leaderName: r.leaderName || leaderAcc?.displayName || getLeaderNameById(resolvedLeaderId, accounts),
-      leaderRole,
-    };
-  });
+  const scopedProcessControls = sanitizeProcessControlsForRole(processControls, session);
 
   if (!isAuthed) {
     return {
@@ -5711,7 +6127,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         ...store.settings,
         randomizeGifts: defaultRandomize,
         referralPrizeRule,
-        processControls,
+        processControls: scopedProcessControls,
         pinCode: '',
       },
       gifts: normalizedGifts,
@@ -5724,54 +6140,109 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     };
   }
 
+  const normalizedReferrers = Array.isArray(store.referrers)
+    ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+    : [];
+  const normalizedLeads = Array.isArray(store.leads)
+    ? store.leads.map(normalizeLeadRecord)
+    : [];
+  const normalizedEvents = Array.isArray(store.events)
+    ? store.events.map(normalizeEventRecord).filter(Boolean)
+    : [];
+  const normalizedVisitLog = Array.isArray(store.visitLog)
+    ? store.visitLog.map(normalizeVisitEvent).filter(Boolean)
+    : [];
+
+  // Build O(1) lookup index ONCE for all referrer/lead/event/QR/account/alert/log enrichments
+  const lookupIndex = buildLookupIndex({
+    accounts,
+    referrers: normalizedReferrers,
+    leads: normalizedLeads,
+    events: normalizedEvents,
+  });
+
+  // Enrich referrers with resolved leaderAccountId, leaderName, leaderRole & ownerVendedor details in O(R)
+  const enrichedReferrers = normalizedReferrers.map((r) => {
+    const resolvedLeaderId = getEffectiveReferrerLeaderId(r, accounts, lookupIndex);
+    const leaderAcc = resolvedLeaderId ? lookupIndex.accountsById.get(resolvedLeaderId) || null : null;
+    const leaderRole =
+      leaderAcc && (leaderAcc.role === 'lider' || leaderAcc.role === 'admin')
+        ? leaderAcc.role
+        : null;
+    const normOwnerTag = r.ownerVendedorTag ? normalizeReferralCode(r.ownerVendedorTag) : null;
+    const ownerVendedorAcc = r.ownerVendedorAccountId
+      ? lookupIndex.accountsById.get(r.ownerVendedorAccountId) || null
+      : normOwnerTag
+        ? lookupIndex.vendedorByTag.get(normOwnerTag) || null
+        : null;
+    return {
+      ...r,
+      ownerVendedorName: r.ownerVendedorName || ownerVendedorAcc?.displayName || null,
+      ownerVendedorTag: r.ownerVendedorTag || ownerVendedorAcc?.tag || null,
+      leaderAccountId: resolvedLeaderId,
+      leaderName:
+        r.leaderName || leaderAcc?.displayName || getLeaderNameById(resolvedLeaderId, accounts, lookupIndex),
+      leaderRole,
+    };
+  });
+
+  // Update referrer maps in lookupIndex with enriched referrers so downstream lookups see enriched leaderAccountId
+  const enrichedIndex = buildLookupIndex({
+    accounts,
+    referrers: enrichedReferrers,
+    leads: normalizedLeads,
+    events: normalizedEvents,
+  });
+
   if (role === 'telemarketing') {
     const teleLeaderId =
       typeof session.leaderAccountId === 'string' && session.leaderAccountId.trim()
         ? session.leaderAccountId.trim()
         : null;
-    const scopedLeads = normalizedLeads.filter((l) => {
-      if (l.callOutcome !== 'pending' && l.callOutcome !== 'not_scheduled') return false;
-      if (!teleLeaderId) return true;
-      return getEffectiveLeadLeaderId(l, accounts, enrichedReferrers) === teleLeaderId;
-    });
+    const queueLeads = [];
+    for (const l of normalizedLeads) {
+      if (l.callOutcome !== 'pending' && l.callOutcome !== 'not_scheduled') continue;
+      const effectiveLeaderId = getEffectiveLeadLeaderId(l, accounts, enrichedReferrers, enrichedIndex);
+      if (teleLeaderId && effectiveLeaderId !== teleLeaderId) continue;
+      queueLeads.push({
+        id: l.id,
+        name: l.name,
+        phone: l.phone,
+        address: l.address || '',
+        claimCode: l.claimCode,
+        referralCode: l.referralCode ?? null,
+        referrerId: l.referrerId ?? null,
+        referrerName: l.referrerName ?? null,
+        leaderAccountId: effectiveLeaderId,
+        ownerVendedorAccountId: l.ownerVendedorAccountId ?? null,
+        leadSourceType: l.leadSourceType || 'general',
+        eventId: l.eventId ?? null,
+        eventName: l.eventName ?? null,
+        appointmentDate: l.appointmentDate ?? null,
+        appointmentSlot: l.appointmentSlot ?? null,
+        appointmentTime: l.appointmentTime ?? null,
+        scheduledInHot: Boolean(l.scheduledInHot),
+        createdAt: l.createdAt,
+        giftId: l.giftId ?? null,
+        giftName: l.giftName ?? null,
+        giftVisualKey: l.giftVisualKey ?? null,
+        notes: l.notes || '',
+        qualification: l.qualification ?? null,
+        called: l.called,
+        calledAt: l.calledAt ?? null,
+        calledBy: l.calledBy ?? null,
+        callOutcome: l.callOutcome,
+        reposoReason: l.reposoReason ?? null,
+        reposoHistory: Array.isArray(l.reposoHistory) ? l.reposoHistory : [],
+      });
+    }
     const scopedReferrers = teleLeaderId
-      ? enrichedReferrers.filter((r) => getEffectiveReferrerLeaderId(r, accounts) === teleLeaderId)
+      ? enrichedReferrers.filter((r) => r.leaderAccountId === teleLeaderId)
       : enrichedReferrers;
     const scopedEvents = teleLeaderId
-      ? normalizedEvents.filter((ev) => getEffectiveEventLeaderId(ev, accounts) === teleLeaderId)
+      ? normalizedEvents.filter((ev) => getEffectiveEventLeaderId(ev, accounts, enrichedIndex) === teleLeaderId)
       : normalizedEvents;
 
-    const queueLeads = scopedLeads.map((l) => ({
-      id: l.id,
-      name: l.name,
-      phone: l.phone,
-      address: l.address || '',
-      claimCode: l.claimCode,
-      referralCode: l.referralCode ?? null,
-      referrerId: l.referrerId ?? null,
-      referrerName: l.referrerName ?? null,
-      leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
-      ownerVendedorAccountId: l.ownerVendedorAccountId ?? null,
-      leadSourceType: l.leadSourceType || 'general',
-      eventId: l.eventId ?? null,
-      eventName: l.eventName ?? null,
-      appointmentDate: l.appointmentDate ?? null,
-      appointmentSlot: l.appointmentSlot ?? null,
-      appointmentTime: l.appointmentTime ?? null,
-      scheduledInHot: Boolean(l.scheduledInHot),
-      createdAt: l.createdAt,
-      giftId: l.giftId ?? null,
-      giftName: l.giftName ?? null,
-      giftVisualKey: l.giftVisualKey ?? null,
-      notes: l.notes || '',
-      qualification: l.qualification ?? null,
-      called: l.called,
-      calledAt: l.calledAt ?? null,
-      calledBy: l.calledBy ?? null,
-      callOutcome: l.callOutcome,
-      reposoReason: l.reposoReason ?? null,
-      reposoHistory: Array.isArray(l.reposoHistory) ? l.reposoHistory : [],
-    }));
     return {
       settings: {
         advisorName: store.settings.advisorName,
@@ -5780,7 +6251,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         defaultTicketAmount: 0,
         requirePin: false,
         pinCode: '',
-        processControls,
+        processControls: scopedProcessControls,
       },
       gifts: [],
       leads: queueLeads,
@@ -5814,29 +6285,32 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
 
   if (role === 'vendedor') {
     const sessionTag = normalizeReferralCode(session.tag);
-    const vendedorAccount = accounts.find((a) => a && a.id === session.userId) || null;
+    const vendedorAccount = (session.userId && enrichedIndex.accountsById.get(session.userId)) || null;
     const vendedorLeaderId = vendedorAccount
-      ? getEffectiveAccountLeaderId(vendedorAccount, accounts)
-      : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts);
+      ? getEffectiveAccountLeaderId(vendedorAccount, accounts, enrichedIndex)
+      : session.leaderAccountId || resolveDefaultLegacyLeaderId(accounts, enrichedIndex);
     const linkedReferrer =
-      enrichedReferrers.find(
-        (r) =>
-          r.partnerType !== 'embajador' &&
-          ((session.userId && r.accountId === session.userId) || (sessionTag && r.code === sessionTag))
-      ) || null;
-    const ownedEmbajadores = getOwnedEmbajadoresForVendedor(session, enrichedReferrers);
+      (session.userId && enrichedIndex.nonEmbajadorRefByAccountId.get(session.userId)) ||
+      (sessionTag && enrichedIndex.nonEmbajadorRefByCode.get(sessionTag)) ||
+      null;
+    const ownedEmbajadores =
+      (session.userId && enrichedIndex.embajadoresByOwnerId.get(session.userId)) || [];
     const ownedEmbajadorIds = new Set(ownedEmbajadores.map((e) => e.id));
     const ownedEmbajadorCodes = new Set(ownedEmbajadores.map((e) => e.code));
     const vendedorReferrers = linkedReferrer
       ? [linkedReferrer, ...ownedEmbajadores.filter((e) => e.id !== linkedReferrer.id)]
       : ownedEmbajadores;
 
-    const ownLeads = normalizedLeads
-      .filter((l) => leadBelongsToVendedor(l, session, linkedReferrer, enrichedReferrers))
-      .map((l) => ({
+    const ownLeads = [];
+    for (const l of normalizedLeads) {
+      if (!leadBelongsToVendedor(l, session, linkedReferrer, enrichedReferrers, enrichedIndex)) {
+        continue;
+      }
+      ownLeads.push({
         ...l,
-        leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
-      }));
+        leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers, enrichedIndex),
+      });
+    }
     const ownQrs = (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter((qr) => {
       const qrCodeNorm = normalizeReferralCode(qr.referralCode);
       return (
@@ -5857,7 +6331,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     const leaderActiveEvents = normalizedEvents.filter(
       (ev) =>
         ev.active !== false &&
-        (!vendedorLeaderId || getEffectiveEventLeaderId(ev, accounts) === vendedorLeaderId)
+        (!vendedorLeaderId || getEffectiveEventLeaderId(ev, accounts, enrichedIndex) === vendedorLeaderId)
     );
 
     return {
@@ -5869,7 +6343,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         requirePin: false,
         pinCode: '',
         referralPrizeRule,
-        processControls,
+        processControls: scopedProcessControls,
       },
       gifts: normalizedGifts.filter((g) => g.active),
       leads: ownLeads,
@@ -5896,14 +6370,14 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
 
   const enrichedLeads = normalizedLeads.map((l) => ({
     ...l,
-    leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers),
+    leaderAccountId: getEffectiveLeadLeaderId(l, accounts, enrichedReferrers, enrichedIndex),
   }));
   const enrichedEvents = normalizedEvents.map((ev) => {
-    const resolvedLeaderId = getEffectiveEventLeaderId(ev, accounts);
+    const resolvedLeaderId = getEffectiveEventLeaderId(ev, accounts, enrichedIndex);
     return {
       ...ev,
       leaderAccountId: resolvedLeaderId,
-      leaderName: ev.leaderName || getLeaderNameById(resolvedLeaderId, accounts),
+      leaderName: ev.leaderName || getLeaderNameById(resolvedLeaderId, accounts, enrichedIndex),
     };
   });
 
@@ -5913,7 +6387,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         ...store.settings,
         randomizeGifts: defaultRandomize,
         referralPrizeRule,
-        processControls,
+        processControls: scopedProcessControls,
         pinCode: '',
       },
       gifts: normalizedGifts,
@@ -5932,12 +6406,13 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
           enrichedReferrers,
           accounts,
           authorizedLeaderCreatorIds,
-          authorizedCrossDistribuidorTransferIds
+          authorizedCrossDistribuidorTransferIds,
+          enrichedIndex
         )
       ),
       visitLog: normalizedVisitLog,
-      securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
-      activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store),
+      securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store, enrichedIndex),
+      activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store, enrichedIndex),
       role: 'ai_manager',
     };
   }
@@ -5946,7 +6421,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   // - Default: scope ALL operational records to session.userId
   // - When a Propietario ('lider') is explicitly authorized by AI Manager for cross-Distribuidor transfers:
   //   scope to { session.userId, ...eligibleSupervisedDistribuidorIds } (NEVER other Propietarios or AI Manager!)
-  const leaderId = session?.userId ? String(session.userId) : resolveDefaultLegacyLeaderId(accounts);
+  const leaderId = session?.userId
+    ? String(session.userId)
+    : resolveDefaultLegacyLeaderId(accounts, enrichedIndex);
   const canCrossDist =
     effectiveRole === 'lider' &&
     Boolean(leaderId) &&
@@ -5959,7 +6436,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         : null;
 
   const leaderReferrers = eligibleOrgIds
-    ? enrichedReferrers.filter((r) => eligibleOrgIds.has(getEffectiveReferrerLeaderId(r, accounts)))
+    ? enrichedReferrers.filter((r) => eligibleOrgIds.has(r.leaderAccountId))
     : enrichedReferrers;
   const leaderReferrerIds = new Set(leaderReferrers.map((r) => r.id));
   const leaderReferrerCodes = new Set(
@@ -5974,7 +6451,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     : enrichedEvents;
   const leaderQrs = eligibleOrgIds
     ? (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter((qr) =>
-        eligibleOrgIds.has(getEffectiveQrLeaderId(qr, accounts, enrichedReferrers))
+        eligibleOrgIds.has(getEffectiveQrLeaderId(qr, accounts, enrichedReferrers, enrichedIndex))
       )
     : Array.isArray(store.qrHistory)
       ? store.qrHistory
@@ -5992,7 +6469,7 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       ...store.settings,
       randomizeGifts: defaultRandomize,
       referralPrizeRule,
-      processControls,
+      processControls: scopedProcessControls,
       pinCode: '',
     },
     gifts: normalizedGifts,
@@ -6011,12 +6488,13 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         enrichedReferrers,
         accounts,
         authorizedLeaderCreatorIds,
-        authorizedCrossDistribuidorTransferIds
+        authorizedCrossDistribuidorTransferIds,
+        enrichedIndex
       )
     ),
     visitLog: leaderVisits,
-    securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
-    activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store),
+    securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store, enrichedIndex),
+    activityLogs: filterActivityLogsForRole(getActiveActivityLogs(store), session, accounts, store, enrichedIndex),
     role: effectiveRole,
   };
 }
@@ -6031,6 +6509,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
+  "media-src 'self' https: data: blob:",
   "connect-src 'self' https: ws: wss:",
   "worker-src 'self' blob:",
 ].join('; ');
@@ -6040,7 +6519,10 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Defensive HTTP security headers (applied at the very top of Express)
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
+  if (IS_VERCEL || req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -6061,7 +6543,36 @@ if (IS_VERCEL) {
   });
 }
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '2mb' }));
+
+// Global prototype-pollution & deeply-nested payload defense on parsed JSON/query
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === 'object') {
+    req.body = stripDangerousKeys(req.body);
+  }
+  if (req.query && typeof req.query === 'object') {
+    req.query = stripDangerousKeys(req.query);
+  }
+  next();
+});
+
+// Clean JSON error handling for oversized or malformed request bodies
+app.use((err, _req, res, next) => {
+  if (!err) return next();
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    return res.status(413).json({
+      error: 'La solicitud excede el tamaño máximo permitido (2 MB).',
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({
+      error: 'El cuerpo JSON de la solicitud es inválido.',
+      code: 'INVALID_JSON',
+    });
+  }
+  return next(err);
+});
 
 app.use('/api', (_req, res, next) => {
   applyNoStoreHeaders(res);
@@ -7137,10 +7648,18 @@ async function handleGetAccounts(req, res) {
       authCrossDistIds,
       authCreatorIds
     );
+    const lookupIndex = buildLookupIndex({ accounts, referrers: store.referrers || [] });
     return res.json({
       ok: true,
       accounts: visibleAccounts.map((a) =>
-        sanitizeAccountForClient(a, store.referrers, accounts, authCreatorIds, authCrossDistIds)
+        sanitizeAccountForClient(
+          a,
+          store.referrers,
+          accounts,
+          authCreatorIds,
+          authCrossDistIds,
+          lookupIndex
+        )
       ),
     });
   } catch (err) {
@@ -8074,20 +8593,31 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
             code: 'ADMIN_PASSWORD_REQUIRED',
           });
         }
-        const okPass = await verifyLeaderOrAiManagerPassword(
-          candidatePwd,
-          req.dsbSession.userId,
-          accounts
-        );
-        if (!okPass) {
-          return res.status(403).json({
-            error: 'Contraseña de Propietario incorrecta.',
-            code: 'INVALID_ADMIN_PASSWORD',
-          });
-        }
+        const okPass = await verifyLeaderPasswordWithRateLimit(req, res, {
+          candidatePassword: candidatePwd,
+          targetLeaderId: req.dsbSession.userId,
+          accounts,
+          scope: 'admin_action',
+          errorMessage: 'Contraseña de Propietario incorrecta.',
+          errorCode: 'INVALID_ADMIN_PASSWORD',
+        });
+        if (!okPass) return;
       } else if (!isAiManager) {
         if (typeof currentPassword !== 'string' || !currentPassword) {
           return res.status(400).json({ error: 'Debes ingresar la contraseña actual de la cuenta.' });
+        }
+        const enforceRateLimit = shouldEnforceAuthRateLimit(req);
+        const pwdBucketKey = getBucketKey(req, 'account_password_change');
+        if (enforceRateLimit) {
+          const status = checkRateLimit(pwdBucketKey);
+          if (status.locked) {
+            return res.status(429).json({
+              error: `Cambio de contraseña bloqueado temporalmente (${status.retryAfterSeconds}s).`,
+              locked: true,
+              retryAfterSeconds: status.retryAfterSeconds,
+              remainingAttempts: 0,
+            });
+          }
         }
         const currentMatches = await verifyStoredSecret(
           currentPassword,
@@ -8095,10 +8625,22 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           target.passwordSalt
         );
         if (!currentMatches) {
+          if (enforceRateLimit) {
+            const fail = recordFailedAttempt(pwdBucketKey);
+            return res.status(fail.locked ? 429 : 403).json({
+              error: fail.locked
+                ? 'Contraseña actual incorrecta. Bloqueo preventivo activado por 15 minutos.'
+                : 'La contraseña actual ingresada para esta cuenta es incorrecta.',
+              locked: fail.locked,
+              retryAfterSeconds: fail.retryAfterSeconds,
+              remainingAttempts: fail.remainingAttempts,
+            });
+          }
           return res.status(403).json({
             error: 'La contraseña actual ingresada para esta cuenta es incorrecta.',
           });
         }
+        if (enforceRateLimit) clearAttempts(pwdBucketKey);
       }
 
       const hashed = hashSecret(newPassword);
@@ -11365,6 +11907,8 @@ app.patch('/api/leads/:id', async (req, res) => {
           if (!role && sanitizedIncomingQual) {
             delete sanitizedIncomingQual.appointmentTime;
             delete sanitizedIncomingQual.scheduledInHot;
+            delete sanitizedIncomingQual.reposoReason;
+            delete sanitizedIncomingQual.reposoHistory;
           }
           const existingReposoReason = next.reposoReason ?? next.qualification?.reposoReason ?? null;
           const existingReposoHistory =
@@ -12363,18 +12907,16 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         const bodyPassword =
           typeof req.body?.adminPassword === 'string' ? req.body.adminPassword : '';
         const candidatePassword = bodyPassword || headerPassword;
-        const okPassword = await verifyLeaderOrAiManagerPassword(
+        const roleLabel = req.dsbSession.role === 'lider' ? 'Propietario' : 'Distribuidor';
+        const okPassword = await verifyLeaderPasswordWithRateLimit(req, res, {
           candidatePassword,
-          req.dsbSession.userId,
-          accounts
-        );
-        if (!okPassword) {
-          const roleLabel = req.dsbSession.role === 'lider' ? 'Propietario' : 'Distribuidor';
-          return res.status(403).json({
-            error: `Se requiere tu contraseña de ${roleLabel} o la del AI Manager para eliminar este prospecto.`,
-            code: 'ADMIN_PASSWORD_REQUIRED',
-          });
-        }
+          targetLeaderId: req.dsbSession.userId,
+          accounts,
+          scope: 'admin_action',
+          errorMessage: `Se requiere tu contraseña de ${roleLabel} o la del AI Manager para eliminar este prospecto.`,
+          errorCode: 'ADMIN_PASSWORD_REQUIRED',
+        });
+        if (!okPassword) return;
       }
 
       const deleteRoleLabel = getRoleDisplayLabelEs(req.dsbSession.role);
@@ -12453,21 +12995,29 @@ app.post('/api/gifts', requireAdminRole, async (req, res) => {
   if (cleanName.length < 2) {
     return res.status(400).json({ error: 'El nombre del regalo es obligatorio.' });
   }
+  const giftImageCheck = sanitizeGiftImageUrl(customImageUrl);
+  if (!giftImageCheck.ok) {
+    return res.status(400).json({ error: giftImageCheck.error });
+  }
+  const safeAccentColor =
+    typeof accentColor === 'string' && HEX_COLOR_RE.test(accentColor.trim())
+      ? accentColor.trim()
+      : '#C88A2B';
 
   return withStoreMutationLock(async () => {
     try {
       const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
       const newGift = {
         id: generateId('gift'),
-        name: cleanName,
-        subtitle: typeof subtitle === 'string' && subtitle.trim() ? subtitle.trim() : 'Obsequio exclusivo Show de Cocina.',
-        usageTip: typeof usageTip === 'string' ? usageTip.trim() : '',
-        tag: typeof tag === 'string' && tag.trim() ? tag.trim() : 'Edición Especial',
+        name: cleanName.slice(0, 140),
+        subtitle: typeof subtitle === 'string' && subtitle.trim() ? subtitle.trim().slice(0, 300) : 'Obsequio exclusivo Show de Cocina.',
+        usageTip: typeof usageTip === 'string' ? usageTip.trim().slice(0, 400) : '',
+        tag: typeof tag === 'string' && tag.trim() ? tag.trim().slice(0, 80) : 'Edición Especial',
         visualKey: VALID_VISUAL_KEYS.has(visualKey) ? visualKey : 'pot',
-        customImageUrl: typeof customImageUrl === 'string' && customImageUrl.trim() ? customImageUrl.trim() : undefined,
-        accentColor: typeof accentColor === 'string' && accentColor.trim() ? accentColor.trim() : '#C88A2B',
+        customImageUrl: giftImageCheck.value,
+        accentColor: safeAccentColor,
         active: active !== false,
-        stockLabel: typeof stockLabel === 'string' && stockLabel.trim() ? stockLabel.trim() : 'Disponible',
+        stockLabel: typeof stockLabel === 'string' && stockLabel.trim() ? stockLabel.trim().slice(0, 80) : 'Disponible',
         probability: sanitizeGiftProbability(probability, DEFAULT_GIFT_PROBABILITY),
       };
 
@@ -12533,13 +13083,20 @@ app.patch('/api/gifts/probabilities', requireAdminRole, async (req, res) => {
   const updatesById = new Map();
 
   if (Array.isArray(giftsInput)) {
+    if (giftsInput.length > 200) {
+      return res.status(400).json({ error: 'Demasiados regalos en una sola actualización (máximo 200).' });
+    }
     for (const entry of giftsInput) {
       if (entry && typeof entry.id === 'string' && entry.id.trim()) {
         updatesById.set(entry.id.trim(), entry.probability);
       }
     }
   } else if (probsInput && typeof probsInput === 'object' && !Array.isArray(probsInput)) {
-    for (const [id, prob] of Object.entries(probsInput)) {
+    const entries = Object.entries(probsInput);
+    if (entries.length > 200) {
+      return res.status(400).json({ error: 'Demasiados regalos en una sola actualización (máximo 200).' });
+    }
+    for (const [id, prob] of entries) {
       if (typeof id === 'string' && id.trim()) {
         updatesById.set(id.trim(), prob);
       }
@@ -12648,32 +13205,36 @@ app.patch('/api/gifts/:id', requireAdminRole, async (req, res) => {
           ? sanitizeGiftProbability(updates.probability, currentProbability)
           : currentProbability;
 
+      let nextCustomImageUrl = current.customImageUrl;
+      if (updates.customImageUrl !== undefined) {
+        const giftImageCheck = sanitizeGiftImageUrl(updates.customImageUrl);
+        if (!giftImageCheck.ok) {
+          return res.status(400).json({ error: giftImageCheck.error });
+        }
+        nextCustomImageUrl = giftImageCheck.value;
+      }
+
       const nextGift = {
         ...current,
-        name: typeof updates.name === 'string' && updates.name.trim() ? updates.name.trim() : current.name,
-        subtitle: typeof updates.subtitle === 'string' ? updates.subtitle.trim() : current.subtitle,
+        name: typeof updates.name === 'string' && updates.name.trim() ? updates.name.trim().slice(0, 140) : current.name,
+        subtitle: typeof updates.subtitle === 'string' ? updates.subtitle.trim().slice(0, 300) : current.subtitle,
         usageTip:
           typeof updates.usageTip === 'string'
-            ? updates.usageTip.trim()
+            ? updates.usageTip.trim().slice(0, 400)
             : typeof current.usageTip === 'string'
               ? current.usageTip
               : '',
-        tag: typeof updates.tag === 'string' ? updates.tag.trim() : current.tag,
+        tag: typeof updates.tag === 'string' ? updates.tag.trim().slice(0, 80) : current.tag,
         visualKey: VALID_VISUAL_KEYS.has(updates.visualKey) ? updates.visualKey : current.visualKey,
-        customImageUrl:
-          updates.customImageUrl === ''
-            ? undefined
-            : typeof updates.customImageUrl === 'string'
-              ? updates.customImageUrl.trim()
-              : current.customImageUrl,
+        customImageUrl: nextCustomImageUrl,
         accentColor:
-          typeof updates.accentColor === 'string' && updates.accentColor.trim()
+          typeof updates.accentColor === 'string' && HEX_COLOR_RE.test(updates.accentColor.trim())
             ? updates.accentColor.trim()
             : current.accentColor,
         active: typeof updates.active === 'boolean' ? updates.active : current.active,
         stockLabel:
           typeof updates.stockLabel === 'string' && updates.stockLabel.trim()
-            ? updates.stockLabel.trim()
+            ? updates.stockLabel.trim().slice(0, 80)
             : current.stockLabel,
         probability: nextProbability,
       };
@@ -13705,10 +14266,15 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
   applyNoStoreHeaders(res);
   try {
     const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+    const lookupIndex = buildLookupIndex({ accounts });
     let referrers = Array.isArray(store.referrers)
       ? store.referrers.map(normalizeReferrerRecord).filter(Boolean).map((r) => {
-          const lid = getEffectiveReferrerLeaderId(r, accounts);
-          return { ...r, leaderAccountId: lid, leaderName: r.leaderName || getLeaderNameById(lid, accounts) };
+          const lid = getEffectiveReferrerLeaderId(r, accounts, lookupIndex);
+          return {
+            ...r,
+            leaderAccountId: lid,
+            leaderName: r.leaderName || getLeaderNameById(lid, accounts, lookupIndex),
+          };
         })
       : [];
     if (req.dsbSession?.role === 'vendedor') {
@@ -16359,6 +16925,7 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
       store.settings?.processControls,
       DEFAULT_PROCESS_CONTROLS
     );
+    const backupLookupIndex = buildLookupIndex({ accounts, referrers: normalizedReferrers });
 
     return res.json({
       exportedAt: new Date().toISOString(),
@@ -16382,7 +16949,8 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
           normalizedReferrers,
           accounts,
           processControls.authorizedLeaderCreatorIds,
-          processControls.authorizedCrossDistribuidorTransferIds
+          processControls.authorizedCrossDistribuidorTransferIds,
+          backupLookupIndex
         )
       ),
     });
@@ -17873,17 +18441,15 @@ app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
             code: 'ADMIN_PASSWORD_REQUIRED',
           });
         }
-        const okPass = await verifyLeaderOrAiManagerPassword(
+        const okPass = await verifyLeaderPasswordWithRateLimit(req, res, {
           candidatePassword,
-          session.userId,
-          accounts
-        );
-        if (!okPass) {
-          return res.status(403).json({
-            error: 'Contraseña incorrecta. Ingresa tu contraseña de Propietario o la del AI Manager.',
-            code: 'INVALID_ADMIN_PASSWORD',
-          });
-        }
+          targetLeaderId: session.userId,
+          accounts,
+          scope: 'admin_action',
+          errorMessage: 'Contraseña incorrecta. Ingresa tu contraseña de Propietario o la del AI Manager.',
+          errorCode: 'INVALID_ADMIN_PASSWORD',
+        });
+        if (!okPass) return;
       } else {
         // AI Manager: NO password required; global cross-leader migration supported
         if (cleanVendedorId) {
@@ -18719,7 +19285,15 @@ export {
   isAiManagerHiddenSecurityAlert,
   filterSecurityAlertsForRole,
   resetFraudTrackers,
+  stripDangerousKeys,
   sanitizeAvatarUrl,
+  sanitizeGiftImageUrl,
+  sanitizeQualification,
+  sanitizeProcessControlsForRole,
+  isValidQrTargetUrl,
+  signToken,
+  verifyToken,
+  buildLookupIndex,
   sanitizeEmojiInput,
   sanitizeReferralPrizeRule,
   normalizeReferrerRecord,

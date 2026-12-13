@@ -76,6 +76,23 @@ function getReposoHistory(lead: Lead): ReposoHistoryEntry[] {
   );
 }
 
+function getLatestReposoReason(lead: Lead, history?: ReposoHistoryEntry[]): string {
+  const direct = (lead.reposoReason || lead.qualification?.reposoReason || '').trim();
+  if (direct) return direct;
+  const entries = history ?? getReposoHistory(lead);
+  return (entries.length > 0 ? entries[entries.length - 1]?.reason || '' : '').trim();
+}
+
+function buildTelemarketingContactLinks(lead: Lead): { cleanTel: string; whatsappUrl?: string } {
+  const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+  const whatsappUrl = cleanTel
+    ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
+        `Hola ${lead.name}, te saludamos del equipo de Royal Prestige / Show de Cocina para coordinar tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
+      )}`
+    : undefined;
+  return { cleanTel, whatsappUrl };
+}
+
 function formatDate(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -250,11 +267,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       const address = (lead.address || '').toLowerCase();
       const claimCode = (lead.claimCode || '').toLowerCase();
       const eventName = (lead.eventName || '').toLowerCase();
-      const reposoReasonText = (
-        lead.reposoReason ||
-        lead.qualification?.reposoReason ||
-        ''
-      ).toLowerCase();
+      const reposoReasonText = getLatestReposoReason(lead).toLowerCase();
       const attr = resolveAttribution(lead);
       const sellerStr = `${attr.sellerName || ''} ${attr.code || ''}`.toLowerCase();
       return (
@@ -392,19 +405,19 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       <GlassSpotlightCard
         as="section"
         role="telemarketing"
-        className="rounded-[24px] sm:rounded-[28px] border border-[#0891B2]/25 p-3 sm:p-6 shadow-[0_18px_42px_-18px_rgba(11,79,108,0.22)]"
+        className="rounded-[18px] sm:rounded-[28px] border border-[#0891B2]/25 p-2.5 sm:p-6 shadow-[0_18px_42px_-18px_rgba(11,79,108,0.22)]"
       >
         {/* Top Tactical Cyan Accent Strip */}
         <div
           aria-hidden="true"
-          className="pointer-events-none -mx-3 -mt-3 sm:-mx-6 sm:-mt-6 mb-3.5 sm:mb-5 h-1.5"
+          className="pointer-events-none -mx-2.5 -mt-2.5 sm:-mx-6 sm:-mt-6 mb-2.5 sm:mb-5 h-1 sm:h-1.5"
           style={{ background: cyanTheme.headerStrip }}
         />
 
         {/* Tactical Cyan Glass Header Banner */}
         <div
           data-dsb-banner="cyan"
-          className="relative overflow-hidden rounded-2xl border border-[#0891B2]/25 bg-gradient-to-r from-[#0B4F6C]/10 via-white/65 to-[#06B6D4]/12 backdrop-blur-md p-3 sm:p-5"
+          className="relative overflow-hidden rounded-xl sm:rounded-2xl border border-[#0891B2]/25 bg-gradient-to-r from-[#0B4F6C]/10 via-white/65 to-[#06B6D4]/12 backdrop-blur-md p-2.5 sm:p-5"
         >
           <div
             aria-hidden="true"
@@ -414,15 +427,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
             }}
           />
 
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
-              <div className="flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#0B4F6C]/10 border border-[#0891B2]/30 shadow-[0_6px_18px_-8px_rgba(6,182,212,0.45)]">
-                <RoleSymbolSvg role="telemarketing" className="h-7 w-7 sm:h-9 sm:w-9" />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center sm:items-start gap-2 sm:gap-3 min-w-0">
+              <div className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#0B4F6C]/10 border border-[#0891B2]/30 shadow-[0_6px_18px_-8px_rgba(6,182,212,0.45)]">
+                <RoleSymbolSvg role="telemarketing" className="h-6 w-6 sm:h-9 sm:w-9" />
               </div>
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <h2 className="font-serif text-base sm:text-2xl font-bold text-[#082F40] leading-snug">
+                  <h2 className="font-serif text-[15px] sm:text-2xl font-bold text-[#082F40] leading-tight sm:leading-snug">
                     Cola de Llamadas ·{' '}
                     <span className="font-role-fraktur font-normal tracking-wide">
                       Telemarketing
@@ -435,7 +448,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     showCodename={!operatorName}
                   />
                 </div>
-                <p className="mt-1 text-xs sm:text-sm text-[#2A596D] leading-relaxed">
+                <p className="hidden sm:block mt-1 text-xs sm:text-sm text-[#2A596D] leading-relaxed">
                   Llama a cada prospecto. Si aún no agenda, márcalo en{' '}
                   <strong className="text-orange-600">Reposo (naranja)</strong> y permanecerá aquí
                   para seguimiento. Al confirmar una <strong>Cita Agendada</strong>, pasará al panel
@@ -444,21 +457,21 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-[#0891B2]/35 px-3 py-1.5 text-xs font-semibold text-[#0B4F6C] shadow-2xs">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-[#0891B2]/35 px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#0B4F6C] shadow-2xs">
                 <span className="h-2 w-2 rounded-full bg-[#06B6D4] shadow-[0_0_8px_#06B6D4]" />
                 Por llamar:{' '}
-                <strong className="text-sm font-bold text-[#07364B] tabular-nums">
+                <strong className="text-xs sm:text-sm font-bold text-[#07364B] tabular-nums">
                   {pendingCount}
                 </strong>
               </span>
               <span
                 data-preserve-surface="true"
-                className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/90 border border-orange-300/60 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs"
+                className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/90 border border-orange-300/60 px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white shadow-2xs"
               >
-                <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                <PauseCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                 En Reposo:{' '}
-                <strong className="text-sm font-bold tabular-nums">{reposoCount}</strong>
+                <strong className="text-xs sm:text-sm font-bold tabular-nums">{reposoCount}</strong>
               </span>
             </div>
           </div>
@@ -471,12 +484,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              data-preserve-surface={feedbackBanner.type === 'reposo' ? 'true' : undefined}
-              className={`mt-4 flex items-start justify-between gap-3 rounded-2xl border backdrop-blur-md px-4 py-3 text-xs font-semibold ${
+              className={`mt-2.5 sm:mt-4 flex items-start justify-between gap-2.5 sm:gap-3 rounded-xl sm:rounded-2xl border backdrop-blur-md px-3 sm:px-4 py-2 sm:py-3 text-xs font-semibold ${
                 feedbackBanner.type === 'success'
                   ? 'border-emerald-300/80 bg-emerald-50/90 text-emerald-950'
                   : feedbackBanner.type === 'reposo'
-                    ? 'border-orange-400/80 bg-orange-500/15 text-orange-700'
+                    ? 'border-orange-300/80 bg-orange-50/90 text-orange-800'
                     : 'border-rose-300/80 bg-rose-50/90 text-rose-950'
               }`}
             >
@@ -484,7 +496,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 {feedbackBanner.type === 'success' ? (
                   <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
                 ) : feedbackBanner.type === 'reposo' ? (
-                  <PauseCircle className="h-4 w-4 shrink-0 text-orange-500 mt-0.5" />
+                  <PauseCircle className="h-4 w-4 shrink-0 text-orange-600 mt-0.5" />
                 ) : (
                   <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
                 )}
@@ -503,28 +515,28 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         </AnimatePresence>
 
         {/* Search + Quick Filter Pills (Todos | Por llamar | En Reposo) */}
-        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="mt-2.5 sm:mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#0891B2]" />
+            <Search className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#0891B2]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por nombre, teléfono, evento, vendedor o Nº de orden..."
-              className="w-full min-h-[44px] rounded-xl border border-[#0891B2]/28 bg-white/72 backdrop-blur-md py-2.5 pl-10 pr-4 text-base sm:text-sm text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white/95 focus:ring-4 focus:ring-[#06B6D4]/15 focus:outline-none transition-all"
+              className="w-full min-h-[38px] sm:min-h-[44px] rounded-xl border border-[#0891B2]/28 bg-white/72 backdrop-blur-md py-1.5 sm:py-2.5 pl-9 sm:pl-10 pr-3 sm:pr-4 text-sm text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white/95 focus:ring-4 focus:ring-[#06B6D4]/15 focus:outline-none transition-all"
             />
           </div>
 
           <div
             role="group"
             aria-label="Filtrar cola de telemarketing"
-            className="inline-flex items-center gap-1.5 overflow-x-auto overscroll-x-contain max-w-full pb-0.5 sm:pb-0"
+            className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overscroll-x-contain max-w-full pb-0.5 sm:pb-0"
           >
             <button
               type="button"
               onClick={() => setQueueFilter('all')}
               data-preserve-surface={queueFilter === 'all' ? 'true' : undefined}
-              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+              className={`min-h-[32px] sm:min-h-[38px] shrink-0 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 queueFilter === 'all'
                   ? cyanTheme.activePillClass
                   : 'dsb-glass-subtle text-[#0B4F6C] hover:bg-white/85'
@@ -536,7 +548,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
               type="button"
               onClick={() => setQueueFilter('pending')}
               data-preserve-surface={queueFilter === 'pending' ? 'true' : undefined}
-              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+              className={`min-h-[32px] sm:min-h-[38px] shrink-0 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 queueFilter === 'pending'
                   ? cyanTheme.activePillClass
                   : 'dsb-glass-subtle text-[#0B4F6C] hover:bg-white/85'
@@ -547,28 +559,28 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
             <button
               type="button"
               onClick={() => setQueueFilter('reposo')}
-              data-preserve-surface="true"
-              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
+              data-preserve-surface={queueFilter === 'reposo' ? 'true' : undefined}
+              className={`min-h-[32px] sm:min-h-[38px] shrink-0 inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${
                 queueFilter === 'reposo'
                   ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white border-orange-300/70 shadow-sm'
-                  : 'bg-orange-500/15 text-orange-600 border-orange-400/50 hover:bg-orange-500/25'
+                  : 'bg-orange-50/90 text-orange-700 border-orange-300/80 hover:bg-orange-100'
               }`}
             >
-              <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+              <PauseCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
               <span>En Reposo ({reposoCount})</span>
             </button>
           </div>
         </div>
 
         {/* Leads Queue List */}
-        <div className="mt-4 sm:mt-5 space-y-3">
+        <div className="mt-2.5 sm:mt-5 space-y-2 sm:space-y-3">
           {filteredLeads.length === 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              className="dsb-glass-subtle rounded-2xl border border-dashed border-[#0891B2]/35 py-12 text-center px-4"
+              className="dsb-glass-subtle rounded-2xl border border-dashed border-[#0891B2]/35 py-9 sm:py-12 text-center px-4"
             >
-              <p className="font-serif text-lg font-semibold text-[#0B4F6C]">
+              <p className="font-serif text-base sm:text-lg font-semibold text-[#0B4F6C]">
                 {queueLeads.length === 0
                   ? '¡Cola al día! Sin prospectos pendientes por llamar'
                   : 'Sin coincidencias para este filtro o búsqueda'}
@@ -585,23 +597,13 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 const outcome: CallOutcome =
                   lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
                 const isReposo = outcome === 'not_scheduled';
-                const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
-                const whatsappUrl = cleanTel
-                  ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
-                      `Hola ${lead.name}, te saludamos del equipo de Royal Prestige / Show de Cocina para coordinar tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
-                    )}`
-                  : undefined;
+                const { cleanTel, whatsappUrl } = buildTelemarketingContactLinks(lead);
                 const attr = resolveAttribution(lead);
                 const isBusy = submittingId === lead.id;
                 const reposoHistory = getReposoHistory(lead);
                 const latestReposoEntry =
                   reposoHistory.length > 0 ? reposoHistory[reposoHistory.length - 1] : null;
-                const reposoReason = (
-                  lead.reposoReason ||
-                  lead.qualification?.reposoReason ||
-                  latestReposoEntry?.reason ||
-                  ''
-                ).trim();
+                const reposoReason = getLatestReposoReason(lead, reposoHistory);
                 const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
                 const reposoAt = latestReposoEntry?.at || lead.calledAt;
                 const historyOpen = Boolean(expandedHistoryIds[lead.id]);
@@ -614,7 +616,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, x: 24, scale: 0.97 }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    className={`relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl p-3 sm:p-4 transition-all space-y-3 ${
+                    className={`relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-[16px] sm:rounded-2xl p-2.5 sm:p-4 transition-all space-y-2 sm:space-y-3 ${
                       isReposo
                         ? 'border-2 border-orange-500/75 shadow-[0_12px_30px_-14px_rgba(234,88,12,0.42)]'
                         : 'border border-[#0891B2]/28 hover:border-[#06B6D4]/70 hover:shadow-[0_12px_28px_-12px_rgba(6,182,212,0.34)]'
@@ -637,35 +639,36 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     )}
 
                     {/* Top Attribution & Lead Info */}
-                    <div className="relative z-10 flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                          <p className="text-[15px] sm:text-base font-bold text-[#082F40] min-w-0 max-w-full break-words">
+                    <div className="relative z-10 flex flex-col lg:flex-row lg:items-start justify-between gap-2 sm:gap-3">
+                      <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                        <div className="flex flex-wrap items-center gap-1 sm:gap-2 min-w-0">
+                          <p className="text-[13.5px] sm:text-base font-bold text-[#082F40] min-w-0 max-w-full break-words leading-snug">
                             {lead.name || 'Sin nombre'}
                           </p>
                           {lead.claimCode && (
-                            <span className="max-w-full break-words rounded-md bg-[#CFFAFE]/75 border border-[#0891B2]/30 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0B4F6C]">
+                            <span className="max-w-full break-words rounded-md bg-[#CFFAFE]/75 border border-[#0891B2]/30 px-1.5 sm:px-2 py-0.5 font-mono text-[10px] sm:text-[10.5px] font-bold text-[#0B4F6C]">
                               Orden {lead.claimCode}
                             </span>
                           )}
                           {isReposo ? (
                             <span
                               data-preserve-surface="true"
-                              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/70 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-xs"
+                              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/70 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold text-white shadow-xs"
                             >
-                              <PauseCircle className="h-3 w-3 shrink-0" />
-                              En Reposo · Ya se llamó
+                              <PauseCircle className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
+                              <span className="sm:hidden">En Reposo</span>
+                              <span className="hidden sm:inline">En Reposo · Ya se llamó</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/70 bg-sky-50/90 px-2.5 py-0.5 text-[10.5px] font-bold text-sky-900">
-                              <Clock className="h-3 w-3 shrink-0 text-sky-600" />
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/70 bg-sky-50/90 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold text-sky-900">
+                              <Clock className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 text-sky-600" />
                               Por llamar
                             </span>
                           )}
                           {attr.sellerName || attr.code ? (
                             <>
                               <span
-                                className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1 sm:gap-1.5 rounded-full border pl-1 pr-2 sm:pr-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold shadow-2xs ${
                                   attr.isEmbajador
                                     ? 'border-[#C8A85B]/75 bg-[#FFF4DC] text-[#6B3F0E]'
                                     : 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
@@ -690,7 +693,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               </span>
                               {attr.isEmbajador && attr.linkedOwner && (
                                 <span
-                                  className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold shadow-2xs ${
+                                  className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold shadow-2xs ${
                                     attr.linkedOwner.kind === 'vendedor'
                                       ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
                                       : attr.linkedOwner.kind === 'lider'
@@ -707,32 +710,32 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               )}
                             </>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/75 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-slate-600">
                               Orgánico
                             </span>
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-[#1E4455] min-w-0">
-                          <span className="font-mono text-sm font-bold text-[#0B4F6C] tabular-nums break-all">
+                        <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 sm:gap-y-1.5 text-[11px] sm:text-sm text-[#1E4455] min-w-0">
+                          <span className="font-mono text-xs sm:text-sm font-bold text-[#0B4F6C] tabular-nums break-all">
                             {lead.phone || 'Sin teléfono'}
                           </span>
 
                           {lead.giftName && (
-                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold text-[#0B4F6C]">
-                              <Gift className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#0B4F6C]">
+                              <Gift className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[#0891B2]" />
                               <span className="min-w-0 break-words">{lead.giftName}</span>
                             </span>
                           )}
 
                           {lead.createdAt && (
-                            <span className="text-xs text-[#4C7385]">
+                            <span className="text-[11px] sm:text-xs text-[#4C7385]">
                               {formatDate(lead.createdAt)}
                             </span>
                           )}
 
                           {isReposo && lead.calledAt && (
-                            <span className="text-[11px] font-semibold text-orange-600">
+                            <span className="text-[10.5px] sm:text-[11px] font-semibold text-orange-600">
                               Última llamada: {formatDate(lead.calledAt)}
                               {lead.calledBy ? ` · ${lead.calledBy}` : ''}
                             </span>
@@ -740,7 +743,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                         </div>
 
                         {lead.address && (
-                          <p className="flex items-start gap-1.5 w-full min-w-0 text-xs text-[#31596B]">
+                          <p className="flex items-start gap-1.5 w-full min-w-0 text-[11px] sm:text-xs text-[#31596B]">
                             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0891B2] mt-0.5" />
                             <span className="break-words min-w-0">{lead.address}</span>
                           </p>
@@ -748,15 +751,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
 
                         {/* Prominent Recorded Motivo de Reposo + Expandable History on Reposo Cards */}
                         {isReposo && reposoReason && (
-                          <div className="rounded-xl border border-orange-300/90 bg-orange-50/90 px-3 py-2.5 text-xs text-orange-950 space-y-1.5 min-w-0 max-w-full shadow-2xs">
+                          <div className="rounded-xl border border-orange-300/90 bg-orange-50/90 px-2.5 sm:px-3 py-2 sm:py-2.5 text-xs text-orange-950 space-y-1.5 min-w-0 max-w-full shadow-2xs">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-orange-800">
+                                <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wide text-orange-800">
                                   <StickyNote className="h-3.5 w-3.5 shrink-0 text-orange-600" />
                                   Motivo de Reposo
                                 </span>
                                 {(reposoBy || reposoAt) && (
-                                  <span className="text-[11px] font-medium text-orange-700">
+                                  <span className="text-[10.5px] sm:text-[11px] font-medium text-orange-700">
                                     {reposoBy ? `por ${reposoBy}` : ''}
                                     {reposoBy && reposoAt ? ' · ' : ''}
                                     {reposoAt ? formatDate(reposoAt) : ''}
@@ -832,13 +835,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           hideReposoNote={isReposo && Boolean(reposoReason)}
                         />
 
-                        {/* Quick Contact Bar: Llamar · WhatsApp · Ubicación (Google Maps / Waze) */}
-                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
+                        {/* Desktop Quick Contact Bar (sm:+ preserved intact) */}
+                        <div className="hidden sm:flex flex-wrap items-center gap-2 pt-1">
                           <a
                             href={cleanTel ? `tel:${cleanTel}` : undefined}
-                            className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-[#0891B2]/35 bg-[#CFFAFE]/60 px-3 py-1.5 text-xs font-bold text-[#0B4F6C] hover:bg-[#CFFAFE] transition-colors ${
-                              whatsappUrl ? '' : 'col-span-2 sm:col-span-1'
-                            }`}
+                            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#0891B2]/35 bg-[#CFFAFE]/60 px-3 py-1.5 text-xs font-bold text-[#0B4F6C] hover:bg-[#CFFAFE] transition-colors"
                           >
                             <Phone className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
                             <span>Llamar</span>
@@ -848,7 +849,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               href={whatsappUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-300/80 bg-emerald-50/90 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                              className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/80 bg-emerald-50/90 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
                             >
                               <MessageCircle className="h-3.5 w-3.5 shrink-0" />
                               <span>WhatsApp</span>
@@ -858,19 +859,91 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             address={lead.address}
                             coords={lead.qualification?.addressCoords}
                             size="md"
-                            className="col-span-2 sm:col-span-1 w-full sm:w-auto [&>button]:w-full sm:[&>button]:w-auto"
                           />
                         </div>
                       </div>
 
-                      {/* Two Telemarketing Disposition Buttons */}
-                      <div className="grid grid-cols-2 lg:flex lg:flex-col items-stretch gap-2 w-full lg:w-[215px] shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
+                      {/* Mobile 1-Row Thumb-Reachable Action Bar: Llamar + WhatsApp + Mapa + Agendar cita + En reposo */}
+                      <div className="flex sm:hidden items-center gap-1.5 w-full pt-2 border-t border-[#0891B2]/18 min-w-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {cleanTel && (
+                            <a
+                              href={`tel:${cleanTel}`}
+                              aria-label={`Llamar a ${lead.name}`}
+                              title={`Llamar: ${lead.phone}`}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#0891B2]/35 bg-[#CFFAFE]/60 text-[#0B4F6C] hover:bg-[#CFFAFE] active:scale-95 transition-all"
+                            >
+                              <Phone className="h-3.5 w-3.5 text-[#0891B2]" />
+                            </a>
+                          )}
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`WhatsApp a ${lead.name}`}
+                              title="Enviar WhatsApp"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-300/80 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100 active:scale-95 transition-all"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                          <LocationNavMenu
+                            address={lead.address}
+                            coords={lead.qualification?.addressCoords}
+                            size="sm"
+                            className="!h-8 !w-8 !min-h-0 !p-0 !rounded-full [&>button]:!h-8 [&>button]:!w-8 [&>button]:!min-h-0 [&>button]:!p-0 [&>button]:!rounded-full [&_span]:hidden shrink-0"
+                          />
+                        </div>
+
+                        <div className="flex flex-1 items-center gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            disabled={Boolean(submittingId)}
+                            data-preserve-surface="true"
+                            onClick={() => handleOpenScheduleModal(lead)}
+                            className="inline-flex min-h-[36px] flex-1 min-w-0 items-center justify-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white whitespace-nowrap shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {isBusy ? '...' : 'Agendar cita'}
+                            </span>
+                          </button>
+
+                          {isReposo ? (
+                            <button
+                              type="button"
+                              disabled={Boolean(submittingId)}
+                              onClick={() => handleOpenReposoModal(lead)}
+                              title="Registrar un nuevo intento de llamada / actualizar motivo de Reposo"
+                              className="inline-flex min-h-[36px] flex-1 min-w-0 items-center justify-center gap-1 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-2 py-1 text-[11px] font-bold text-orange-800 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">En reposo</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(submittingId)}
+                              data-preserve-surface="true"
+                              onClick={() => handleOpenReposoModal(lead)}
+                              className="inline-flex min-h-[36px] flex-1 min-w-0 items-center justify-center gap-1 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-2 py-1 text-[11px] font-bold text-white whitespace-nowrap shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{isBusy ? '...' : 'En reposo'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Desktop Two Telemarketing Disposition Buttons (sm:+ preserved intact) */}
+                      <div className="hidden sm:grid sm:grid-cols-2 lg:flex lg:flex-col items-stretch gap-2 w-full lg:w-[215px] shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
                         <button
                           type="button"
                           disabled={Boolean(submittingId)}
                           data-preserve-surface="true"
                           onClick={() => handleOpenScheduleModal(lead)}
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-sm transition-all cursor-pointer disabled:opacity-50"
                         >
                           <CalendarCheck2 className="h-4 w-4 shrink-0" />
                           <span>{isBusy ? 'Guardando...' : 'Agendar Cita'}</span>
@@ -882,7 +955,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             disabled={Boolean(submittingId)}
                             onClick={() => handleOpenReposoModal(lead)}
                             title="Registrar un nuevo intento de llamada / actualizar motivo de Reposo"
-                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-orange-800 text-center leading-snug transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-3.5 py-2 text-xs font-bold text-orange-800 text-center leading-snug transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <PhoneCall className="h-3.5 w-3.5 shrink-0" />
                             <span>En Reposo · Nuevo intento</span>
@@ -893,7 +966,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             disabled={Boolean(submittingId)}
                             data-preserve-surface="true"
                             onClick={() => handleOpenReposoModal(lead)}
-                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-2.5 sm:px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
                           >
                             <PauseCircle className="h-4 w-4 shrink-0" />
                             <span>{isBusy ? 'Guardando...' : 'Ya llamó · Reposo'}</span>

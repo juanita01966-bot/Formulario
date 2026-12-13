@@ -107,6 +107,30 @@ function normalizeCode(value?: string | null): string {
   return (value || '').trim().toUpperCase();
 }
 
+const CSV_FORMULA_PREFIX_RE = /^[\s\uFEFF]*[=+\-@\t\r]/;
+
+/**
+ * Neutralizes CSV formula injection (Excel / Google Sheets / LibreOffice)
+ * by prefixing cells starting with =, +, -, @, \t, or \r (after optional leading whitespace)
+ * with a single quote prior to RFC-4180 quoting.
+ */
+function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '""';
+  const raw = String(value);
+  const neutralized = CSV_FORMULA_PREFIX_RE.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function buildLeadContactLinks(lead: Lead): { cleanTel: string; whatsappUrl?: string } {
+  const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+  const whatsappUrl = cleanTel
+    ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
+        `Hola ${lead.name}, te saludo de Royal Prestige / Show de Cocina respecto a tu obsequio "${lead.giftName || 'regalo especial'}" (Número de orden ${lead.claimCode}).`
+      )}`
+    : undefined;
+  return { cleanTel, whatsappUrl };
+}
+
 export type LeadUpdatePayload = UpdateLeadPayload;
 
 type LeadWithPromo = Lead & {
@@ -2403,52 +2427,52 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const rows = filteredLeads.map((l) => {
       const refInfo = resolveLeadReferral(l);
       const usCreditInfo = getUsCreditDisplay(l);
-      const goldenExport =
-        Array.isArray(l.qualification?.goldenTicketArticles) &&
-        l.qualification.goldenTicketArticles.length > 0
-          ? l.qualification.goldenTicketArticles.join(' + ')
-          : l.qualification?.goldenTicketArticle || '';
-      const reposoReasonExport = (
-        l.reposoReason ||
-        l.qualification?.reposoReason ||
-        ''
-      ).trim();
-      return [
-        `"${l.name.replace(/"/g, '""')}"`,
-        `"${l.phone}"`,
-        `"${(l.address || '').replace(/"/g, '""')}"`,
-        `"${l.leadSourceType === 'event' ? 'Evento' : 'General'}"`,
-        `"${(l.eventName || '').replace(/"/g, '""')}"`,
-        `"${l.appointmentDate || ''}"`,
-        `"${formatTimeSlot(l.appointmentSlot)}"`,
-        `"${formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime)}"`,
+      const goldenExport = resolveCanonicalGoldenArticles(l.qualification).join(' + ');
+      const reposoReasonExport = getLeadReposoReason(l);
+      const cells: Array<unknown> = [
+        l.name || '',
+        l.phone || '',
+        l.address || '',
+        l.leadSourceType === 'event' ? 'Evento' : 'General',
+        l.eventName || '',
+        l.appointmentDate || '',
+        formatTimeSlot(l.appointmentSlot),
+        formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime),
         Boolean(l.scheduledInHot || l.qualification?.scheduledInHot) ? 'Si' : 'No',
-        `"${(l.giftName || '').replace(/"/g, '""')}"`,
-        `"${l.claimCode}"`,
-        `"${l.qualification?.tier || ''}"`,
+        l.giftName || '',
+        l.claimCode || '',
+        l.qualification?.tier || '',
         l.qualification?.score ?? '',
-        `"${formatHouseholdRole(l.qualification?.whoCooks)}"`,
-        `"${formatTimeSlot(l.qualification?.preferredTimeSlot)}"`,
-        `"${formatHouseholdRole(l.qualification?.decisionMaker)}"`,
-        `"${l.qualification?.usesGoldenTicket === true ? 'Sí' : l.qualification?.usesGoldenTicket === false ? 'No' : ''}"`,
-        `"${goldenExport.replace(/"/g, '""')}"`,
-        `"${(usCreditInfo?.csvLabel || '').replace(/"/g, '""')}"`,
+        formatHouseholdRole(l.qualification?.whoCooks),
+        formatTimeSlot(l.qualification?.preferredTimeSlot),
+        formatHouseholdRole(l.qualification?.decisionMaker),
+        l.qualification?.usesGoldenTicket === true
+          ? 'Sí'
+          : l.qualification?.usesGoldenTicket === false
+            ? 'No'
+            : '',
+        goldenExport,
+        usCreditInfo?.csvLabel || '',
         l.qualification?.usCreditScore ?? '',
-        `"${(l.qualification?.creditProfile || '').replace(/"/g, '""')}"`,
+        l.qualification?.creditProfile || '',
         l.called ? 'Si' : 'No',
-        `"${reposoReasonExport.replace(/"/g, '""')}"`,
+        reposoReasonExport,
         l.category,
         leadHasDemo(l) ? 'Si' : 'No',
         leadHasOrder(l) ? 'Si' : 'No',
-        `"${l.orderVerificationStatus || 'none'}"`,
+        l.orderVerificationStatus || 'none',
         l.orderAmount ?? '',
-        `"${(refInfo?.name || (refInfo ? 'QR' : 'Orgánico')).replace(/"/g, '""')}"`,
-        `"${(refInfo?.code || '').replace(/"/g, '""')}"`,
-        l.createdAt,
-        `"${(l.notes || '').replace(/"/g, '""')}"`,
+        refInfo?.name || (refInfo ? 'QR' : 'Orgánico'),
+        refInfo?.code || '',
+        l.createdAt || '',
+        l.notes || '',
       ];
+      return cells.map(sanitizeCsvCell);
     });
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [
+      headers.map(sanitizeCsvCell).join(','),
+      ...rows.map((r) => r.join(',')),
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2795,9 +2819,60 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     return VENDEDOR_FILTER_PILLS;
   }, [isVendedor, activeFilter]);
 
+  const renderViewModeToggle = (compactMobile: boolean) => (
+    <div
+      role="group"
+      aria-label="Modo de vista de prospectos"
+      className={`dsb-glass-subtle inline-flex items-center gap-0.5 rounded-full shrink-0 ${
+        compactMobile ? 'p-0.5' : 'p-1'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setViewMode('compact')}
+        aria-pressed={viewMode === 'compact'}
+        aria-label="Vista compacta"
+        title="Vista compacta"
+        data-preserve-surface={viewMode === 'compact' ? 'true' : undefined}
+        className={`inline-flex items-center gap-1 rounded-full font-bold transition-all cursor-pointer ${
+          compactMobile
+            ? 'min-h-[30px] px-2 py-0.5 text-[10.5px]'
+            : 'min-h-[34px] px-3 py-1 text-xs'
+        } ${
+          viewMode === 'compact'
+            ? `${roleTheme.activePillClass} !border-transparent`
+            : 'text-[#594133] hover:opacity-80'
+        }`}
+      >
+        <List className="h-3.5 w-3.5 shrink-0" />
+        <span className={compactMobile ? 'hidden min-[380px]:inline' : ''}>Compacta</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('detailed')}
+        aria-pressed={viewMode === 'detailed'}
+        aria-label="Vista detallada"
+        title="Vista detallada"
+        data-preserve-surface={viewMode === 'detailed' ? 'true' : undefined}
+        className={`inline-flex items-center gap-1 rounded-full font-bold transition-all cursor-pointer ${
+          compactMobile
+            ? 'min-h-[30px] px-2 py-0.5 text-[10.5px]'
+            : 'min-h-[34px] px-3 py-1 text-xs'
+        } ${
+          viewMode === 'detailed'
+            ? `${roleTheme.activePillClass} !border-transparent`
+            : 'text-[#594133] hover:opacity-80'
+        }`}
+      >
+        <LayoutList className="h-3.5 w-3.5 shrink-0" />
+        <span className={compactMobile ? 'hidden min-[380px]:inline' : ''}>Detallada</span>
+      </button>
+    </div>
+  );
+
   return (
     <>
-      <section className="relative overflow-hidden dsb-glass rounded-[24px] sm:rounded-[26px] p-3 sm:p-6">
+      <section className="relative overflow-hidden dsb-glass rounded-[18px] sm:rounded-[26px] p-2.5 sm:p-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-1"
@@ -2805,31 +2880,47 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         />
 
         {/* Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-slate-900/10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 pb-2.5 sm:pb-4 border-b border-slate-900/10">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-snug">
-                {isVendedor ? 'Mis Prospectos y Citas' : 'Prospectos del Show de Cocina'}
-              </h2>
-              <span className="dsb-glass-subtle inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-[#594133] tabular-nums">
-                {filteredLeads.length}
-              </span>
-              {isVendedor && telemarketingQueueCount > 0 && (
-                <span
-                  title={`En gestión de Telemarketing: ${telemarketingPendingCount} · En Reposo: ${telemarketingReposoCount}`}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-cyan-300/80 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-800"
-                >
-                  <Clock className="h-3 w-3 shrink-0" />
-                  <span className="min-w-0 break-words">
-                    {telemarketingQueueCount}{' '}
-                    {telemarketingQueueCount === 1
-                      ? 'prospecto en solo lectura'
-                      : 'prospectos en solo lectura'}
-                  </span>
+            {/* Row 1 on mobile: Concise Title + Count + Compact Icon-First Switch */}
+            <div className="flex items-center justify-between gap-2 sm:justify-start">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                <h2 className="font-serif text-[15px] sm:text-xl font-bold text-[#22150E] leading-tight sm:leading-snug truncate">
+                  {isVendedor ? (
+                    <>
+                      <span className="sm:hidden">Mis Prospectos</span>
+                      <span className="hidden sm:inline">Mis Prospectos y Citas</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Prospectos</span>
+                      <span className="hidden sm:inline">Prospectos del Show de Cocina</span>
+                    </>
+                  )}
+                </h2>
+                <span className="dsb-glass-subtle inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold text-[#594133] tabular-nums shrink-0">
+                  {filteredLeads.length}
                 </span>
-              )}
+                {isVendedor && telemarketingQueueCount > 0 && (
+                  <span
+                    title={`En gestión de Telemarketing: ${telemarketingPendingCount} · En Reposo: ${telemarketingReposoCount}`}
+                    className="hidden sm:inline-flex max-w-full items-center gap-1.5 rounded-full border border-cyan-300/80 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-800"
+                  >
+                    <Clock className="h-3 w-3 shrink-0" />
+                    <span className="min-w-0 break-words">
+                      {telemarketingQueueCount}{' '}
+                      {telemarketingQueueCount === 1
+                        ? 'prospecto en solo lectura'
+                        : 'prospectos en solo lectura'}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="sm:hidden shrink-0">{renderViewModeToggle(true)}</div>
             </div>
-            <p className="text-xs text-[#594133] mt-0.5 leading-relaxed">
+
+            <p className="hidden sm:block text-xs text-[#594133] mt-0.5 leading-relaxed">
               {isAiManager ? (
                 <>
                   Autoridad <span className="font-role-fraktur text-sm">AI Manager</span>: verifica
@@ -2856,42 +2947,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-            {/* Compact vs Detailed View Toggle */}
-            <div
-              role="group"
-              aria-label="Modo de vista de prospectos"
-              className="dsb-glass-subtle inline-flex items-center gap-0.5 rounded-full p-1 shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode('compact')}
-                aria-pressed={viewMode === 'compact'}
-                data-preserve-surface={viewMode === 'compact' ? 'true' : undefined}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'compact'
-                    ? `${roleTheme.activePillClass} !border-transparent`
-                    : 'text-[#594133] hover:opacity-80'
-                }`}
-              >
-                <List className="h-3.5 w-3.5 shrink-0" />
-                <span>Compacta</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('detailed')}
-                aria-pressed={viewMode === 'detailed'}
-                data-preserve-surface={viewMode === 'detailed' ? 'true' : undefined}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'detailed'
-                    ? `${roleTheme.activePillClass} !border-transparent`
-                    : 'text-[#594133] hover:opacity-80'
-                }`}
-              >
-                <LayoutList className="h-3.5 w-3.5 shrink-0" />
-                <span>Detallada</span>
-              </button>
-            </div>
+          {/* Row 2 on mobile (compact single action row); Desktop preserves full right cluster */}
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0">
+            <div className="hidden sm:inline-flex shrink-0">{renderViewModeToggle(false)}</div>
 
             {(isLeader || isVendedor) && onCreateManualLead && (
               <button
@@ -2902,10 +2960,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   setManualOpen(true);
                 }}
                 style={{ background: roleTheme.heroGradient }}
-                className="inline-flex min-h-[40px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1.5 rounded-full px-3.5 sm:px-4 py-1.5 text-xs font-semibold text-white whitespace-nowrap shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
+                className="inline-flex min-h-[36px] sm:min-h-[40px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
-                <span>Agregar prospecto</span>
+                <span className="sm:hidden">Prospecto</span>
+                <span className="hidden sm:inline">Agregar prospecto</span>
               </button>
             )}
 
@@ -2913,7 +2972,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setEventsManagerOpen(true)}
-                className="dsb-glass-subtle inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0"
+                className="dsb-glass-subtle inline-flex min-h-[36px] sm:min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
                 <span>Eventos</span>
@@ -2923,10 +2982,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="dsb-glass-subtle inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0"
+              className="dsb-glass-subtle inline-flex min-h-[36px] sm:min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#4E382B] hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5 shrink-0" />
-              CSV
+              <span>CSV</span>
             </button>
           </div>
         </div>
@@ -2935,17 +2994,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         {isVendedor && telemarketingQueueCount > 0 && (
           <div
             data-dsb-banner="cyan"
-            className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-cyan-200/90 bg-cyan-50/80 px-3.5 py-2.5 text-xs min-w-0"
+            className="mt-2.5 sm:mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-cyan-200/90 bg-cyan-50/80 px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-[11px] sm:text-xs min-w-0"
           >
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <Eye className="h-4 w-4 shrink-0 text-cyan-700 mt-0.5" />
+            <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">
+              <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-cyan-700 mt-0.5" />
               <div className="min-w-0 space-y-0.5">
                 <p className="font-bold text-cyan-900 leading-snug break-words">
                   {telemarketingQueueCount === 1
                     ? '1 prospecto visible abajo en modo solo lectura esperando agenda de Telemarketing'
                     : `${telemarketingQueueCount} prospectos visibles abajo en modo solo lectura esperando agenda de Telemarketing`}
                 </p>
-                <p className="text-[11px] text-cyan-800 leading-snug break-words">
+                <p className="hidden sm:block text-[11px] text-cyan-800 leading-snug break-words">
                   {telemarketingPendingCount > 0 && telemarketingReposoCount > 0
                     ? `${telemarketingPendingCount} en gestión de Telemarketing · ${telemarketingReposoCount} en reposo. `
                     : telemarketingPendingCount > 0
@@ -2965,7 +3024,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800"
+              className="mt-2.5 sm:mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs font-semibold text-emerald-800"
             >
               <div className="flex items-start gap-2 min-w-0">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
@@ -2984,25 +3043,25 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         </AnimatePresence>
 
         {/* Search, Origin Dropdown & Filter Chips */}
-        <div className="mt-3.5 sm:mt-4 space-y-2.5 sm:space-y-3">
-          <div className="flex flex-col md:flex-row md:items-center gap-2.5 sm:gap-3 min-w-0">
+        <div className="mt-2.5 sm:mt-4 space-y-2 sm:space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center gap-2 sm:gap-3 min-w-0">
             <div className="relative flex-1 md:max-w-md min-w-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7B5D4A]" />
+              <Search className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#7B5D4A]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar por nombre, teléfono, evento, Nº de orden o regalo..."
-                className="w-full min-h-[42px] sm:min-h-[44px] rounded-xl border border-[#DFCBB3]/85 bg-white/75 backdrop-blur-sm py-2 sm:py-2.5 pl-10 pr-3.5 sm:pr-4 text-base sm:text-sm text-[#22150E] placeholder:text-[#8A6D5B] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
+                className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl border border-[#DFCBB3]/85 bg-white/75 backdrop-blur-sm py-1.5 sm:py-2 pl-9 sm:pl-10 pr-3 sm:pr-4 text-sm text-[#22150E] placeholder:text-[#8A6D5B] focus:border-[#8B0018] focus:bg-white focus:outline-none transition-colors"
               />
             </div>
 
             {!hideOriginFilter && isLeader && (
-              <div className="flex items-center gap-2 w-full md:w-auto min-w-0 shrink-0">
-                <QrCode className={`h-4 w-4 shrink-0 ${roleTheme.textAccent}`} />
+              <div className="flex items-center gap-1.5 sm:gap-2 w-full md:w-auto min-w-0 shrink-0">
+                <QrCode className={`h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 ${roleTheme.textAccent}`} />
                 <label
                   htmlFor="prospects-origin-filter"
-                  className="text-xs font-semibold text-[#594133] whitespace-nowrap shrink-0"
+                  className="text-[11px] sm:text-xs font-semibold text-[#594133] whitespace-nowrap shrink-0"
                 >
                   Origen QR:
                 </label>
@@ -3020,7 +3079,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap sm:overflow-visible max-w-full">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overscroll-x-contain pb-0.5 sm:pb-0 sm:flex-wrap sm:overflow-visible max-w-full">
             {activeFilterPills.map((pill) => {
               const active = activeFilter === pill.key;
               return (
@@ -3029,7 +3088,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   onClick={() => onFilterChange(pill.key)}
                   data-preserve-surface={active ? 'true' : undefined}
-                  className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[42px] sm:min-h-[34px] rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap min-h-[32px] sm:min-h-[34px] rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition-all cursor-pointer ${
                     active
                       ? roleTheme.activePillClass
                       : 'dsb-glass-subtle text-[#594133] hover:bg-white/85'
@@ -3069,10 +3128,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         )}
 
         {/* Leads List */}
-        <div className={viewMode === 'compact' ? 'mt-3.5 space-y-2' : 'mt-4 space-y-3'}>
+        <div
+          className={
+            viewMode === 'compact'
+              ? 'mt-2.5 sm:mt-3.5 space-y-2 sm:space-y-2.5'
+              : 'mt-2.5 sm:mt-4 space-y-2 sm:space-y-3'
+          }
+        >
           {filteredLeads.length === 0 ? (
-            <div className="dsb-glass-subtle rounded-2xl border-dashed border-[#DFCBB3] py-10 px-4 text-center">
-              <p className="font-serif text-lg font-semibold text-[#594133]">
+            <div className="dsb-glass-subtle rounded-2xl border-dashed border-[#DFCBB3] py-8 sm:py-10 px-4 text-center">
+              <p className="font-serif text-base sm:text-lg font-semibold text-[#594133]">
                 {isVendedor
                   ? activeFilter === 'all'
                     ? 'Sin prospectos registrados todavía'
@@ -3126,11 +3191,43 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 lead.orderAmount !== null &&
                 lead.orderAmount !== undefined;
               const isSavingAmountThis = savingOrderAmountId === lead.id;
-              const cleanTel = lead.phone.replace(/[^\d+]/g, '');
-              const whatsappUrl = `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
-                `Hola ${lead.name}, te saludo de Royal Prestige / Show de Cocina respecto a tu obsequio "${lead.giftName || 'regalo especial'}" (Número de orden ${lead.claimCode}).`
-              )}`;
+              const { cleanTel, whatsappUrl } = buildLeadContactLinks(lead);
               const isCompactCollapsed = viewMode === 'compact' && !expandedCompactIds[lead.id];
+
+              const mobileQuickContactCluster = (
+                <div className="flex sm:hidden items-center gap-1 shrink-0">
+                  {whatsappUrl && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`WhatsApp a ${lead.name}`}
+                      title="WhatsApp"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 active:scale-95 transition-all"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  {cleanTel && (
+                    <a
+                      href={`tel:${cleanTel}`}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`Llamar a ${lead.name}`}
+                      title={`Llamar: ${lead.phone}`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E6D5BF] bg-[#FAF3E8]/70 text-[#B84A27] hover:bg-[#F3E4CE] active:scale-95 transition-all"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <LocationNavMenu
+                    address={lead.address}
+                    coords={lead.qualification?.addressCoords}
+                    size="sm"
+                    className="!h-8 !w-8 !min-h-0 !p-0 !rounded-full [&>button]:!h-8 [&>button]:!w-8 [&>button]:!min-h-0 [&>button]:!p-0 [&>button]:!rounded-full [&_span]:hidden shrink-0"
+                  />
+                </div>
+              );
 
               if (isCompactCollapsed) {
                 return (
@@ -3145,7 +3242,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             ? 'default'
                             : 'pending'
                     }
-                    className={`relative overflow-hidden min-w-0 max-w-full rounded-2xl border px-3 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
+                    className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
                       isReposo
                         ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/60'
                         : isFinalStage
@@ -3162,216 +3259,316 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
                       />
                     )}
-                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-2 min-w-0 max-w-full">
-                      {/* Clickable Compact Summary Info */}
-                      <button
-                        type="button"
-                        onClick={() => toggleCompactRowExpanded(lead.id)}
-                        aria-expanded={false}
-                        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0 flex-1 max-w-full text-left cursor-pointer group"
-                      >
-                        <span
-                          className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                            isReposo
-                              ? 'bg-orange-500'
-                              : hasOrder && hasDemo
-                                ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
-                                : hasOrder
-                                  ? 'bg-emerald-500'
-                                  : hasDemo
-                                    ? 'bg-sky-500'
-                                    : isInCitaStage
-                                      ? 'bg-rose-500'
-                                      : 'bg-slate-400'
-                          }`}
-                        />
-                        <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] min-w-0 max-w-full break-words sm:truncate sm:max-w-[220px] group-hover:underline">
-                          {lead.name}
-                        </span>
-                        <span className="font-mono text-[11.5px] text-[#594133] tabular-nums max-w-full break-all">
-                          {lead.phone}
-                        </span>
-                        <span
-                          className={`inline-flex max-w-full items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums break-all ${
-                            promoInvalidated
-                              ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
-                              : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
-                          }`}
-                        >
-                          {lead.claimCode}
-                        </span>
-                        {lead.leadSourceType === 'event' && lead.eventName && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full border border-violet-400/50 bg-violet-600/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 max-w-full sm:max-w-[160px] min-w-0"
+                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0 max-w-full">
+                      {/* Header + Compact Metadata (Mobile 1-tap Contact Icons on Right) */}
+                      <div className="min-w-0 flex-1 max-w-full space-y-1 sm:space-y-0">
+                        <div className="flex items-start justify-between gap-1.5 sm:block min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleCompactRowExpanded(lead.id)}
+                            aria-expanded={false}
+                            className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-1 sm:gap-y-1.5 min-w-0 flex-1 max-w-full text-left cursor-pointer group"
                           >
-                            <Sparkles className="h-2.5 w-2.5 shrink-0" />
-                            <span className="truncate">{lead.eventName}</span>
-                          </span>
-                        )}
-                        {lead.appointmentDate && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex flex-wrap max-w-full items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-600/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 min-w-0"
-                          >
-                            <Calendar className="h-2.5 w-2.5 shrink-0" />
-                            <span>{formatAppointmentDate(lead.appointmentDate)}</span>
-                            {lead.appointmentSlot && (
-                              <>
-                                <span>·</span>
-                                <TimeSlotSmallIcon slot={lead.appointmentSlot} />
-                                <span>{formatTimeSlot(lead.appointmentSlot)}</span>
-                              </>
-                            )}
-                            {formattedAppointmentTime && (
-                              <>
-                                <span>·</span>
-                                <Clock className="h-2.5 w-2.5 shrink-0" />
-                                <span className="font-mono tabular-nums">
-                                  {formattedAppointmentTime}
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        )}
-                        {isHotScheduled && (
-                          <span
-                            data-preserve-surface="true"
-                            title="Cita agendada en caliente (directa al Vendedor)"
-                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                          >
-                            <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
-                            <span>En caliente</span>
-                          </span>
-                        )}
-                        {isPendingNeutral &&
-                          (isVendedorReadOnly ? (
-                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
-                              <Clock className="h-2.5 w-2.5 shrink-0" />
-                              <span className="break-words">
-                                En gestión de Telemarketing · Solo lectura
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                              <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                              <span className="break-words">Sin gestionar · Neutro</span>
-                            </span>
-                          ))}
-                        {referralSource && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-full sm:max-w-[160px] min-w-0">
-                            {referralSource.isEmbajador && (
-                              <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
-                            )}
-                            <span className="truncate">
-                              {referralSource.name || referralSource.code}
-                            </span>
-                          </span>
-                        )}
-                        {referralSource?.isEmbajador && referralSource.linkedOwner && (
-                          <span
-                            title={`Embajador vinculado a ${referralSource.linkedOwner.roleLabel}: ${referralSource.linkedOwner.name}${
-                              referralSource.linkedOwner.tag
-                                ? ` (${referralSource.linkedOwner.tag})`
-                                : ''
-                            }`}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold max-w-full sm:max-w-[195px] min-w-0 ${
-                              referralSource.linkedOwner.kind === 'vendedor'
-                                ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
-                                : referralSource.linkedOwner.kind === 'lider'
-                                  ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
-                                  : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
-                            }`}
-                          >
-                            <span className="opacity-70 shrink-0">→</span>
-                            <span className="truncate">
-                              {referralSource.linkedOwner.roleLabel}:{' '}
-                              {referralSource.linkedOwner.name}
-                            </span>
-                          </span>
-                        )}
-                        {isReposo && (
-                          <>
                             <span
-                              data-preserve-surface="true"
-                              title={
-                                leadReposoReason
-                                  ? `Motivo de Reposo: ${leadReposoReason}`
-                                  : isVendedorReadOnly
-                                    ? 'En Reposo (Telemarketing) · Solo lectura'
-                                    : 'En Reposo'
-                              }
-                              className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                            >
-                              <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                              <span className="break-words">
-                                {isVendedorReadOnly
-                                  ? 'En Reposo (Telemarketing) · Solo lectura'
-                                  : 'En Reposo'}
-                              </span>
+                              className={`h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full shrink-0 ${
+                                isReposo
+                                  ? 'bg-orange-500'
+                                  : hasOrder && hasDemo
+                                    ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
+                                    : hasOrder
+                                      ? 'bg-emerald-500'
+                                      : hasDemo
+                                        ? 'bg-sky-500'
+                                        : isInCitaStage
+                                          ? 'bg-rose-500'
+                                          : 'bg-slate-400'
+                              }`}
+                            />
+                            <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] leading-snug min-w-0 max-w-full break-words sm:truncate sm:max-w-[220px] group-hover:underline">
+                              {lead.name}
                             </span>
-                            {isVendedorReadOnly && leadReposoReason && (
+
+                            {/* Compact Status Badges next to name */}
+                            {isReposo && (
+                              <span
+                                data-preserve-surface="true"
+                                title={
+                                  leadReposoReason
+                                    ? `Motivo de Reposo: ${leadReposoReason}`
+                                    : isVendedorReadOnly
+                                      ? 'En Reposo (Telemarketing) · Solo lectura'
+                                      : 'En Reposo'
+                                }
+                                className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              >
+                                <PauseCircle className="h-2.5 w-2.5 shrink-0" />
+                                <span className="break-words">
+                                  {isVendedorReadOnly ? 'Reposo · Lectura' : 'En Reposo'}
+                                </span>
+                              </span>
+                            )}
+                            {!isReposo && hasDemo && (
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                              >
+                                <Briefcase className="h-2.5 w-2.5 shrink-0" />
+                                Demo
+                              </span>
+                            )}
+                            {!isReposo && hasOrder && (
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                              >
+                                <Package className="h-2.5 w-2.5 shrink-0" />
+                                Orden
+                              </span>
+                            )}
+                            {hasOrder && lead.orderAmount != null && (
+                              <span className="font-mono text-[10.5px] sm:text-[11px] font-bold text-emerald-700 tabular-nums shrink-0">
+                                ${Number(lead.orderAmount).toLocaleString('en-US')}
+                              </span>
+                            )}
+                            {isOrderPendingVerify && (
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/90 border border-amber-300/60 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                              >
+                                <Lock className="h-2.5 w-2.5 shrink-0" />
+                                Por verificar
+                              </span>
+                            )}
+                            {hasOrder && isOrderVerified && (
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
+                              >
+                                <BadgeCheck className="h-2.5 w-2.5 shrink-0" />
+                                Verificada
+                              </span>
+                            )}
+
+                            {/* Desktop keeps all metadata inline with name */}
+                            <span className="hidden sm:inline font-mono text-[11.5px] text-[#594133] tabular-nums max-w-full break-all">
+                              {lead.phone}
+                            </span>
+                            <span
+                              className={`hidden sm:inline-flex max-w-full items-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums break-all ${
+                                promoInvalidated
+                                  ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
+                                  : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
+                              }`}
+                            >
+                              {lead.claimCode}
+                            </span>
+                            {lead.leadSourceType === 'event' && lead.eventName && (
+                              <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-violet-300/80 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800 max-w-[160px] min-w-0">
+                                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">{lead.eventName}</span>
+                              </span>
+                            )}
+                            {lead.appointmentDate && (
+                              <span className="hidden sm:inline-flex flex-wrap max-w-full items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 min-w-0">
+                                <Calendar className="h-2.5 w-2.5 shrink-0" />
+                                <span>{formatAppointmentDate(lead.appointmentDate)}</span>
+                                {lead.appointmentSlot && (
+                                  <>
+                                    <span>·</span>
+                                    <TimeSlotSmallIcon slot={lead.appointmentSlot} />
+                                    <span>{formatTimeSlot(lead.appointmentSlot)}</span>
+                                  </>
+                                )}
+                                {formattedAppointmentTime && (
+                                  <>
+                                    <span>·</span>
+                                    <Clock className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="font-mono tabular-nums">
+                                      {formattedAppointmentTime}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                            )}
+                            {isHotScheduled && (
+                              <span
+                                data-preserve-surface="true"
+                                title="Cita agendada en caliente (directa al Vendedor)"
+                                className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              >
+                                <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                                <span>En caliente</span>
+                              </span>
+                            )}
+                            {isPendingNeutral &&
+                              (isVendedorReadOnly ? (
+                                <span className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
+                                  <Clock className="h-2.5 w-2.5 shrink-0" />
+                                  <span className="break-words">
+                                    En gestión de Telemarketing · Solo lectura
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                                  <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                                  <span className="break-words">Sin gestionar · Neutro</span>
+                                </span>
+                              ))}
+                            {referralSource && (
+                              <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-[160px] min-w-0">
+                                {referralSource.isEmbajador && (
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
+                                )}
+                                <span className="truncate">
+                                  {referralSource.name || referralSource.code}
+                                </span>
+                              </span>
+                            )}
+                            {referralSource?.isEmbajador && referralSource.linkedOwner && (
+                              <span
+                                title={`Embajador vinculado a ${referralSource.linkedOwner.roleLabel}: ${referralSource.linkedOwner.name}${
+                                  referralSource.linkedOwner.tag
+                                    ? ` (${referralSource.linkedOwner.tag})`
+                                    : ''
+                                }`}
+                                className={`hidden sm:inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold max-w-[195px] min-w-0 ${
+                                  referralSource.linkedOwner.kind === 'vendedor'
+                                    ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                    : referralSource.linkedOwner.kind === 'lider'
+                                      ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                      : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                                }`}
+                              >
+                                <span className="opacity-70 shrink-0">→</span>
+                                <span className="truncate">
+                                  {referralSource.linkedOwner.roleLabel}:{' '}
+                                  {referralSource.linkedOwner.name}
+                                </span>
+                              </span>
+                            )}
+                            {isReposo && isVendedorReadOnly && leadReposoReason && (
                               <span
                                 title={`Motivo de Reposo: ${leadReposoReason}`}
-                                className="inline-flex max-w-full sm:max-w-[220px] min-w-0 items-center gap-1 rounded-full border border-orange-300/80 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-800"
+                                className="hidden sm:inline-flex max-w-[220px] min-w-0 items-center gap-1 rounded-full border border-orange-300/80 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-800"
                               >
                                 <span className="truncate">Motivo: {leadReposoReason}</span>
                               </span>
                             )}
-                          </>
-                        )}
-                        {!isReposo && hasDemo && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
-                          >
-                            <Briefcase className="h-2.5 w-2.5 shrink-0" />
-                            Demo
-                          </span>
-                        )}
-                        {!isReposo && hasOrder && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
-                          >
-                            <Package className="h-2.5 w-2.5 shrink-0" />
-                            Orden
-                          </span>
-                        )}
-                        {hasOrder && lead.orderAmount != null && (
-                          <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums shrink-0">
-                            ${Number(lead.orderAmount).toLocaleString('en-US')}
-                          </span>
-                        )}
-                        {isOrderPendingVerify && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full bg-amber-500/90 border border-amber-300/60 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
-                          >
-                            <Lock className="h-2.5 w-2.5 shrink-0" />
-                            Por verificar
-                          </span>
-                        )}
-                        {hasOrder && isOrderVerified && (
-                          <span
-                            data-preserve-surface="true"
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
-                          >
-                            <BadgeCheck className="h-2.5 w-2.5 shrink-0" />
-                            Verificada
-                          </span>
-                        )}
-                      </button>
+                          </button>
 
-                      {/* Right: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden Checkboxes) + Verify + Expand */}
-                      <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 w-full md:w-auto min-w-0 max-w-full shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-900/8">
+                          {/* Mobile Top-Right: 1-tap WhatsApp, Llamar, Mapa + Expand */}
+                          <div className="flex sm:hidden items-center gap-1 shrink-0">
+                            {mobileQuickContactCluster}
+                            <button
+                              type="button"
+                              onClick={() => toggleCompactRowExpanded(lead.id)}
+                              aria-label={`Expandir detalles de ${lead.name}`}
+                              title="Ver detalles completos"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Mobile Compact Metadata Row (phone + attribution/event/appt chips) */}
+                        <button
+                          type="button"
+                          onClick={() => toggleCompactRowExpanded(lead.id)}
+                          aria-expanded={false}
+                          className="flex sm:hidden flex-wrap items-center gap-1 w-full text-left cursor-pointer"
+                        >
+                          <span className="font-mono text-[10.5px] font-medium text-[#594133] tabular-nums">
+                            {lead.phone}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded border px-1 py-0 font-mono text-[9.5px] font-bold tabular-nums ${
+                              promoInvalidated
+                                ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
+                                : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
+                            }`}
+                          >
+                            {lead.claimCode}
+                          </span>
+                          {lead.appointmentDate && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-300/80 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              <Calendar className="h-2.5 w-2.5 shrink-0" />
+                              <span>{formatAppointmentDate(lead.appointmentDate)}</span>
+                              {formattedAppointmentTime && (
+                                <span className="font-mono tabular-nums">
+                                  · {formattedAppointmentTime}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {isHotScheduled && (
+                            <span
+                              data-preserve-surface="true"
+                              className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 px-1.5 py-0.5 text-[9.5px] font-bold text-white"
+                            >
+                              <FireVipIcon className="h-3 w-3 shrink-0" />
+                              <span>Caliente</span>
+                            </span>
+                          )}
+                          {lead.leadSourceType === 'event' && lead.eventName && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-violet-300/80 bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 max-w-[130px] min-w-0">
+                              <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{lead.eventName}</span>
+                            </span>
+                          )}
+                          {referralSource && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-1.5 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-[135px] min-w-0">
+                              {referralSource.isEmbajador && (
+                                <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
+                              )}
+                              <span className="truncate">
+                                {referralSource.name || referralSource.code}
+                              </span>
+                            </span>
+                          )}
+                          {referralSource?.isEmbajador && referralSource.linkedOwner && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold max-w-[155px] min-w-0 ${
+                                referralSource.linkedOwner.kind === 'vendedor'
+                                  ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                  : referralSource.linkedOwner.kind === 'lider'
+                                    ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                    : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                              }`}
+                            >
+                              <span className="opacity-70 shrink-0">→</span>
+                              <span className="truncate">{referralSource.linkedOwner.name}</span>
+                            </span>
+                          )}
+                          {isPendingNeutral &&
+                            (isVendedorReadOnly ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-cyan-300/85 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800">
+                                <Clock className="h-2.5 w-2.5 shrink-0" />
+                                <span>Telemarketing</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-slate-300/85 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                                <span>Neutro</span>
+                              </span>
+                            ))}
+                          {isReposo && isVendedorReadOnly && leadReposoReason && (
+                            <span className="inline-flex max-w-[180px] min-w-0 items-center rounded-full border border-orange-300/80 bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800">
+                              <span className="truncate">Motivo: {leadReposoReason}</span>
+                            </span>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Right / Bottom Action Strip: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden) + Verify + Admin */}
+                      <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 w-full md:w-auto min-w-0 max-w-full shrink-0 pt-1.5 md:pt-0 border-t md:border-t-0 border-slate-900/8">
                         {isLeader && isOrderPendingVerify && (
                           <button
                             type="button"
                             disabled={isVerifyingThis}
                             data-preserve-surface="true"
                             onClick={() => handleVerifyOrder(lead)}
-                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
                             <span>{isVerifyingThis ? 'Verificando...' : 'Verificar Orden'}</span>
@@ -3396,7 +3593,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? 'Reprogramar fecha, franja y hora de la cita'
                                   : 'Agendar fecha, franja y hora de la cita'
                               }
-                              className={`inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[32px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isInCitaStage
                                   ? 'bg-rose-600 text-white shadow-xs'
                                   : 'text-[#594133] hover:bg-white/80'
@@ -3416,7 +3613,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? `Mover a En Reposo (requiere contraseña de ${authRankLabel} o AI Manager)`
                                   : 'Mover a En Reposo'
                               }
-                              className={`inline-flex min-h-[36px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[32px] sm:min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isReposo
                                   ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
                                   : 'text-[#6E5341] hover:bg-orange-50 hover:text-orange-700'
@@ -3434,7 +3631,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             disabled={isUpdatingStatusThis}
                             onClick={() => handleOpenCitaModal(lead)}
                             title="Reprogramar fecha, franja u hora de la cita"
-                            className="inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2.5 sm:px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            className="inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
                           >
                             <CalendarClock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                             <span className="hidden xl:inline">Reprogramar</span>
@@ -3447,12 +3644,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             data-dsb-disabled-control="true"
                             role="status"
                             aria-label="Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende la cita"
-                            className="inline-flex flex-1 md:flex-initial min-h-[38px] sm:min-h-[32px] max-w-full min-w-0 items-center gap-1.5 rounded-xl border border-stone-300/80 bg-stone-100/80 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold text-stone-600"
+                            className="inline-flex flex-1 md:flex-initial min-h-[34px] sm:min-h-[32px] max-w-full min-w-0 items-center gap-1.5 rounded-xl border border-stone-300/80 bg-stone-100/80 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold text-stone-600"
                           >
                             <Lock className="h-3 w-3 shrink-0 opacity-85" />
                             <span className="min-w-0 break-words leading-snug">
-                              Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende
-                              la cita
+                              <span className="sm:hidden">Solo lectura · Esperando cita</span>
+                              <span className="hidden sm:inline">
+                                Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende
+                                la cita
+                              </span>
                             </span>
                           </div>
                         ) : (
@@ -3474,7 +3674,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     ? 'Desmarcar Demo (libre, sin contraseña)'
                                     : 'Marcar Demo (libre, sin contraseña)'
                                 }
-                                className={`inline-flex min-h-[42px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                   hasDemo
                                     ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
                                     : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
@@ -3502,7 +3702,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
                                     : 'Marcar Orden (ingresar monto)'
                                 }
-                                className={`inline-flex min-h-[42px] sm:min-h-[32px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                   hasOrder
                                     ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
                                     : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
@@ -3522,7 +3722,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           )
                         )}
 
-                        <div className="inline-flex flex-wrap items-center gap-1.5 ml-auto md:ml-0 shrink-0 max-w-full">
+                        <div className="inline-flex flex-wrap items-center gap-1 sm:gap-1.5 ml-auto md:ml-0 shrink-0 max-w-full">
                           {canEditLead(lead) && (
                             <button
                               type="button"
@@ -3533,7 +3733,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   : 'Editar datos del prospecto'
                               }
                               aria-label={`Editar a ${lead.name}`}
-                              className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-sky-300/85 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer shrink-0"
+                              className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-sky-300/85 bg-sky-50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer shrink-0"
                             >
                               <Edit3 className="h-3.5 w-3.5 shrink-0" />
                               <span>Editar</span>
@@ -3549,7 +3749,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               }}
                               title="Resetear prospecto a estado neutro (exclusivo AI Manager)"
                               aria-label={`Resetear prospecto ${lead.name}`}
-                              className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-amber-300/85 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
+                              className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-amber-300/85 bg-amber-50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
                             >
                               <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
                               <span>Resetear</span>
@@ -3568,7 +3768,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     : 'Reasignar Vendedor o Embajador de tu equipo'
                               }
                               aria-label={`Reasignar a ${lead.name}`}
-                              className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-violet-300/85 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer shrink-0"
+                              className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-violet-300/85 bg-violet-50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer shrink-0"
                             >
                               <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
                               <span>Reasignar</span>
@@ -3582,14 +3782,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   type="button"
                                   disabled={deletingLeadId === lead.id}
                                   onClick={() => handleDeleteLeadClick(lead.id)}
-                                  className="min-h-[32px] font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
+                                  className="min-h-[30px] font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
                                 >
                                   {deletingLeadId === lead.id ? 'Eliminando...' : 'Eliminar'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="min-h-[32px] text-[#6E5341] hover:text-[#22150E] cursor-pointer"
+                                  className="min-h-[30px] text-[#6E5341] hover:text-[#22150E] cursor-pointer"
                                 >
                                   No
                                 </button>
@@ -3604,7 +3804,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     : `Eliminar prospecto (requiere contraseña de ${authRankLabel} o AI Manager)`
                                 }
                                 aria-label={`Eliminar a ${lead.name}`}
-                                className="inline-flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/70 text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
+                                className="inline-flex h-[34px] w-[34px] sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/70 text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -3616,7 +3816,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             onClick={() => toggleCompactRowExpanded(lead.id)}
                             aria-label={`Expandir detalles de ${lead.name}`}
                             title="Ver detalles completos"
-                            className="inline-flex h-[42px] w-[42px] sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
+                            className="hidden sm:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3]/85 bg-white/75 hover:bg-white text-[#594133] transition-colors cursor-pointer"
                           >
                             <ChevronDown className="h-4 w-4" />
                           </button>
@@ -3653,7 +3853,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           ? 'default'
                           : 'pending'
                   }
-                  className={`relative overflow-hidden min-w-0 max-w-full rounded-2xl border p-3 sm:p-4 backdrop-blur-md transition-all duration-200 ${
+                  className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:p-4 backdrop-blur-md transition-all duration-200 ${
                     isReposo
                       ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/55'
                       : isFinalStage
@@ -3672,14 +3872,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   )}
                   <div className="relative z-10">
                   {viewMode === 'compact' && (
-                    <div className="mb-2.5 pb-2 border-b border-slate-900/10 flex items-center justify-between gap-2 min-w-0">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B5D4A] truncate min-w-0 flex-1">
+                    <div className="mb-2 sm:mb-2.5 pb-1.5 sm:pb-2 border-b border-slate-900/10 flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#7B5D4A] truncate min-w-0 flex-1">
                         Vista expandida · {lead.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleCompactRowExpanded(lead.id)}
-                        className="inline-flex min-h-[34px] sm:min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#594133] cursor-pointer"
+                        className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#594133] cursor-pointer"
                       >
                         <span>Contraer</span>
                         <ChevronDown className="h-3.5 w-3.5 rotate-180" />
@@ -3687,11 +3887,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     </div>
                   )}
 
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 sm:gap-4 min-w-0">
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-2 sm:gap-4 min-w-0">
                     {/* Left: Person, Gift, Badges & Actions */}
-                    <div className="flex items-start gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+                    <div className="flex items-start gap-2 sm:gap-3.5 min-w-0 flex-1">
                       <div
-                        className={`flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border ${
+                        className={`flex h-8 w-8 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border ${
                           isFinalStage
                             ? 'bg-stone-100 border-stone-200 opacity-75'
                             : 'bg-[#FAF3E8] border-[#E6D5BF]'
@@ -3701,197 +3901,202 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           visualKey={matchedGift?.visualKey || lead.giftVisualKey || 'cutlery'}
                           customImageUrl={matchedGift?.customImageUrl}
                           accentColor={matchedGift?.accentColor || '#C88A2B'}
-                          size={30}
+                          size={28}
                         />
                       </div>
 
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                          <h3 className="text-[14.5px] sm:text-[15px] font-bold text-[#22150E] min-w-0 max-w-full break-words leading-snug">
-                            {lead.name}
-                          </h3>
-                          <span
-                            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10.5px] sm:text-[11px] font-bold tabular-nums break-words ${
-                              promoInvalidated
-                                ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
-                                : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
-                            }`}
-                          >
-                            <Hash className="h-3 w-3 shrink-0 opacity-75" />
-                            <span className="min-w-0 break-all">Orden {lead.claimCode}</span>
-                          </span>
-
-                          {/* Stage / Order Verification Status Badges */}
-                          {isReposo ? (
+                      <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                        {/* Header row: Name + status badge + mobile 1-tap circular contact icons */}
+                        <div className="flex items-start justify-between gap-1.5 sm:block min-w-0">
+                          <div className="flex flex-wrap items-center gap-1 sm:gap-2 min-w-0 flex-1">
+                            <h3 className="text-[13.5px] sm:text-[15px] font-bold text-[#22150E] min-w-0 max-w-full break-words leading-snug">
+                              {lead.name}
+                            </h3>
                             <span
-                              data-preserve-surface="true"
-                              className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              className={`inline-flex max-w-full min-w-0 items-center gap-0.5 sm:gap-1 rounded-md border px-1.5 sm:px-2 py-0.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums break-words ${
+                                promoInvalidated
+                                  ? 'bg-stone-100 border-stone-300 text-stone-500 line-through'
+                                  : 'bg-[#FAF0E0] border-[#E6C99E] text-[#8C4A19]'
+                              }`}
                             >
-                              <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                              <span className="break-words">
-                                {isVendedorReadOnly
-                                  ? 'En Reposo (Telemarketing) · Solo lectura'
-                                  : 'En Reposo'}
-                              </span>
+                              <Hash className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 opacity-75" />
+                              <span className="min-w-0 break-all">Orden {lead.claimCode}</span>
                             </span>
-                          ) : (
-                            <>
-                              {hasDemo && (
-                                <span
-                                  data-preserve-surface="true"
-                                  className="inline-flex items-center gap-1 rounded-full bg-sky-600 border border-sky-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                                >
-                                  <Briefcase className="h-2.5 w-2.5 shrink-0" />
-                                  <span>Demo</span>
+
+                            {/* Stage / Order Verification Status Badges */}
+                            {isReposo ? (
+                              <span
+                                data-preserve-surface="true"
+                                className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                              >
+                                <PauseCircle className="h-2.5 w-2.5 shrink-0" />
+                                <span className="break-words">
+                                  {isVendedorReadOnly
+                                    ? 'En Reposo (Telemarketing) · Solo lectura'
+                                    : 'En Reposo'}
                                 </span>
-                              )}
-                              {hasOrder &&
-                                (isOrderVerified ? (
+                              </span>
+                            ) : (
+                              <>
+                                {hasDemo && (
                                   <span
                                     data-preserve-surface="true"
-                                    title={
-                                      lead.orderVerifiedBy
-                                        ? `Verificada por ${lead.orderVerifiedBy}`
-                                        : 'Orden verificada'
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-600 border border-emerald-400/50 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                    className="inline-flex items-center gap-1 rounded-full bg-sky-600 border border-sky-400/50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                                   >
-                                    <BadgeCheck className="h-3 w-3 shrink-0" />
-                                    <span>Orden · Verificada</span>
+                                    <Briefcase className="h-2.5 w-2.5 shrink-0" />
+                                    <span>Demo</span>
                                   </span>
-                                ) : (
-                                  <span
-                                    data-preserve-surface="true"
-                                    className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                                  >
-                                    <Lock className="h-2.5 w-2.5 shrink-0" />
-                                    <span>Orden · Pendiente de verificación</span>
-                                  </span>
-                                ))}
-                              {!hasDemo && !hasOrder && isInCitaStage && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  <CalendarCheck2 className="h-2.5 w-2.5 shrink-0" />
-                                  <span>Cita agendada · Disponible</span>
-                                </span>
-                              )}
-                              {!hasDemo && !hasOrder && !isInCitaStage &&
-                                (isVendedorReadOnly ? (
-                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2.5 py-0.5 text-[10px] font-bold text-cyan-800">
-                                    <Clock className="h-2.5 w-2.5 shrink-0" />
-                                    <span className="break-words">
-                                      En gestión de Telemarketing · Solo lectura
+                                )}
+                                {hasOrder &&
+                                  (isOrderVerified ? (
+                                    <span
+                                      data-preserve-surface="true"
+                                      title={
+                                        lead.orderVerifiedBy
+                                          ? `Verificada por ${lead.orderVerifiedBy}`
+                                          : 'Orden verificada'
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-full bg-emerald-600 border border-emerald-400/50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                    >
+                                      <BadgeCheck className="h-3 w-3 shrink-0" />
+                                      <span>Orden · Verificada</span>
                                     </span>
+                                  ) : (
+                                    <span
+                                      data-preserve-surface="true"
+                                      className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-300/60 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                    >
+                                      <Lock className="h-2.5 w-2.5 shrink-0" />
+                                      <span>Orden · Pendiente de verificación</span>
+                                    </span>
+                                  ))}
+                                {!hasDemo && !hasOrder && isInCitaStage && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                    <CalendarCheck2 className="h-2.5 w-2.5 shrink-0" />
+                                    <span>Cita agendada · Disponible</span>
                                   </span>
+                                )}
+                                {!hasDemo && !hasOrder && !isInCitaStage &&
+                                  (isVendedorReadOnly ? (
+                                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-cyan-800">
+                                      <Clock className="h-2.5 w-2.5 shrink-0" />
+                                      <span className="break-words">
+                                        En gestión de Telemarketing · Solo lectura
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                      <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                                      <span>Sin gestionar · Neutro</span>
+                                    </span>
+                                  ))}
+                              </>
+                            )}
+
+                            {referralSource && (
+                              <span
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1 sm:gap-1.5 rounded-full border pl-1 pr-2 sm:pr-2.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold ${
+                                  referralSource.isEmbajador
+                                    ? 'border-[#C8A85B]/75 bg-[#FFF4DC] text-[#6B3F0E]'
+                                    : 'border-[#E5C17B] bg-[#FFF4DC] text-[#7A4610]'
+                                }`}
+                              >
+                                {referralSource.avatarUrl || referralSource.emoji ? (
+                                  <AmbassadorAvatar
+                                    name={referralSource.name || referralSource.code}
+                                    avatarUrl={referralSource.avatarUrl}
+                                    emoji={referralSource.emoji}
+                                    size="xs"
+                                    ring="none"
+                                  />
                                 ) : (
-                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
-                                    <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                                    <span>Sin gestionar · Neutro</span>
-                                  </span>
-                                ))}
-                            </>
-                          )}
-
-                          {referralSource && (
-                            <span
-                              className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 py-0.5 text-[10.5px] font-bold ${
-                                referralSource.isEmbajador
-                                  ? 'border-[#C8A85B]/75 bg-[#FFF4DC] text-[#6B3F0E]'
-                                  : 'border-[#E5C17B] bg-[#FFF4DC] text-[#7A4610]'
-                              }`}
-                            >
-                              {referralSource.avatarUrl || referralSource.emoji ? (
-                                <AmbassadorAvatar
-                                  name={referralSource.name || referralSource.code}
-                                  avatarUrl={referralSource.avatarUrl}
-                                  emoji={referralSource.emoji}
-                                  size="xs"
-                                  ring="none"
-                                />
-                              ) : (
-                                <QrCode className="h-3 w-3 shrink-0 text-[#C88A2B] ml-1" />
-                              )}
-                              <span className="min-w-0 break-words">
-                                {referralSource.isEmbajador ? '' : 'QR · '}
-                                {referralSource.name ? `${referralSource.name}` : referralSource.code}
-                                {referralSource.name && referralSource.code
-                                  ? ` (${referralSource.code})`
-                                  : ''}
-                              </span>
-                              {referralSource.isEmbajador && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full border border-[#C88A2B]/40 bg-white/75 px-1.5 py-0.25 text-[10px] font-role-fraktur text-[#8C4A19] shrink-0">
-                                  <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
-                                  Embajador
+                                  <QrCode className="h-3 w-3 shrink-0 text-[#C88A2B] ml-1" />
+                                )}
+                                <span className="min-w-0 break-words">
+                                  {referralSource.isEmbajador ? '' : 'QR · '}
+                                  {referralSource.name ? `${referralSource.name}` : referralSource.code}
+                                  {referralSource.name && referralSource.code
+                                    ? ` (${referralSource.code})`
+                                    : ''}
                                 </span>
-                              )}
-                            </span>
-                          )}
-                          {referralSource?.isEmbajador && referralSource.linkedOwner && (
-                            <span
-                              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
-                                referralSource.linkedOwner.kind === 'vendedor'
-                                  ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
-                                  : referralSource.linkedOwner.kind === 'lider'
-                                    ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
-                                    : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
-                              }`}
-                            >
-                              <span className="opacity-70 shrink-0">Vinculado a</span>
-                              <span className="min-w-0 break-words">
-                                {referralSource.linkedOwner.roleLabel}:{' '}
-                                {referralSource.linkedOwner.name}
-                                {referralSource.linkedOwner.tag
-                                  ? ` (${referralSource.linkedOwner.tag})`
-                                  : ''}
+                                {referralSource.isEmbajador && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full border border-[#C88A2B]/40 bg-white/75 px-1.5 py-0.25 text-[10px] font-role-fraktur text-[#8C4A19] shrink-0">
+                                    <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#C88A2B]" />
+                                    Embajador
+                                  </span>
+                                )}
                               </span>
-                            </span>
-                          )}
+                            )}
+                            {referralSource?.isEmbajador && referralSource.linkedOwner && (
+                              <span
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold ${
+                                  referralSource.linkedOwner.kind === 'vendedor'
+                                    ? 'border-[#3F5432]/35 bg-[#E6EEDB]/80 text-[#2B3A24]'
+                                    : referralSource.linkedOwner.kind === 'lider'
+                                      ? 'border-violet-400/50 bg-violet-500/12 text-[#6D28D9]'
+                                      : 'border-[#8B0018]/30 bg-[#FEE2E2]/70 text-[#8B0018]'
+                                }`}
+                              >
+                                <span className="opacity-70 shrink-0">Vinculado a</span>
+                                <span className="min-w-0 break-words">
+                                  {referralSource.linkedOwner.roleLabel}:{' '}
+                                  {referralSource.linkedOwner.name}
+                                  {referralSource.linkedOwner.tag
+                                    ? ` (${referralSource.linkedOwner.tag})`
+                                    : ''}
+                                </span>
+                              </span>
+                            )}
 
-                          {lead.qualification?.tier && (
-                            <span
-                              className={`inline-flex max-w-full min-w-0 items-center gap-1 break-words leading-snug rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide border ${
-                                lead.qualification.tier === 'alto'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : lead.qualification.tier === 'medio'
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                    : 'bg-stone-100 text-stone-700 border-stone-200'
-                              }`}
-                            >
-                              {(() => {
-                                const scoreLabel =
-                                  typeof lead.qualification.usCreditScore === 'number' &&
-                                  Number.isFinite(lead.qualification.usCreditScore) &&
-                                  lead.qualification.usCreditScore >= 300 &&
-                                  lead.qualification.usCreditScore <= 850
-                                    ? `${Math.round(lead.qualification.usCreditScore)} pts crédito`
-                                    : `${lead.qualification.score} pts`;
-                                if (lead.qualification.tier === 'alto') {
+                            {lead.qualification?.tier && (
+                              <span
+                                className={`inline-flex max-w-full min-w-0 items-center gap-1 break-words leading-snug rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] font-bold tracking-wide border ${
+                                  lead.qualification.tier === 'alto'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : lead.qualification.tier === 'medio'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-stone-100 text-stone-700 border-stone-200'
+                                }`}
+                              >
+                                {(() => {
+                                  const scoreLabel =
+                                    typeof lead.qualification.usCreditScore === 'number' &&
+                                    Number.isFinite(lead.qualification.usCreditScore) &&
+                                    lead.qualification.usCreditScore >= 300 &&
+                                    lead.qualification.usCreditScore <= 850
+                                      ? `${Math.round(lead.qualification.usCreditScore)} pts crédito`
+                                      : `${lead.qualification.score} pts`;
+                                  if (lead.qualification.tier === 'alto') {
+                                    return (
+                                      <>
+                                        <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
+                                        <span>Buen Crédito · Alto Potencial ({scoreLabel})</span>
+                                      </>
+                                    );
+                                  }
+                                  if (lead.qualification.tier === 'medio') {
+                                    return (
+                                      <>
+                                        <SparkleStarIcon className="h-3.5 w-3.5 shrink-0" />
+                                        <span>Crédito Calificable ({scoreLabel})</span>
+                                      </>
+                                    );
+                                  }
                                   return (
                                     <>
-                                      <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
-                                      <span>Buen Crédito · Alto Potencial ({scoreLabel})</span>
+                                      <SeedlingPotentialIcon className="h-3.5 w-3.5 shrink-0" />
+                                      <span>Potencial Básico ({scoreLabel})</span>
                                     </>
                                   );
-                                }
-                                if (lead.qualification.tier === 'medio') {
-                                  return (
-                                    <>
-                                      <SparkleStarIcon className="h-3.5 w-3.5 shrink-0" />
-                                      <span>Crédito Calificable ({scoreLabel})</span>
-                                    </>
-                                  );
-                                }
-                                return (
-                                  <>
-                                    <SeedlingPotentialIcon className="h-3.5 w-3.5 shrink-0" />
-                                    <span>Potencial Básico ({scoreLabel})</span>
-                                  </>
-                                );
-                              })()}
-                            </span>
-                          )}
+                                })()}
+                              </span>
+                            )}
+                          </div>
+
+                          {mobileQuickContactCluster}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#6E5341] min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-0.5 sm:gap-y-1 text-[11px] sm:text-xs text-[#6E5341] min-w-0">
                           <span className="font-mono tabular-nums font-medium text-[#22150E] break-all">
                             {lead.phone}
                           </span>
@@ -3904,7 +4109,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </div>
 
                         {lead.address && (
-                          <div className="flex items-start gap-1.5 text-xs text-[#5C4332] min-w-0 max-w-full">
+                          <div className="flex items-start gap-1.5 text-[11px] sm:text-xs text-[#5C4332] min-w-0 max-w-full">
                             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#9E4725] mt-0.5" />
                             <span className="break-words min-w-0">{lead.address}</span>
                           </div>
@@ -3913,28 +4118,33 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         {/* ALL New & Old Prospect Info + Event + Appointment + Client Note */}
                         <ProspectQualificationBadges lead={lead} showAppointment />
 
-                        {/* Quick Contact, Location (Google Maps / Waze), Notes & Revert Bar */}
-                        <div className="pt-1 flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                          <a
-                            href={`tel:${cleanTel}`}
-                            className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-[#E6D5BF] bg-[#FAF3E8]/70 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-[#4E382B] hover:bg-[#F3E4CE] transition-colors"
-                          >
-                            <Phone className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
-                            <span>Llamar</span>
-                          </a>
-                          <a
-                            href={whatsappUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-200 bg-emerald-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
-                            <span>WhatsApp</span>
-                          </a>
+                        {/* Quick Contact (Desktop pills; mobile uses top circular icons), Notes & Admin Action Bar */}
+                        <div className="pt-0.5 sm:pt-1 flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                          {cleanTel && (
+                            <a
+                              href={`tel:${cleanTel}`}
+                              className="hidden sm:inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-[#E6D5BF] bg-[#FAF3E8]/70 px-2.5 py-1 text-[11px] font-semibold text-[#4E382B] hover:bg-[#F3E4CE] transition-colors"
+                            >
+                              <Phone className="h-3 w-3 shrink-0 text-[#B84A27]" />
+                              <span>Llamar</span>
+                            </a>
+                          )}
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="hidden sm:inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                            >
+                              <MessageCircle className="h-3 w-3 shrink-0" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
                           <LocationNavMenu
                             address={lead.address}
                             coords={lead.qualification?.addressCoords}
                             size="md"
+                            className="hidden sm:inline-flex"
                           />
 
                           {isLeader && (
@@ -3947,7 +4157,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 setExpandedNotesId(notesOpen ? null : lead.id);
                                 setNotesDraft((prev) => ({ ...prev, [lead.id]: lead.notes }));
                               }}
-                              className={`inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold transition-colors ${
+                              className={`inline-flex min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                                 hasStatusLock && !lead.notes
                                   ? 'border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                                   : 'border-[#E6D5BF] bg-white text-[#6E5341] hover:bg-[#FAF3E8] cursor-pointer'
@@ -3968,7 +4178,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   : 'Editar datos del prospecto'
                               }
                               aria-label={`Editar a ${lead.name}`}
-                              className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-sky-300/85 bg-sky-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer"
+                              className="inline-flex min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-sky-300/85 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer"
                             >
                               <Edit3 className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                               <span>Editar</span>
@@ -3984,7 +4194,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               }}
                               title="Resetear prospecto a estado neutro (exclusivo AI Manager)"
                               aria-label={`Resetear prospecto ${lead.name}`}
-                              className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300/85 bg-amber-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                              className="inline-flex min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300/85 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                               <span>Resetear</span>
@@ -4002,7 +4212,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     ? 'Reasignar Propietario/Distribuidor, Vendedor o Embajador'
                                     : 'Reasignar Vendedor o Embajador de tu equipo'
                               }
-                              className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-violet-300/85 bg-violet-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer"
+                              className="inline-flex min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-violet-300/85 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer"
                             >
                               <ArrowRightLeft className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                               <span>Reasignar</span>
@@ -4013,7 +4223,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => handleOpenReactivateModal(lead)}
-                              className="inline-flex max-w-full min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300 bg-amber-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                              className="inline-flex max-w-full min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
                               <span className="break-words text-left">
@@ -4024,19 +4234,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                           {isLeader && onDeleteLead && (
                             isAiManager && confirmDeleteId === lead.id ? (
-                              <span className="inline-flex flex-wrap max-w-full min-h-[42px] sm:min-h-[34px] items-center gap-2 rounded-xl sm:rounded-lg bg-red-50 border border-red-200 px-3 py-1 text-xs sm:text-[11px]">
+                              <span className="inline-flex flex-wrap max-w-full min-h-[36px] sm:min-h-[34px] items-center gap-2 rounded-xl sm:rounded-lg bg-red-50 border border-red-200 px-2.5 py-1 text-[11px]">
                                 <button
                                   type="button"
                                   disabled={deletingLeadId === lead.id}
                                   onClick={() => handleDeleteLeadClick(lead.id)}
-                                  className="min-h-[32px] sm:min-h-0 font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
+                                  className="min-h-[28px] sm:min-h-0 font-bold text-red-700 hover:underline cursor-pointer disabled:opacity-50"
                                 >
                                   {deletingLeadId === lead.id ? 'Eliminando...' : 'Confirmar eliminar'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="min-h-[32px] sm:min-h-0 text-[#6E5341] hover:text-[#22150E] cursor-pointer"
+                                  className="min-h-[28px] sm:min-h-0 text-[#6E5341] hover:text-[#22150E] cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -4045,7 +4255,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <button
                                 type="button"
                                 onClick={() => openDeleteLeadFlow(lead)}
-                                className="inline-flex min-h-[42px] min-w-[42px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-xl sm:rounded-lg p-2 sm:p-1 text-[#A48A77] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                                className="inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-xl sm:rounded-lg p-1.5 sm:p-1 text-[#A48A77] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                                 title={
                                   isAiManager
                                     ? 'Eliminar prospecto (sin restricciones · AI Manager)'
@@ -4053,7 +4263,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 }
                                 aria-label={`Eliminar a ${lead.name}`}
                               >
-                                <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             )
                           )}
@@ -4062,7 +4272,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     </div>
 
                     {/* Right Column: Verify Order (Propietario) + Stage 1 (Cita vs En Reposo) + Stage 2 (Demo & Orden Checkboxes) */}
-                    <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0 w-full lg:w-auto pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#DFCBB3]/45">
+                    <div className="flex flex-col items-stretch sm:items-end gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto pt-2 lg:pt-0 border-t lg:border-t-0 border-[#DFCBB3]/45">
                       {/* Propietario / AI Manager Order Verification CTA */}
                       {isLeader && isOrderPendingVerify && (
                         <button
@@ -4070,20 +4280,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           disabled={isVerifyingThis}
                           data-preserve-surface="true"
                           onClick={() => handleVerifyOrder(lead)}
-                          className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 px-4 py-2 text-xs font-bold text-white shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                          className="inline-flex min-h-[36px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white shadow-sm transition-all cursor-pointer disabled:opacity-50"
                         >
-                          <BadgeCheck className="h-4 w-4 shrink-0" />
+                          <BadgeCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                           <span>{isVerifyingThis ? 'Verificando orden...' : 'Verificar Orden'}</span>
                         </button>
                       )}
 
-                      <div className="relative flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                      <div className="relative flex flex-wrap sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                         {/* Stage 1: Cita vs En Reposo (Propietario & AI Manager) */}
                         {isLeader && (
                           <div
                             role="group"
                             aria-label="Etapa Cita o En Reposo"
-                            className="grid grid-cols-2 sm:inline-flex items-center rounded-xl p-1 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80 w-full sm:w-auto"
+                            className="inline-flex items-center rounded-xl p-0.5 sm:p-1 border border-[#DFCBB3]/85 bg-[#FAF3E8]/80"
                           >
                             <button
                               type="button"
@@ -4096,7 +4306,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? 'Reprogramar fecha, franja y hora de la cita'
                                   : 'Agendar fecha, franja y hora de la cita'
                               }
-                              className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[34px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isInCitaStage
                                   ? 'bg-rose-600 text-white shadow-xs'
                                   : 'text-[#594133] hover:bg-white/80'
@@ -4116,14 +4326,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                   ? `Mover a En Reposo (requiere contraseña de ${authRankLabel} o AI Manager)`
                                   : 'Mover a En Reposo'
                               }
-                              className={`inline-flex min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                              className={`inline-flex min-h-[34px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                 isReposo
                                   ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
                                   : 'text-[#6E5341] hover:bg-orange-50 hover:text-orange-700'
                               }`}
                             >
                               <PauseCircle className="h-3.5 w-3.5 shrink-0" />
-                              <span>En Reposo</span>
+                              <span className="sm:hidden">Reposo</span>
+                              <span className="hidden sm:inline">En Reposo</span>
                             </button>
                           </div>
                         )}
@@ -4134,7 +4345,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             disabled={isUpdatingStatusThis}
                             onClick={() => handleOpenCitaModal(lead)}
                             title="Reprogramar fecha, franja u hora de la cita"
-                            className="inline-flex min-h-[40px] sm:min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-3 py-1.5 text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            className="inline-flex min-h-[36px] items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
                           >
                             <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
                             <span>Reprogramar</span>
@@ -4147,10 +4358,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             data-dsb-disabled-control="true"
                             role="status"
                             aria-label="Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende la cita"
-                            className="flex items-start gap-2 rounded-xl border border-stone-300/80 bg-stone-100/80 px-3 py-2.5 text-xs font-semibold text-stone-600 w-full lg:max-w-[290px] min-w-0"
+                            className="flex items-start gap-2 rounded-xl border border-stone-300/80 bg-stone-100/80 px-2.5 sm:px-3 py-2 sm:py-2.5 text-[11px] sm:text-xs font-semibold text-stone-600 w-full lg:max-w-[290px] min-w-0"
                           >
                             <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 opacity-85" />
-                            <span className="min-w-0 leading-snug break-words text-[11.5px]">
+                            <span className="min-w-0 leading-snug break-words text-[11px] sm:text-[11.5px]">
                               Solo visible · Podrás marcar Demo u Orden cuando Telemarketing agende
                               la cita
                             </span>
@@ -4160,7 +4371,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <div
                               role="group"
                               aria-label="Casillas independientes de Demo y Orden"
-                              className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto"
+                              className="inline-flex items-center gap-1.5 sm:gap-2"
                             >
                               <button
                                 type="button"
@@ -4174,16 +4385,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     ? 'Desmarcar Demo (libre, sin contraseña)'
                                     : 'Marcar Demo (libre, sin contraseña)'
                                 }
-                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                   hasDemo
                                     ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
                                     : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
                                 }`}
                               >
                                 {hasDemo ? (
-                                  <CheckSquare className="h-4 w-4 shrink-0" />
+                                  <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                                 ) : (
-                                  <Square className="h-4 w-4 shrink-0 opacity-75" />
+                                  <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
                                 )}
                                 <span>Demo</span>
                               </button>
@@ -4202,20 +4413,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
                                     : 'Marcar Orden (ingresar monto)'
                                 }
-                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
+                                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
                                   hasOrder
                                     ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
                                     : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
                                 }`}
                               >
                                 {hasOrder ? (
-                                  <CheckSquare className="h-4 w-4 shrink-0" />
+                                  <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                                 ) : (
-                                  <Square className="h-4 w-4 shrink-0 opacity-75" />
+                                  <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
                                 )}
                                 <span>Orden</span>
                                 {hasOrder && !isAiManager && (
-                                  <Lock className="h-3 w-3 shrink-0 opacity-85" />
+                                  <Lock className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 opacity-85" />
                                 )}
                               </button>
                             </div>
@@ -4228,7 +4439,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               initial={{ opacity: 0, y: 4 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0 }}
-                              className="mt-1.5 sm:mt-0 sm:absolute sm:right-0 sm:-bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1.5 sm:py-1 text-[10px] font-semibold text-amber-200 shadow-lg text-center sm:whitespace-nowrap"
+                              className="mt-1 sm:mt-0 sm:absolute sm:right-0 sm:-bottom-8 z-20 rounded-lg bg-[#22150E] px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-lg text-center sm:whitespace-nowrap"
                             >
                               Primero selecciona “Cita” para marcar Demo u Orden
                             </motion.div>
@@ -4358,8 +4569,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
         {/* Pagination Bar */}
         {filteredLeads.length > 0 && (
-          <div className="mt-4 pt-3 border-t border-slate-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#594133]">
+          <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#594133]">
               <span className="font-semibold tabular-nums">
                 Mostrando {pageStartIndex + 1}–{Math.min(pageStartIndex + pageSize, filteredLeads.length)} de{' '}
                 {filteredLeads.length}
@@ -4373,7 +4584,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   options={pageSizeSelectOptions}
                   ariaLabel="Prospectos por página"
                   size="sm"
-                  className="w-[74px]"
+                  className="w-[70px] sm:w-[74px]"
                 />
               </div>
             </div>
@@ -4384,19 +4595,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-3 py-1 text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>Anterior</span>
                 </button>
-                <span className="px-2.5 text-xs font-bold text-[#22150E] tabular-nums whitespace-nowrap">
+                <span className="px-2 text-[11px] sm:text-xs font-bold text-[#22150E] tabular-nums whitespace-nowrap">
                   Página {safePage} de {totalPages}
                 </span>
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-3 py-1 text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <span>Siguiente</span>
                   <ChevronRight className="h-3.5 w-3.5" />

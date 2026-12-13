@@ -176,6 +176,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   userRole = 'admin',
 }) => {
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const theme = getRoleTheme(userRole);
   const prefersReducedMotion = useReducedMotion();
@@ -402,12 +403,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   );
 
   const hasCalendarFilter = Boolean(appointmentDateFilter) || Boolean(appointmentSlotFilter);
-  const hasActiveFilter =
-    datePreset !== 'all' ||
-    (showAmbassadorFilter && ambassadorFilter !== 'all') ||
-    sourceFilter !== 'all' ||
-    (showLeaderFilter && leaderFilter !== 'all') ||
-    hasCalendarFilter;
+  const activeFilterCount =
+    (datePreset !== 'all' ? 1 : 0) +
+    (showAmbassadorFilter && ambassadorFilter !== 'all' ? 1 : 0) +
+    (sourceFilter !== 'all' ? 1 : 0) +
+    (showLeaderFilter && leaderFilter !== 'all' ? 1 : 0) +
+    (appointmentDateFilter ? 1 : 0) +
+    (appointmentSlotFilter ? 1 : 0);
+  const hasActiveFilter = activeFilterCount > 0;
 
   const pillTransition = prefersReducedMotion
     ? { duration: 0.01 }
@@ -418,288 +421,357 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   return (
     <section
       aria-label="Filtros globales de métricas"
-      className="rounded-[18px] sm:rounded-[20px] dsb-glass px-3 sm:px-4 py-2.5 sm:py-3 space-y-2.5 min-w-0 max-w-full overflow-hidden"
+      className="rounded-[16px] sm:rounded-[20px] dsb-glass sm:px-4 sm:py-3 min-w-0 max-w-full overflow-hidden"
       style={{ borderColor: theme.borderTint }}
     >
-      {/* Row 1: Date Presets + Calendar Toggle + Reset */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-2.5 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:w-auto">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 shrink-0">
-            <CalendarDays className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${theme.textAccent}`} />
-            Período:
-          </span>
-          <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain w-full sm:w-auto max-w-full sm:flex-wrap rounded-full bg-white/45 backdrop-blur-md p-1 border border-white/75 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {DATE_PRESETS.map((preset) => {
-              const active = datePreset === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onDatePresetChange(preset.id)}
-                  className={`relative shrink-0 whitespace-nowrap min-h-[32px] sm:min-h-[30px] rounded-full px-2.5 sm:px-3 py-1 text-[11.5px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                    active ? 'text-white' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="dsb-date-preset-pill"
-                      transition={pillTransition}
-                      data-preserve-surface="true"
-                      className={`absolute inset-0 rounded-full ${theme.activePillClass}`}
-                    />
-                  )}
-                  <span className="relative z-10">{preset.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right: Calendario de Citas Toggle + Clear */}
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end min-w-0 shrink-0">
-          {showCalendarToggle && (
-            <button
-              type="button"
-              onClick={() => setCalendarOpen((prev) => !prev)}
-              aria-expanded={calendarOpen}
-              data-preserve-surface={hasCalendarFilter ? 'true' : undefined}
-              className={`inline-flex min-h-[38px] max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 sm:px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-2xs ${
-                hasCalendarFilter
-                  ? theme.activePillClass
-                  : 'bg-white/75 backdrop-blur-md text-slate-800 hover:bg-white/95'
-              }`}
-              style={!hasCalendarFilter ? { borderColor: theme.borderTint } : undefined}
+      {/* Mobile (< 640px) Collapsed-by-Default Compact 1-Line Summary Bar */}
+      <div className="sm:hidden flex items-center justify-between gap-1.5 px-3 py-2 min-h-[42px] min-w-0">
+        <button
+          type="button"
+          onClick={() => setMobileExpanded((prev) => !prev)}
+          aria-expanded={mobileExpanded}
+          aria-controls="dsb-metrics-filter-body"
+          className="flex flex-1 min-w-0 items-center gap-1.5 text-left cursor-pointer focus:outline-none"
+        >
+          <Filter className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
+          <span className="text-xs font-bold text-slate-800 whitespace-nowrap">Filtros</span>
+          {activeFilterCount > 0 && (
+            <span
+              data-preserve-surface="true"
+              className={`inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold tabular-nums leading-none ${theme.activePillClass}`}
             >
-              <Calendar className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">Calendario de Citas</span>
-              {totalScheduledWithDate > 0 && !hasCalendarFilter && (
-                <span className={`shrink-0 rounded-full px-1.5 py-0.25 text-[10px] font-bold tabular-nums ${theme.badgeClass}`}>
-                  {totalScheduledWithDate}
-                </span>
-              )}
-              {hasCalendarFilter && (
-                <span className="shrink-0 rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold">
-                  Activo
-                </span>
-              )}
-              <ChevronDown
-                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${calendarOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
+              {activeFilterCount}
+            </span>
           )}
+          {totalLeadsCount !== undefined && filteredLeadsCount !== undefined && (
+            <span
+              className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums leading-none ${theme.badgeClass}`}
+            >
+              {filteredLeadsCount} / {totalLeadsCount}
+            </span>
+          )}
+        </button>
 
+        <div className="flex items-center gap-1.5 shrink-0">
           {hasActiveFilter && onClearFilters && (
             <button
               type="button"
               onClick={onClearFilters}
-              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border bg-white/70 backdrop-blur-md px-3 py-1.5 text-xs font-semibold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
+              className={`inline-flex min-h-[28px] items-center gap-1 rounded-full border bg-white/75 px-2 py-0.5 text-[11px] font-semibold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
               style={{ borderColor: theme.borderTint }}
             >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <RotateCcw className="h-3 w-3 shrink-0" />
               <span>Limpiar</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setMobileExpanded((prev) => !prev)}
+            aria-expanded={mobileExpanded}
+            aria-controls="dsb-metrics-filter-body"
+            aria-label={mobileExpanded ? 'Ocultar filtros' : 'Expandir filtros'}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200/75 bg-white/70 text-slate-700 hover:bg-white/95 transition-colors cursor-pointer"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${mobileExpanded ? 'rotate-180' : ''}`}
+            />
+          </button>
         </div>
       </div>
 
-      {/* Row 2: Org/Distribuidor Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
-      {(showLeaderFilter || showAmbassadorFilter || onSourceFilterChange) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-wrap xl:items-center gap-2 sm:gap-2.5 xl:gap-3 pt-2 border-t border-slate-200/60 min-w-0">
-          {/* Propietario / Distribuidor Filter */}
-          {showLeaderFilter && onLeaderFilterChange && (
-            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
-              <Crown className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
-              <label
-                htmlFor="global-leader-filter"
-                className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0 flex items-center gap-1"
-              >
-                <span className="font-role-fraktur text-sm font-normal">Propietario</span>
-                <span className="text-[10.5px] opacity-65">/</span>
-                <span className="font-role-fraktur text-sm font-normal">Dist.</span>:
-              </label>
-              <DsbSelect
-                id="global-leader-filter"
-                value={leaderFilter}
-                onChange={onLeaderFilterChange}
-                options={leaderSelectOptions}
-                ariaLabel="Filtrar por Propietario o Distribuidor"
-                searchable={leaderAccounts.length > 5}
-                size="sm"
-                className="flex-1 min-w-0 xl:flex-none xl:w-[240px]"
-              />
-            </div>
-          )}
-
-          {/* Vendedor / Canal Filter */}
-          {showAmbassadorFilter && onAmbassadorFilterChange && (
-            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
-              {selectedAmbassadorOption ? (
-                <AmbassadorAvatar
-                  name={selectedAmbassadorOption.name}
-                  avatarUrl={selectedAmbassadorOption.avatarUrl}
-                  emoji={selectedAmbassadorOption.emoji}
-                  size="xs"
-                  ring="gold"
-                />
-              ) : (
-                <Users className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
-              )}
-              <label
-                htmlFor="global-ambassador-filter"
-                className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0"
-              >
-                {isVendedor ? 'Canal:' : 'Vendedor:'}
-              </label>
-              <DsbSelect
-                id="global-ambassador-filter"
-                value={ambassadorFilter}
-                onChange={onAmbassadorFilterChange}
-                options={ambassadorSelectOptions}
-                ariaLabel={isVendedor ? 'Filtrar por canal' : 'Filtrar por vendedor o embajador'}
-                searchable={allAmbassadorOptions.length > 6}
-                size="sm"
-                className="flex-1 min-w-0 xl:flex-none xl:w-[230px]"
-              />
-            </div>
-          )}
-
-          {/* Origen / Evento Filter */}
-          {onSourceFilterChange && (
-            <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
-              <Sparkles className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
-              <label
-                htmlFor="global-source-filter"
-                className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0"
-              >
-                Origen:
-              </label>
-              <DsbSelect
-                id="global-source-filter"
-                value={sourceFilter}
-                onChange={onSourceFilterChange}
-                options={sourceSelectOptions}
-                ariaLabel="Filtrar por origen o evento"
-                searchable={events.length > 5}
-                size="sm"
-                className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Expandable Custom Appointment Calendar Filter */}
-      <AnimatePresence initial={false}>
-        {calendarOpen && showCalendarToggle && onAppointmentDateFilterChange && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden pt-2 border-t border-slate-200/70"
-          >
-            <CustomAppointmentCalendar
-              mode="filter"
-              userRole={userRole}
-              selectedDate={appointmentDateFilter}
-              onSelectDate={onAppointmentDateFilterChange}
-              selectedSlot={appointmentSlotFilter}
-              onSelectSlot={onAppointmentSlotFilterChange}
-              appointmentCountsByDate={appointmentCountsByDate}
-              title="Filtrar citas agendadas por fecha y franja"
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Custom Date Range Inputs + Active Calendar Chips + Result Summary */}
-      {(datePreset === 'custom' || (hasActiveFilter && totalLeadsCount !== undefined)) && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/75 min-w-0">
-          {datePreset === 'custom' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 text-xs w-full lg:w-auto min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
-                <span className="shrink-0">Desde:</span>
-                <DsbDatePicker
-                  value={dateFrom}
-                  onChange={onDateFromChange}
-                  placeholder="Fecha inicio"
-                  ariaLabel="Fecha desde"
-                  clearable
-                  size="sm"
-                  className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
-                />
+      {/* Expandable Filter Controls (Collapsible on < 640px, ALWAYS expanded on sm+) */}
+      <div
+        id="dsb-metrics-filter-body"
+        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out sm:block ${
+          mobileExpanded
+            ? 'grid-rows-[1fr] opacity-100'
+            : 'grid-rows-[0fr] opacity-0 pointer-events-none sm:pointer-events-auto sm:opacity-100'
+        }`}
+      >
+        <div className="overflow-hidden sm:overflow-visible">
+          <div className="border-t border-slate-200/75 sm:border-t-0 p-2.5 sm:p-0 space-y-2 sm:space-y-2.5 min-w-0">
+            {/* Row 1: Date Presets + Calendar Toggle + Reset */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-2.5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:w-auto">
+                <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-700 shrink-0">
+                  <CalendarDays className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${theme.textAccent}`} />
+                  Período:
+                </span>
+                <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain w-full sm:w-auto max-w-full sm:flex-wrap rounded-full bg-white/45 backdrop-blur-md p-0.5 sm:p-1 border border-white/75 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {DATE_PRESETS.map((preset) => {
+                    const active = datePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onDatePresetChange(preset.id)}
+                        className={`relative shrink-0 whitespace-nowrap min-h-[28px] sm:min-h-[30px] rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                          active ? 'text-white' : 'text-slate-700 hover:text-slate-950'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="dsb-date-preset-pill"
+                            transition={pillTransition}
+                            data-preserve-surface="true"
+                            className={`absolute inset-0 rounded-full ${theme.activePillClass}`}
+                          />
+                        )}
+                        <span className="relative z-10">{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
-                <span className="shrink-0">Hasta:</span>
-                <DsbDatePicker
-                  value={dateTo}
-                  onChange={onDateToChange}
-                  placeholder="Fecha fin"
-                  ariaLabel="Fecha hasta"
-                  clearable
-                  size="sm"
-                  className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
-                />
+
+              {/* Right: Calendario de Citas Toggle + Clear */}
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end min-w-0 shrink-0">
+                {showCalendarToggle && (
+                  <button
+                    type="button"
+                    onClick={() => setCalendarOpen((prev) => !prev)}
+                    aria-expanded={calendarOpen}
+                    data-preserve-surface={hasCalendarFilter ? 'true' : undefined}
+                    className={`inline-flex min-h-[34px] sm:min-h-[38px] max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 sm:px-3.5 py-1 sm:py-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+                      hasCalendarFilter
+                        ? theme.activePillClass
+                        : 'bg-white/75 backdrop-blur-md text-slate-800 hover:bg-white/95'
+                    }`}
+                    style={!hasCalendarFilter ? { borderColor: theme.borderTint } : undefined}
+                  >
+                    <Calendar className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Calendario de Citas</span>
+                    {totalScheduledWithDate > 0 && !hasCalendarFilter && (
+                      <span className={`shrink-0 rounded-full px-1.5 py-0.25 text-[10px] font-bold tabular-nums ${theme.badgeClass}`}>
+                        {totalScheduledWithDate}
+                      </span>
+                    )}
+                    {hasCalendarFilter && (
+                      <span className="shrink-0 rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold">
+                        Activo
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${calendarOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                )}
+
+                {hasActiveFilter && onClearFilters && (
+                  <button
+                    type="button"
+                    onClick={onClearFilters}
+                    className={`hidden sm:inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border bg-white/70 backdrop-blur-md px-3 py-1.5 text-xs font-semibold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
+                    style={{ borderColor: theme.borderTint }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                    <span>Limpiar</span>
+                  </button>
+                )}
               </div>
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 min-w-0">
-              <Filter className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
-              {appointmentDateFilter && (
-                <span
-                  data-preserve-surface="true"
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
-                >
-                  <Calendar className="h-3 w-3 shrink-0" />
-                  <span>Cita: {formatAppointmentDate(appointmentDateFilter)}</span>
-                  {onAppointmentDateFilterChange && (
-                    <button
-                      type="button"
-                      onClick={() => onAppointmentDateFilterChange(null)}
-                      aria-label="Quitar filtro de fecha de cita"
-                      className="ml-0.5 hover:opacity-80 cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-              )}
-              {appointmentSlotFilter && (
-                <span
-                  data-preserve-surface="true"
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
-                >
-                  <SlotMiniIcon slot={appointmentSlotFilter} />
-                  <span>{formatTimeSlot(appointmentSlotFilter)}</span>
-                  {onAppointmentSlotFilterChange && (
-                    <button
-                      type="button"
-                      onClick={() => onAppointmentSlotFilterChange(null)}
-                      aria-label="Quitar filtro de franja horaria"
-                      className="ml-0.5 hover:opacity-80 cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-              )}
-              {!hasCalendarFilter && (
-                <span className="truncate sm:whitespace-normal">
-                  Filtro activo aplicado a KPIs, Reposo y Prospectos.
-                </span>
-              )}
-            </div>
-          )}
 
-          {totalLeadsCount !== undefined && filteredLeadsCount !== undefined && (
-            <span
-              className={`inline-flex max-w-full truncate items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold tabular-nums self-start lg:self-auto shrink-0 ${theme.badgeClass}`}
-            >
-              Mostrando {filteredLeadsCount} de {totalLeadsCount} prospectos
-            </span>
-          )}
+            {/* Row 2: Org/Distribuidor Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
+            {(showLeaderFilter || showAmbassadorFilter || onSourceFilterChange) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-wrap xl:items-center gap-2 sm:gap-2.5 xl:gap-3 pt-2 border-t border-slate-200/75 min-w-0">
+                {/* Propietario / Distribuidor Filter */}
+                {showLeaderFilter && onLeaderFilterChange && (
+                  <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
+                    <Crown className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
+                    <label
+                      htmlFor="global-leader-filter"
+                      className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0 flex items-center gap-1"
+                    >
+                      <span className="font-role-fraktur text-sm font-normal">Propietario</span>
+                      <span className="text-[10.5px] opacity-65">/</span>
+                      <span className="font-role-fraktur text-sm font-normal">Dist.</span>:
+                    </label>
+                    <DsbSelect
+                      id="global-leader-filter"
+                      value={leaderFilter}
+                      onChange={onLeaderFilterChange}
+                      options={leaderSelectOptions}
+                      ariaLabel="Filtrar por Propietario o Distribuidor"
+                      searchable={leaderAccounts.length > 5}
+                      size="sm"
+                      className="flex-1 min-w-0 xl:flex-none xl:w-[240px]"
+                    />
+                  </div>
+                )}
+
+                {/* Vendedor / Canal Filter */}
+                {showAmbassadorFilter && onAmbassadorFilterChange && (
+                  <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
+                    {selectedAmbassadorOption ? (
+                      <AmbassadorAvatar
+                        name={selectedAmbassadorOption.name}
+                        avatarUrl={selectedAmbassadorOption.avatarUrl}
+                        emoji={selectedAmbassadorOption.emoji}
+                        size="xs"
+                        ring="gold"
+                      />
+                    ) : (
+                      <Users className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
+                    )}
+                    <label
+                      htmlFor="global-ambassador-filter"
+                      className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0"
+                    >
+                      {isVendedor ? 'Canal:' : 'Vendedor:'}
+                    </label>
+                    <DsbSelect
+                      id="global-ambassador-filter"
+                      value={ambassadorFilter}
+                      onChange={onAmbassadorFilterChange}
+                      options={ambassadorSelectOptions}
+                      ariaLabel={isVendedor ? 'Filtrar por canal' : 'Filtrar por vendedor o embajador'}
+                      searchable={allAmbassadorOptions.length > 6}
+                      size="sm"
+                      className="flex-1 min-w-0 xl:flex-none xl:w-[230px]"
+                    />
+                  </div>
+                )}
+
+                {/* Origen / Evento Filter */}
+                {onSourceFilterChange && (
+                  <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
+                    <Sparkles className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
+                    <label
+                      htmlFor="global-source-filter"
+                      className="text-xs font-bold text-slate-700 whitespace-nowrap shrink-0"
+                    >
+                      Origen:
+                    </label>
+                    <DsbSelect
+                      id="global-source-filter"
+                      value={sourceFilter}
+                      onChange={onSourceFilterChange}
+                      options={sourceSelectOptions}
+                      ariaLabel="Filtrar por origen o evento"
+                      searchable={events.length > 5}
+                      size="sm"
+                      className="flex-1 min-w-0 xl:flex-none xl:w-[220px]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Expandable Custom Appointment Calendar Filter */}
+            <AnimatePresence initial={false}>
+              {calendarOpen && showCalendarToggle && onAppointmentDateFilterChange && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden pt-2 border-t border-slate-200/70"
+                >
+                  <CustomAppointmentCalendar
+                    mode="filter"
+                    userRole={userRole}
+                    selectedDate={appointmentDateFilter}
+                    onSelectDate={onAppointmentDateFilterChange}
+                    selectedSlot={appointmentSlotFilter}
+                    onSelectSlot={onAppointmentSlotFilterChange}
+                    appointmentCountsByDate={appointmentCountsByDate}
+                    title="Filtrar citas agendadas por fecha y franja"
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Custom Date Range Inputs + Active Calendar Chips + Result Summary */}
+            {(datePreset === 'custom' || (hasActiveFilter && totalLeadsCount !== undefined)) && (
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-2.5 pt-2 sm:pt-2.5 border-t border-slate-200/75 min-w-0">
+                {datePreset === 'custom' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 text-xs w-full lg:w-auto min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+                      <span className="shrink-0">Desde:</span>
+                      <DsbDatePicker
+                        value={dateFrom}
+                        onChange={onDateFromChange}
+                        placeholder="Fecha inicio"
+                        ariaLabel="Fecha desde"
+                        clearable
+                        size="sm"
+                        className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 font-semibold text-slate-700 min-w-0">
+                      <span className="shrink-0">Hasta:</span>
+                      <DsbDatePicker
+                        value={dateTo}
+                        onChange={onDateToChange}
+                        placeholder="Fecha fin"
+                        ariaLabel="Fecha hasta"
+                        clearable
+                        size="sm"
+                        className="w-full sm:flex-1 lg:w-[172px] lg:flex-none min-w-0"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 min-w-0">
+                    <Filter className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
+                    {appointmentDateFilter && (
+                      <span
+                        data-preserve-surface="true"
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
+                      >
+                        <Calendar className="h-3 w-3 shrink-0" />
+                        <span>Cita: {formatAppointmentDate(appointmentDateFilter)}</span>
+                        {onAppointmentDateFilterChange && (
+                          <button
+                            type="button"
+                            onClick={() => onAppointmentDateFilterChange(null)}
+                            aria-label="Quitar filtro de fecha de cita"
+                            className="ml-0.5 hover:opacity-80 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </span>
+                    )}
+                    {appointmentSlotFilter && (
+                      <span
+                        data-preserve-surface="true"
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
+                      >
+                        <SlotMiniIcon slot={appointmentSlotFilter} />
+                        <span>{formatTimeSlot(appointmentSlotFilter)}</span>
+                        {onAppointmentSlotFilterChange && (
+                          <button
+                            type="button"
+                            onClick={() => onAppointmentSlotFilterChange(null)}
+                            aria-label="Quitar filtro de franja horaria"
+                            className="ml-0.5 hover:opacity-80 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </span>
+                    )}
+                    {!hasCalendarFilter && (
+                      <span className="truncate sm:whitespace-normal">
+                        Filtro activo aplicado a KPIs, Reposo y Prospectos.
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {totalLeadsCount !== undefined && filteredLeadsCount !== undefined && (
+                  <span
+                    className={`hidden sm:inline-flex max-w-full truncate items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold tabular-nums self-start lg:self-auto shrink-0 ${theme.badgeClass}`}
+                  >
+                    Mostrando {filteredLeadsCount} de {totalLeadsCount} prospectos
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </section>
   );
 };

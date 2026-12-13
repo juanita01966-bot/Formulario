@@ -1,14 +1,57 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import defaultStoreJson from './shared/defaultStore.json';
 import type { AppState } from './types/app';
 import { fetchAppState, subscribeStoreSync } from './services/storeClient';
-import { ReferralFlow } from './pages/ReferralFlow';
-import { DashboardPage } from './pages/DashboardPage';
+
+const ReferralFlow = lazy(() =>
+  import('./pages/ReferralFlow').then((m) => ({ default: m.ReferralFlow }))
+);
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
 
 function isDashboardHash(hash: string): boolean {
   const normalized = hash.trim().toLowerCase();
   return normalized === '#/dsb' || normalized.startsWith('#/dsb/') || normalized.startsWith('#/dsb?');
 }
+
+const RouteLoadingFallback: React.FC<{ isDashboard: boolean }> = ({ isDashboard }) => {
+  if (isDashboard) {
+    return (
+      <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#0C0B10] text-[#F5F2EB] px-4">
+        <div className="flex flex-col items-center gap-3.5">
+          <div className="relative h-12 w-12 flex items-center justify-center">
+            <span className="absolute inset-0 rounded-full border-2 border-[#D4AF37]/25" />
+            <span className="h-12 w-12 rounded-full border-2 border-transparent border-t-[#E9CA7A] animate-spin" />
+          </div>
+          <div className="text-center space-y-0.5">
+            <p className="font-serif text-base font-semibold tracking-tight text-[#F5F2EB]">
+              QR Ciprian
+            </p>
+            <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#E2C275]/85">
+              Cargando panel...
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#FAF3E8] text-[#22150E] px-4">
+      <div className="flex flex-col items-center gap-3.5">
+        <div className="relative h-11 w-11 flex items-center justify-center">
+          <span className="absolute inset-0 rounded-full border-2 border-[#C88A2B]/25" />
+          <span className="h-11 w-11 rounded-full border-2 border-transparent border-t-[#B84A27] animate-spin" />
+        </div>
+        <p className="font-serif text-sm font-medium tracking-wide text-[#594133]">
+          The Ciprian Company
+        </p>
+      </div>
+    </div>
+  );
+};
 
 export const App: React.FC = () => {
   const [hash, setHash] = useState<string>(() => window.location.hash);
@@ -114,18 +157,20 @@ export const App: React.FC = () => {
     };
   }, [isDashboard, applyState]);
 
-  if (isDashboard) {
-    return (
-      <DashboardPage
-        appState={appState}
-        syncMode={syncMode}
-        onStateChange={handleStateChangeFromChild}
-        onSyncPauseChange={handleSyncPauseChange}
-      />
-    );
-  }
-
-  return <ReferralFlow appState={appState} onStateChange={handleStateChangeFromChild} />;
+  return (
+    <Suspense fallback={<RouteLoadingFallback isDashboard={isDashboard} />}>
+      {isDashboard ? (
+        <DashboardPage
+          appState={appState}
+          syncMode={syncMode}
+          onStateChange={handleStateChangeFromChild}
+          onSyncPauseChange={handleSyncPauseChange}
+        />
+      ) : (
+        <ReferralFlow appState={appState} onStateChange={handleStateChangeFromChild} />
+      )}
+    </Suspense>
+  );
 };
 
 export default App;

@@ -5,8 +5,10 @@ import {
   Bell,
   Camera,
   LogOut,
+  Moon,
   ShieldAlert,
   ShieldCheck,
+  Sun,
 } from 'lucide-react';
 import type {
   Lead,
@@ -320,6 +322,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
     }
   };
 
+  const nextMobileSurfaceTheme: DashboardSurfaceTheme =
+    surfaceTheme === 'porcelain' ? 'obsidian-marble' : 'porcelain';
+
+  const mobileRoleLightColor =
+    userRole === 'ai_manager'
+      ? '#8A5610'
+      : userRole === 'lider'
+        ? '#6D28D9'
+        : theme.primary;
+
   useEffect(() => {
     if (!bellOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
@@ -358,13 +370,13 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       }}
     >
       {/* Role signature top accent hairline */}
-      <div className="h-[2.5px] w-full opacity-95" style={{ background: theme.headerStrip }} />
+      <div className="h-[2px] sm:h-[2.5px] w-full opacity-95" style={{ background: theme.headerStrip }} />
 
-      <div className="mx-auto max-w-6xl pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 py-2.5 sm:py-3">
+      <div className="mx-auto max-w-6xl pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-5 lg:px-6 py-1.5 sm:py-3.5">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 md:flex md:items-center md:justify-between md:gap-2.5 lg:gap-4">
-          {/* LEFT: User Profile Avatar Medallion + QR Ciprian + Adjacent Free Rank + Hola {greetingName} */}
-          <div className="col-start-1 row-start-1 flex items-center gap-2 sm:gap-3.5 min-w-0">
+        <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-x-2 sm:gap-y-2 md:flex md:items-center md:justify-between md:gap-2.5 lg:gap-4">
+          {/* LEFT: User Profile Avatar Medallion + QR Ciprian + Inline Fraktur Role + Hola {greetingName} */}
+          <div className="sm:col-start-1 sm:row-start-1 flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1 sm:flex-initial">
             {canEditOwnAvatar ? (
               <motion.button
                 type="button"
@@ -374,7 +386,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 onClick={() => setIsAvatarModalOpen(true)}
                 title="Cambiar foto de perfil o avatar"
                 aria-label="Cambiar foto de perfil o avatar"
-                className="group relative flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                className="group relative flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
                 style={{
                   background: theme.headerStrip,
                   boxShadow: isDarkSurface
@@ -418,14 +430,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 <span
                   aria-hidden="true"
                   data-preserve-surface="true"
-                  className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-4 w-4 sm:h-[18px] sm:w-[18px] items-center justify-center rounded-full bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#9A7222] text-[#17120A] ring-1.5 ring-[#121015] shadow-sm"
+                  className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 sm:h-[18px] sm:w-[18px] items-center justify-center rounded-full bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#9A7222] text-[#17120A] ring-1.5 ring-[#121015] shadow-sm"
                 >
-                  <Camera className="h-2.5 w-2.5" />
+                  <Camera className="h-2 w-2 sm:h-2.5 sm:w-2.5" />
                 </span>
               </motion.button>
             ) : (
               <div
-                className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none"
+                className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none"
                 style={{
                   background: theme.headerStrip,
                   boxShadow: isDarkSurface
@@ -465,10 +477,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             )}
 
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2 lg:gap-3 flex-nowrap min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 flex-nowrap min-w-0">
                 <h1
                   data-dsb-title="true"
-                  className="font-sans text-[13.5px] min-[380px]:text-[15px] sm:text-lg md:text-[16px] lg:text-[19px] xl:text-xl font-extrabold tracking-[-0.02em] leading-tight truncate"
+                  className="font-sans text-[13px] min-[380px]:text-[14.5px] sm:text-lg md:text-[16px] lg:text-[19px] xl:text-xl font-extrabold tracking-[-0.02em] leading-none sm:leading-tight shrink-0"
                   style={{
                     color: '#09090B',
                     WebkitTextStroke: '2px #FFFFFF',
@@ -478,6 +490,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 >
                   QR Ciprian
                 </h1>
+                {/* Mobile (< 640px): Inline Fraktur Role Signature right beside title */}
+                <span
+                  data-dsb-role-label={userRole}
+                  className="sm:hidden font-role-fraktur text-base min-[390px]:text-[17px] leading-none truncate min-w-0 pr-0.5"
+                  style={{ color: mobileRoleLightColor }}
+                >
+                  {theme.label}
+                </span>
                 <RoleEmblemBadge
                   role={userRole}
                   size="md"
@@ -488,7 +508,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 <p
                   data-dsb-greeting="true"
                   title={`Hola ${greetingName}`}
-                  className="font-sans text-[11px] sm:text-[13px] font-bold tracking-[0.02em] text-white leading-tight truncate"
+                  className="font-sans text-[10.5px] sm:text-[13px] font-bold tracking-[0.02em] text-white leading-tight truncate"
                   style={{
                     WebkitTextStroke: '1.5px #09090B',
                     paintOrder: 'stroke fill',
@@ -501,23 +521,24 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </div>
           </div>
 
-          {/* Mobile & Small-Tablet (< md): Free Rank right below title, opposite the Theme Switcher */}
-          <div className="col-start-1 row-start-2 flex items-center md:hidden min-w-0">
+          {/* Small-Tablet (640px–767px): Free Rank right below title, opposite the Theme Switcher */}
+          <div className="hidden sm:flex md:hidden sm:col-start-1 sm:row-start-2 items-center min-w-0">
             <RoleEmblemBadge
               role={userRole}
               size="sm"
-              className="inline-flex min-w-0 max-w-full pr-1 [&_[data-dsb-role-label]]:text-[16px] [&_[data-dsb-role-label]]:min-[390px]:text-[17px] [&_[data-dsb-role-label]]:sm:text-[19px]"
+              className="inline-flex min-w-0 max-w-full pr-1 [&_[data-dsb-role-label]]:sm:text-[19px]"
             />
           </div>
 
-          {/* RIGHT: 2-Theme Switcher (Blanco & Negro) + Cerrar sesión + Smart Fraud Bell (Distribuidor only) */}
-          <div className="contents md:flex md:items-center md:gap-2 lg:gap-2.5 md:shrink-0">
+          {/* RIGHT: Theme Switcher + Alert Bell + Lock/Logout */}
+          <div className="flex items-center gap-1.5 shrink-0 sm:contents md:flex md:items-center md:gap-2 lg:gap-2.5 md:shrink-0">
+            {/* Desktop & Small-Tablet (>= 640px): Full 2-Theme Switcher Pill */}
             {onSurfaceThemeChange && (
               <div
                 role="group"
                 aria-label="Tema de superficie del dashboard"
                 data-preserve-surface="true"
-                className={`col-start-2 row-start-2 justify-self-end md:col-auto md:row-auto md:justify-self-auto inline-flex min-h-[34px] md:min-h-[38px] items-center gap-0.5 md:gap-1 rounded-full p-0.5 md:p-1 border backdrop-blur-md transition-colors ${
+                className={`hidden sm:inline-flex sm:col-start-2 sm:row-start-2 sm:justify-self-end md:col-auto md:row-auto md:justify-self-auto min-h-[36px] md:min-h-[38px] items-center gap-1 rounded-full p-1 border backdrop-blur-md transition-colors ${
                   isDarkSurface
                     ? surfaceTheme === 'royal-blue'
                       ? 'bg-[#07153C]/75 border-[#BAD4F5]/18 shadow-[inset_0_1px_2px_rgba(0,0,0,0.42)]'
@@ -536,7 +557,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                       aria-pressed={isSelected}
                       aria-label={`Tema ${item.label}`}
                       title={`${item.label} — ${item.description}`}
-                      className={`relative inline-flex min-h-[30px] min-w-[34px] md:min-h-[34px] md:min-w-[34px] items-center justify-center gap-1 lg:gap-1.5 rounded-full px-2 min-[390px]:px-2.5 md:px-2 lg:px-3 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer ${
+                      className={`relative inline-flex min-h-[32px] min-w-[34px] md:min-h-[34px] items-center justify-center gap-1 lg:gap-1.5 rounded-full px-2.5 md:px-2 lg:px-3 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer ${
                         isSelected
                           ? isDarkSurface
                             ? 'bg-white/[0.13] text-[#F5F2EB] ring-1 ring-[#E2C275]/45 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.5)]'
@@ -556,7 +577,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                         }`}
                         style={{ background: item.swatchStyle }}
                       />
-                      <span className="hidden min-[390px]:inline md:hidden lg:inline whitespace-nowrap">
+                      <span className="inline md:hidden lg:inline whitespace-nowrap">
                         {item.shortLabel}
                       </span>
                     </button>
@@ -565,33 +586,43 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               </div>
             )}
 
-            <div className="col-start-2 row-start-1 justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                data-preserve-surface={isDarkSurface ? 'true' : undefined}
-                onClick={onLogout || onLockNow}
-                className={`inline-flex h-9 sm:h-auto sm:min-h-[42px] items-center justify-center gap-1 sm:gap-1.5 rounded-full border backdrop-blur-md px-2.5 sm:px-3.5 lg:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-all cursor-pointer shadow-xs whitespace-nowrap ${
-                  isDarkSurface
-                    ? 'border-[#E2A8B0]/24 bg-[#6E1224]/24 text-[#E2A8B0] hover:bg-[#8B182E]/36 hover:border-[#E2A8B0]/42 hover:text-[#F2CCD2]'
-                    : 'border-[#8B0018]/25 bg-white/75 text-[#8B0018] hover:bg-[#FEE2E2]/60 hover:border-[#8B0018]/40'
-                }`}
-                title="Cerrar sesión"
-                aria-label="Cerrar sesión"
-              >
-                <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="sm:hidden">Salir</span>
-                <span className="hidden sm:inline">Cerrar sesión</span>
-              </button>
+            <div className="sm:col-start-2 sm:row-start-1 sm:justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Mobile (< 640px): Single Compact Icon Theme Toggle */}
+              {onSurfaceThemeChange && (
+                <button
+                  type="button"
+                  data-preserve-surface="true"
+                  onClick={() => onSurfaceThemeChange(nextMobileSurfaceTheme)}
+                  aria-label={
+                    isDarkSurface ? 'Cambiar a tema claro (Porcelana)' : 'Cambiar a tema oscuro (Mármol)'
+                  }
+                  title={isDarkSurface ? 'Cambiar a Cristal Claro' : 'Cambiar a Mármol Oscuro'}
+                  className={`sm:hidden flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer shrink-0 ${
+                    isDarkSurface
+                      ? surfaceTheme === 'royal-blue'
+                        ? 'bg-[#07153C]/80 border-[#BAD4F5]/25 text-[#F4CA73] hover:bg-[#0D2159]'
+                        : 'bg-white/[0.07] border-[#E2C275]/30 text-[#F4CA73] hover:bg-white/[0.14]'
+                      : 'bg-white/80 border-slate-300/75 text-slate-800 hover:bg-white shadow-xs'
+                  }`}
+                >
+                  {isDarkSurface ? (
+                    <Sun className="h-3.5 w-3.5" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
 
+              {/* Alert Bell (Admin / Lider / AI Manager) */}
               {isAdminLike && (
-                <div ref={bellContainerRef} className="relative">
+                <div ref={bellContainerRef} className="relative order-2 sm:order-2">
                   <button
                     type="button"
                     data-preserve-surface={highestSeverity !== null ? 'true' : undefined}
                     onClick={() => setBellOpen((prev) => !prev)}
                     onMouseEnter={() => setBellHovered(true)}
                     onMouseLeave={() => setBellHovered(false)}
-                    className={`relative flex h-9 w-9 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer ${
+                    className={`relative flex h-8 w-8 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer ${
                       highestSeverity !== null
                         ? ''
                         : 'bg-white/70 text-slate-900 hover:bg-white/95 shadow-xs'
@@ -638,12 +669,12 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                       />
                     )}
 
-                    <Bell className="relative z-10 h-4 w-4" />
+                    <Bell className="relative z-10 h-3.5 w-3.5 sm:h-4 sm:w-4" />
 
                     {bellBadgeCount > 0 && (
                       <span
                         data-preserve-surface="true"
-                        className="absolute -top-1 -right-1 sm:-top-0.5 sm:-right-0.5 z-20 flex h-4 min-w-4 sm:h-4.5 sm:min-w-4.5 items-center justify-center rounded-full px-1 text-[9.5px] sm:text-[10px] font-extrabold text-[#FFFFFF] ring-1 ring-white/35 tabular-nums"
+                        className="absolute -top-1 -right-1 sm:-top-0.5 sm:-right-0.5 z-20 flex h-4 min-w-4 sm:h-4.5 sm:min-w-4.5 items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-extrabold text-[#FFFFFF] ring-1 ring-white/35 tabular-nums"
                         style={{
                           backgroundColor: activeBellVisual
                             ? activeBellVisual.badgeBg
@@ -669,7 +700,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                           prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }
                         }
                         transition={{ duration: 0.18 }}
-                        className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-[calc(env(safe-area-inset-top,0px)+58px)] sm:top-auto sm:mt-2 sm:w-80 max-h-[min(72dvh,520px)] overflow-y-auto dsb-modal-scroll rounded-2xl dsb-glass-strong border p-3.5 shadow-2xl z-40"
+                        className="fixed sm:absolute right-2 sm:right-0 left-2 sm:left-auto mx-auto sm:mx-0 max-w-[calc(100vw-1rem)] sm:w-80 top-[calc(env(safe-area-inset-top,0px)+52px)] sm:top-auto sm:mt-2 max-h-[min(72dvh,520px)] overflow-y-auto dsb-modal-scroll rounded-2xl dsb-glass-strong border p-3 sm:p-3.5 shadow-2xl z-40"
                         style={{
                           borderColor: activeBellPalette
                             ? activeBellPalette.borderColor
@@ -746,7 +777,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                                   <button
                                     type="button"
                                     onClick={handleJumpToSecurity}
-                                    className="w-full py-1.5 text-center text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
+                                    className="w-full py-1.5 text-center text-[11px] font-semibold text-slate-600 hover:text-slate-950 hover:underline cursor-pointer"
                                   >
                                     +{openSecurityAlerts.length - 4}{' '}
                                     {openSecurityAlerts.length - 4 === 1
@@ -834,19 +865,39 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                   </AnimatePresence>
                 </div>
               )}
+
+              {/* Compact Icon Logout on Mobile (< sm), Full Pill on Desktop (sm+) */}
+              <button
+                type="button"
+                data-preserve-surface={isDarkSurface ? 'true' : undefined}
+                onClick={onLogout || onLockNow}
+                className={`order-3 sm:order-1 inline-flex h-8 w-8 sm:h-auto sm:w-auto sm:min-h-[42px] items-center justify-center gap-1.5 rounded-full border backdrop-blur-md p-0 sm:px-3.5 lg:px-4 sm:py-1.5 text-xs font-semibold tracking-wide transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
+                  isDarkSurface
+                    ? 'border-[#E2A8B0]/24 bg-[#6E1224]/24 text-[#E2A8B0] hover:bg-[#8B182E]/36 hover:border-[#E2A8B0]/42 hover:text-[#F2CCD2]'
+                    : 'border-[#8B0018]/25 bg-white/75 text-[#8B0018] hover:bg-[#FEE2E2]/60 hover:border-[#8B0018]/40'
+                }`}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+              >
+                <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline">Cerrar sesión</span>
+              </button>
             </div>
           </div>
         </div>
 
+        {/* Desktop & Tablet (sm+) Embedded Navigation Dock — mobile uses fixed bottom nav bar in DashboardPage */}
         {(isAdminLike || userRole === 'vendedor') && activeTab && onTabChange && (
-          <DashboardNavDock
-            embedded
-            activeTab={activeTab}
-            onTabChange={onTabChange}
-            userRole={userRole}
-            surfaceTheme={surfaceTheme}
-            securityAlerts={securityAlerts}
-          />
+          <div className="hidden sm:block">
+            <DashboardNavDock
+              embedded
+              activeTab={activeTab}
+              onTabChange={onTabChange}
+              userRole={userRole}
+              surfaceTheme={surfaceTheme}
+              securityAlerts={securityAlerts}
+            />
+          </div>
         )}
       </div>
 

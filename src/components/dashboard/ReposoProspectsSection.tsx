@@ -77,7 +77,9 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   onUpdateLead,
   onBusyChange,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : false
+  );
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -271,7 +273,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     <>
       <section
         aria-label="Prospectos en reposo (Ya se llamó · Seguimiento)"
-        className="dsb-glass rounded-[18px] sm:rounded-[20px] overflow-hidden border border-orange-500/70 shadow-[0_12px_28px_-18px_rgba(234,88,12,0.22)]"
+        className="dsb-glass rounded-[16px] sm:rounded-[20px] overflow-hidden border border-orange-500/70 shadow-[0_12px_28px_-18px_rgba(234,88,12,0.22)]"
         style={{
           boxShadow: `0 12px 28px -18px ${roleTheme.glowRgba}, inset 0 1px 0 rgba(251,146,60,0.28)`,
         }}
@@ -281,22 +283,22 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
           aria-expanded={expanded}
           data-dsb-banner="amber"
           onClick={() => setExpanded((prev) => !prev)}
-          className="w-full min-h-[46px] px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 bg-gradient-to-r from-orange-100/80 via-orange-50/55 to-amber-50/40 text-left cursor-pointer hover:bg-white/60 transition-colors"
+          className="w-full min-h-[42px] sm:min-h-[48px] px-3 sm:px-5 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-2.5 bg-gradient-to-r from-orange-100/80 via-orange-50/55 to-amber-50/40 text-left cursor-pointer hover:bg-white/60 transition-colors"
         >
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <div
               data-preserve-surface="true"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 border border-orange-300/60 text-white shadow-xs"
+              className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 border border-orange-300/60 text-white shadow-xs"
             >
-              <PauseCircle className="h-4 w-4" />
+              <PauseCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <h2 className="font-serif text-sm sm:text-base font-bold text-[#1F1714] leading-snug">
+            <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-0.5 min-w-0">
+              <h2 className="font-serif text-[13.5px] sm:text-base font-bold text-[#1F1714] leading-snug">
                 En Reposo
               </h2>
               <span
                 data-preserve-surface="true"
-                className="inline-flex items-center rounded-full bg-orange-500/90 border border-orange-300/60 px-2.5 py-0.5 text-[11px] font-bold text-white tabular-nums shadow-2xs"
+                className="inline-flex items-center rounded-full bg-orange-500/90 border border-orange-300/60 px-2 sm:px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold text-white tabular-nums shadow-2xs"
               >
                 {reposoLeads.length} {reposoLeads.length === 1 ? 'prospecto' : 'prospectos'}
               </span>
@@ -309,9 +311,10 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
           </div>
 
           <div
-            className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-white/65 bg-white/65 px-3 py-1 text-xs font-bold shrink-0 shadow-2xs ${roleTheme.textAccent}`}
+            className={`inline-flex min-h-[28px] sm:min-h-[34px] items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-white/65 bg-white/65 px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-xs font-bold shrink-0 shadow-2xs ${roleTheme.textAccent}`}
           >
-            <span>{expanded ? 'Ocultar lista' : 'Ver lista'}</span>
+            <span className="sm:hidden">{expanded ? 'Ocultar' : 'Ver'}</span>
+            <span className="hidden sm:inline">{expanded ? 'Ocultar lista' : 'Ver lista'}</span>
             <ChevronDown
               className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
             />
@@ -327,17 +330,17 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
               transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               className="overflow-hidden border-t border-orange-400/35"
             >
-              <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3">
+              <div className="p-2.5 sm:p-5 space-y-2 sm:space-y-3">
                 {errorMsg && (
-                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/90 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs font-semibold text-rose-800">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
                     <span className="min-w-0 break-words">{errorMsg}</span>
                   </div>
                 )}
 
                 {reposoLeads.length === 0 ? (
-                  <div className="dsb-glass-subtle rounded-2xl border border-dashed border-orange-400/60 py-8 px-4 text-center">
-                    <p className="font-serif text-base font-semibold text-[#4B362A]">
+                  <div className="dsb-glass-subtle rounded-2xl border border-dashed border-orange-400/60 py-5 sm:py-8 px-3 sm:px-4 text-center">
+                    <p className="font-serif text-sm sm:text-base font-semibold text-[#4B362A]">
                       No hay prospectos en reposo en este período
                     </p>
                     <p className="mt-1 text-xs text-[#7B6253]">
@@ -345,7 +348,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2 sm:space-y-2.5">
                     {reposoLeads.map((lead) => {
                       const seller = resolveSeller(lead);
                       const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
@@ -378,7 +381,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -6 }}
                           transition={{ duration: 0.2 }}
-                          className="relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-2xl border-2 border-orange-500/70 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors"
+                          className="relative overflow-hidden dsb-glass-subtle min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border-2 border-orange-500/70 p-2.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 transition-colors"
                         >
                           {/* Subtle warm orange wash that works in all 3 DSB themes */}
                           <span
@@ -387,17 +390,17 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                             className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
                           />
 
-                          <div className="relative z-10 min-w-0 flex-1 space-y-2">
-                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                              <h3 className="text-sm sm:text-[15px] font-bold text-[#1F1714] min-w-0 max-w-full break-words">
+                          <div className="relative z-10 min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                            <div className="flex flex-wrap items-center gap-1 sm:gap-2 min-w-0">
+                              <h3 className="text-[13.5px] sm:text-[15px] font-bold text-[#1F1714] min-w-0 max-w-full break-words">
                                 {lead.name}
                               </h3>
-                              <span className="max-w-full break-words rounded-md bg-white/80 border border-orange-300/70 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#8C4A19]">
+                              <span className="max-w-full break-words rounded-md bg-white/80 border border-orange-300/70 px-1.5 sm:px-2 py-0.5 font-mono text-[10px] sm:text-[10.5px] font-bold text-[#8C4A19]">
                                 Orden {lead.claimCode}
                               </span>
                               <span
                                 data-preserve-surface="true"
-                                className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                                className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                               >
                                 <PauseCircle className="h-3 w-3 shrink-0" />
                                 En Reposo · Ya se llamó
@@ -479,7 +482,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                             )}
 
                             {reposoReason && (
-                              <div className="rounded-xl border border-orange-300/85 bg-orange-50/85 px-3 py-2 text-xs text-orange-950 space-y-1.5 min-w-0 max-w-full">
+                              <div className="rounded-xl border border-orange-300/85 bg-orange-50/85 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs text-orange-950 space-y-1 sm:space-y-1.5 min-w-0 max-w-full">
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                                     <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-orange-800">
@@ -564,14 +567,14 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                             />
 
                             {/* Quick contact actions: Llamar, WhatsApp, Ubicación */}
-                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
+                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-1.5 sm:gap-2 pt-0.5 sm:pt-1">
                               <a
                                 href={cleanTel ? `tel:${cleanTel}` : undefined}
-                                className={`inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-orange-300/75 bg-orange-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-orange-950 hover:bg-orange-100 transition-colors ${
+                                className={`inline-flex min-h-[36px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-orange-300/75 bg-orange-50 px-2.5 py-1 text-[11.5px] sm:text-xs font-semibold text-orange-950 hover:bg-orange-100 transition-colors ${
                                   whatsappUrl ? '' : 'col-span-2 sm:col-span-1'
                                 }`}
                               >
-                                <Phone className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-orange-600" />
+                                <Phone className="h-3.5 w-3.5 shrink-0 text-orange-600" />
                                 <span>Llamar</span>
                               </a>
                               {whatsappUrl && (
@@ -579,38 +582,40 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                   href={whatsappUrl}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="inline-flex min-h-[42px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-emerald-300/80 bg-emerald-50/85 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                                  className="inline-flex min-h-[36px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/80 bg-emerald-50/85 px-2.5 py-1 text-[11.5px] sm:text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                                 >
-                                  <MessageCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
+                                  <MessageCircle className="h-3.5 w-3.5 shrink-0" />
                                   <span>WhatsApp</span>
                                 </a>
                               )}
                               <LocationNavMenu
                                 address={lead.address}
                                 coords={lead.qualification?.addressCoords}
-                                size="md"
-                                className="col-span-2 sm:col-span-1 w-full sm:w-auto [&>button]:w-full sm:[&>button]:w-auto"
+                                size="sm"
+                                className="col-span-2 sm:col-span-1 min-h-[36px] sm:min-h-[38px] w-full sm:w-auto [&>button]:w-full sm:[&>button]:w-auto [&>button]:min-h-[36px] sm:[&>button]:min-h-[38px]"
                               />
                             </div>
                           </div>
 
                           {isLeaderLike && onUpdateLead && (
-                            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
+                            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
                               <button
                                 type="button"
                                 disabled={Boolean(busyId)}
                                 onClick={() => handleTransitionPending(lead)}
-                                className="inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-[#8B0018] text-center leading-snug hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Reactivar a Pendiente"
+                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-[#8B0018] text-center leading-tight hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
-                                <span>{isBusy ? 'Actualizando...' : 'Reactivar a Pendiente'}</span>
+                                <span className="sm:hidden">{isBusy ? 'Actualizando...' : 'Reactivar'}</span>
+                                <span className="hidden sm:inline">{isBusy ? 'Actualizando...' : 'Reactivar a Pendiente'}</span>
                               </button>
                               <button
                                 type="button"
                                 disabled={Boolean(busyId)}
                                 data-preserve-surface="true"
                                 onClick={() => openScheduleModal(lead)}
-                                className="inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-white text-center leading-tight shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
                                 <span>{isBusy ? 'Actualizando...' : 'Agendar Cita'}</span>
@@ -665,7 +670,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   disabled={Boolean(busyId)}
                   onClick={() => setScheduleLead(null)}
                   aria-label="Cerrar calendario"
-                  className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-black/5 cursor-pointer"
+                  className="flex min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-200/70 transition-colors cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -718,7 +723,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   type="button"
                   disabled={Boolean(busyId)}
                   onClick={() => setScheduleLead(null)}
-                  className="min-h-[42px] w-full sm:w-auto rounded-full border border-slate-300/70 px-4 py-2 text-xs font-semibold cursor-pointer"
+                  className="min-h-[38px] sm:min-h-[42px] w-full sm:w-auto rounded-full border border-slate-300/80 bg-white/70 hover:bg-white/95 text-slate-700 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -727,7 +732,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   disabled={Boolean(busyId) || !scheduleDate || !scheduleSlot}
                   data-preserve-surface="true"
                   onClick={handleConfirmSchedule}
-                  className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] sm:min-h-[42px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>{busyId ? 'Agendando...' : 'Confirmar y Agendar Cita'}</span>

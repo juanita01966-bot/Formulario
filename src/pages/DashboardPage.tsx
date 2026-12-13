@@ -1,22 +1,28 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowUp,
   Check,
+  ClipboardList,
   Copy,
+  Crown,
   Delete,
   Download,
   Eye,
   EyeOff,
+  Gift,
   KeyRound,
+  LayoutDashboard,
   QrCode,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trophy,
   User,
+  Users,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -96,29 +102,139 @@ import {
   type DatePreset,
 } from '../components/dashboard/MetricsFilterBar';
 import { ReposoProspectsSection } from '../components/dashboard/ReposoProspectsSection';
-import {
-  ProspectsManager,
-  type LeadUpdatePayload,
-  type ManualLeadCreatePayload,
+import type {
+  LeadUpdatePayload,
+  ManualLeadCreatePayload,
 } from '../components/dashboard/ProspectsManager';
-import { TelemarketingProspectsView } from '../components/dashboard/TelemarketingProspectsView';
-import { GiftsEditor } from '../components/dashboard/GiftsEditor';
-import { QrStudioPanel } from '../components/dashboard/QrStudioPanel';
-import { EmbajadoresHubPanel } from '../components/dashboard/EmbajadoresHubPanel';
-import { ReferralsLeaderboardPanel } from '../components/dashboard/ReferralsLeaderboardPanel';
-import { AccountsManagerPanel } from '../components/dashboard/AccountsManagerPanel';
-import { SettingsPanel } from '../components/dashboard/SettingsPanel';
-import { SecurityCenterPanel } from '../components/dashboard/SecurityCenterPanel';
-import { ActivityLogPanel } from '../components/dashboard/ActivityLogPanel';
-import { MasterResetModal } from '../components/dashboard/MasterResetModal';
-import { AiManagerPanel } from '../components/dashboard/AiManagerPanel';
 import { setClientGuardEnabled } from '../utils/clientGuard';
-import {
-  buildReferralUrl,
-  downloadReferralQrPng,
-} from '../components/dashboard/referralQrExport';
 import { AmbassadorAvatar } from '../components/shared/AmbassadorAvatar';
 import { computeVendedorRollupMetrics } from '../utils/partnerMetrics';
+
+const ProspectsManager = lazy(() =>
+  import('../components/dashboard/ProspectsManager').then((m) => ({
+    default: m.ProspectsManager,
+  }))
+);
+
+const TelemarketingProspectsView = lazy(() =>
+  import('../components/dashboard/TelemarketingProspectsView').then((m) => ({
+    default: m.TelemarketingProspectsView,
+  }))
+);
+const GiftsEditor = lazy(() =>
+  import('../components/dashboard/GiftsEditor').then((m) => ({ default: m.GiftsEditor }))
+);
+const QrStudioPanel = lazy(() =>
+  import('../components/dashboard/QrStudioPanel').then((m) => ({ default: m.QrStudioPanel }))
+);
+const EmbajadoresHubPanel = lazy(() =>
+  import('../components/dashboard/EmbajadoresHubPanel').then((m) => ({
+    default: m.EmbajadoresHubPanel,
+  }))
+);
+const ReferralsLeaderboardPanel = lazy(() =>
+  import('../components/dashboard/ReferralsLeaderboardPanel').then((m) => ({
+    default: m.ReferralsLeaderboardPanel,
+  }))
+);
+const AccountsManagerPanel = lazy(() =>
+  import('../components/dashboard/AccountsManagerPanel').then((m) => ({
+    default: m.AccountsManagerPanel,
+  }))
+);
+const SettingsPanel = lazy(() =>
+  import('../components/dashboard/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
+);
+const SecurityCenterPanel = lazy(() =>
+  import('../components/dashboard/SecurityCenterPanel').then((m) => ({
+    default: m.SecurityCenterPanel,
+  }))
+);
+const ActivityLogPanel = lazy(() =>
+  import('../components/dashboard/ActivityLogPanel').then((m) => ({
+    default: m.ActivityLogPanel,
+  }))
+);
+const MasterResetModal = lazy(() =>
+  import('../components/dashboard/MasterResetModal').then((m) => ({
+    default: m.MasterResetModal,
+  }))
+);
+const AiManagerPanel = lazy(() =>
+  import('../components/dashboard/AiManagerPanel').then((m) => ({
+    default: m.AiManagerPanel,
+  }))
+);
+
+function buildVendedorReferralUrl(originUrl: string, code: string): string {
+  const normalizedCode =
+    code
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^A-Z0-9-]+/g, '')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || code.trim().toUpperCase();
+  const rawOrigin = (
+    originUrl || (typeof window !== 'undefined' ? window.location.origin : '')
+  ).trim();
+  try {
+    const parsed = new URL(rawOrigin || 'https://thecipriancompany.com/');
+    parsed.searchParams.set('ref', normalizedCode);
+    return parsed.toString();
+  } catch {
+    const cleanBase = rawOrigin.replace(/\/+$/, '');
+    return cleanBase.includes('?')
+      ? `${cleanBase}&ref=${encodeURIComponent(normalizedCode)}`
+      : `${cleanBase}/?ref=${encodeURIComponent(normalizedCode)}`;
+  }
+}
+
+interface MobileBottomNavItem {
+  id: DashboardTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const MOBILE_ADMIN_TABS: MobileBottomNavItem[] = [
+  { id: 'overview', label: 'Inicio', icon: LayoutDashboard },
+  { id: 'referrals', label: 'QR', icon: QrCode },
+  { id: 'accounts', label: 'Cuentas', icon: Users },
+  { id: 'gifts', label: 'Regalos', icon: Gift },
+  { id: 'settings', label: 'Ajustes', icon: Settings },
+  { id: 'security', label: 'Seguridad', icon: ShieldAlert },
+  { id: 'activity', label: 'Registro', icon: ClipboardList },
+];
+
+const MOBILE_AI_TABS: MobileBottomNavItem[] = [
+  { id: 'ai_control', label: 'Centro AI', icon: Crown },
+  ...MOBILE_ADMIN_TABS,
+];
+
+const MOBILE_VENDEDOR_TABS: MobileBottomNavItem[] = [
+  { id: 'overview', label: 'Inicio', icon: LayoutDashboard },
+  { id: 'embajadores', label: 'Equipo', icon: Sparkles },
+];
+
+const TabPanelSkeleton: React.FC = () => (
+  <div className="dsb-glass rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-4 animate-pulse">
+    <div className="flex items-center justify-between gap-3">
+      <div className="space-y-2 flex-1">
+        <div className="h-5 w-44 rounded-lg bg-slate-900/10" />
+        <div className="h-3.5 w-64 max-w-full rounded-md bg-slate-900/10" />
+      </div>
+      <div className="h-9 w-24 rounded-xl bg-slate-900/10 shrink-0" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+      <div className="h-24 rounded-2xl bg-slate-900/10" />
+      <div className="h-24 rounded-2xl bg-slate-900/10" />
+      <div className="h-24 rounded-2xl bg-slate-900/10" />
+    </div>
+    <div className="h-40 rounded-2xl bg-slate-900/10" />
+  </div>
+);
 
 interface DashboardPageProps {
   appState: AppState;
@@ -1252,7 +1368,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     );
   }, [userRole, vendedorTag, appState.referrers, currentUser?.userId]);
 
-  const vendedorUrl = vendedorTag ? buildReferralUrl(defaultOriginUrl, vendedorTag) : defaultOriginUrl;
+  const vendedorUrl = vendedorTag
+    ? buildVendedorReferralUrl(defaultOriginUrl, vendedorTag)
+    : defaultOriginUrl;
   const effectiveVendedorAvatarUrl = currentUser?.avatarUrl ?? vendedorPartner?.avatarUrl ?? null;
 
   const vendedorRollup = useMemo(() => {
@@ -1313,6 +1431,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     if (!vendedorTag || vendedorDownloadingQr) return;
     setVendedorDownloadingQr(true);
     try {
+      const { downloadReferralQrPng } = await import('../components/dashboard/referralQrExport');
       await downloadReferralQrPng({
         partnerName: currentUser?.displayName || currentUser?.username || vendedorTag,
         code: vendedorTag,
@@ -1968,9 +2087,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setCreateAdminSignal((n) => n + 1);
   };
 
+  const mobileBottomTabs: MobileBottomNavItem[] =
+    userRole === 'telemarketing'
+      ? []
+      : userRole === 'vendedor'
+        ? MOBILE_VENDEDOR_TABS
+        : userRole === 'ai_manager'
+          ? MOBILE_AI_TABS
+          : MOBILE_ADMIN_TABS;
+
+  const hasMobileBottomNav = mobileBottomTabs.length > 1;
+  const isDarkSurface = surfaceTheme !== 'porcelain';
+
+  const handleMobileTabSelect = (tab: DashboardTab) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined' && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   return (
     <div
-      className="relative min-h-[100dvh] pb-24 sm:pb-16 overflow-x-clip dsb-theme-root"
+      className="relative min-h-[100dvh] sm:pb-16 overflow-x-clip dsb-theme-root"
       data-dsb-surface={surfaceTheme}
     >
       <DashboardBackdrop
@@ -2002,15 +2140,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           onLogout={handleLockNow}
         />
 
-        <main className="mx-auto max-w-6xl min-w-0 px-3 sm:px-6 pt-2.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+        <main
+          className={`mx-auto max-w-6xl min-w-0 px-2.5 sm:px-5 lg:px-6 pt-2.5 sm:pt-4 space-y-2.5 sm:space-y-4 ${
+            hasMobileBottomNav
+              ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6'
+              : 'pb-10 sm:pb-6'
+          }`}
+        >
           {userRole === 'telemarketing' ? (
-            <TelemarketingProspectsView
-              leads={appState.leads}
-              referrers={appState.referrers ?? []}
-              operatorName={currentUser?.displayName || currentUser?.username}
-              onUpdateLead={handleUpdateLead}
-              onBusyChange={setProspectsBusy}
-            />
+            <Suspense fallback={<TabPanelSkeleton />}>
+              <TelemarketingProspectsView
+                leads={appState.leads}
+                referrers={appState.referrers ?? []}
+                operatorName={currentUser?.displayName || currentUser?.username}
+                onUpdateLead={handleUpdateLead}
+                onBusyChange={setProspectsBusy}
+              />
+            </Suspense>
           ) : userRole === 'vendedor' ? (
             <AnimatePresence mode="wait">
               {activeTab === 'embajadores' ? (
@@ -2021,18 +2167,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <EmbajadoresHubPanel
-                    mode="vendedor"
-                    userRole={userRole}
-                    currentUser={currentUser}
-                    referrers={appState.referrers ?? []}
-                    leads={appState.leads}
-                    qrHistory={appState.qrHistory ?? []}
-                    visitLog={appState.visitLog ?? []}
-                    defaultOriginUrl={defaultOriginUrl}
-                    surfaceTheme={surfaceTheme}
-                    onStateUpdated={onStateChange}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <EmbajadoresHubPanel
+                      mode="vendedor"
+                      userRole={userRole}
+                      currentUser={currentUser}
+                      referrers={appState.referrers ?? []}
+                      leads={appState.leads}
+                      qrHistory={appState.qrHistory ?? []}
+                      visitLog={appState.visitLog ?? []}
+                      defaultOriginUrl={defaultOriginUrl}
+                      surfaceTheme={surfaceTheme}
+                      onStateUpdated={onStateChange}
+                    />
+                  </Suspense>
                 </motion.div>
               ) : (
                 <motion.div
@@ -2041,7 +2189,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-4 sm:space-y-6"
+                  className="space-y-2.5 sm:space-y-6"
                 >
                   {/* Personal Vendedor / Embajador QR & Tag Card — Verde Militar + Brushed Brass */}
                   <motion.section
@@ -2243,24 +2391,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     userRole="vendedor"
                   />
 
-                  <ProspectsManager
-                    leads={filteredLeads}
-                    gifts={appState.gifts}
-                    events={appState.events ?? []}
-                    referrers={appState.referrers ?? []}
-                    userRole="vendedor"
-                    currentUser={currentUser}
-                    hideOriginFilter
-                    defaultTicketAmount={appState.settings.defaultTicketAmount}
-                    activeFilter={kpiFilter}
-                    onFilterChange={setKpiFilter}
-                    onUpdateLead={handleUpdateLead}
-                    onCreateManualLead={handleCreateManualLead}
-                    onBusyChange={setProspectsBusy}
-                    telemarketingQueueCount={vendedorQueueCount}
-                    telemarketingPendingCount={vendedorPendingQueueCount}
-                    telemarketingReposoCount={vendedorReposoQueueCount}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <ProspectsManager
+                      leads={filteredLeads}
+                      gifts={appState.gifts}
+                      events={appState.events ?? []}
+                      referrers={appState.referrers ?? []}
+                      userRole="vendedor"
+                      currentUser={currentUser}
+                      hideOriginFilter
+                      defaultTicketAmount={appState.settings.defaultTicketAmount}
+                      activeFilter={kpiFilter}
+                      onFilterChange={setKpiFilter}
+                      onUpdateLead={handleUpdateLead}
+                      onCreateManualLead={handleCreateManualLead}
+                      onBusyChange={setProspectsBusy}
+                      telemarketingQueueCount={vendedorQueueCount}
+                      telemarketingPendingCount={vendedorPendingQueueCount}
+                      telemarketingReposoCount={vendedorReposoQueueCount}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -2274,16 +2424,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <AiManagerPanel
-                    appState={appState}
-                    accounts={accounts}
-                    currentUser={currentUser}
-                    surfaceTheme={surfaceTheme}
-                    onStateUpdated={onStateChange}
-                    onSessionTokenUpdated={handleAiManagerSessionTokenUpdated}
-                    onOpenMasterReset={() => setMasterResetOpen(true)}
-                    onCreateAdminClick={handleOpenCreateAdminFromAiControl}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <AiManagerPanel
+                      appState={appState}
+                      accounts={accounts}
+                      currentUser={currentUser}
+                      surfaceTheme={surfaceTheme}
+                      onStateUpdated={onStateChange}
+                      onSessionTokenUpdated={handleAiManagerSessionTokenUpdated}
+                      onOpenMasterReset={() => setMasterResetOpen(true)}
+                      onCreateAdminClick={handleOpenCreateAdminFromAiControl}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2294,7 +2446,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-3.5 sm:space-y-4"
+                  className="space-y-2.5 sm:space-y-4"
                 >
                   <MetricsFilterBar
                     datePreset={datePreset}
@@ -2346,32 +2498,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onBusyChange={setReposoBusy}
                   />
 
-                  <ProspectsManager
-                    leads={filteredLeads}
-                    gifts={appState.gifts}
-                    events={leaderScopedEvents}
-                    allEvents={appState.events ?? []}
-                    referrers={leaderScopedReferrers}
-                    allReferrers={appState.referrers ?? []}
-                    accounts={leaderScopedAccounts}
-                    allAccounts={accounts}
-                    selectedLeaderFilter={leaderFilter}
-                    userRole={userRole}
-                    currentUser={currentUser}
-                    canTransferCrossDistribuidores={currentAccountCanTransferCrossDist}
-                    hideOriginFilter
-                    defaultTicketAmount={appState.settings.defaultTicketAmount}
-                    activeFilter={kpiFilter}
-                    onFilterChange={setKpiFilter}
-                    onUpdateLead={handleUpdateLead}
-                    onCreateManualLead={handleCreateManualLead}
-                    onCreateEvent={handleCreateEvent}
-                    onUpdateEvent={handleUpdateEvent}
-                    onDeleteEvent={handleDeleteEvent}
-                    onDeleteLead={handleDeleteLead}
-                    onStateChange={onStateChange}
-                    onBusyChange={setProspectsBusy}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <ProspectsManager
+                      leads={filteredLeads}
+                      gifts={appState.gifts}
+                      events={leaderScopedEvents}
+                      allEvents={appState.events ?? []}
+                      referrers={leaderScopedReferrers}
+                      allReferrers={appState.referrers ?? []}
+                      accounts={leaderScopedAccounts}
+                      allAccounts={accounts}
+                      selectedLeaderFilter={leaderFilter}
+                      userRole={userRole}
+                      currentUser={currentUser}
+                      canTransferCrossDistribuidores={currentAccountCanTransferCrossDist}
+                      hideOriginFilter
+                      defaultTicketAmount={appState.settings.defaultTicketAmount}
+                      activeFilter={kpiFilter}
+                      onFilterChange={setKpiFilter}
+                      onUpdateLead={handleUpdateLead}
+                      onCreateManualLead={handleCreateManualLead}
+                      onCreateEvent={handleCreateEvent}
+                      onUpdateEvent={handleUpdateEvent}
+                      onDeleteEvent={handleDeleteEvent}
+                      onDeleteLead={handleDeleteLead}
+                      onStateChange={onStateChange}
+                      onBusyChange={setProspectsBusy}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2382,7 +2536,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-3.5 sm:space-y-4"
+                  className="space-y-2.5 sm:space-y-4"
                 >
                   {/* Sub-tabs: Estudio QR · Embajadores · Ranking y Premios */}
                   <div className="flex items-center justify-center sm:justify-start">
@@ -2430,51 +2584,53 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                   </div>
 
-                  {referralsSubTab === 'studio' ? (
-                    <QrStudioPanel
-                      qrHistory={appState.qrHistory ?? []}
-                      referrers={appState.referrers ?? []}
-                      accounts={accounts}
-                      leads={appState.leads}
-                      visitLog={appState.visitLog ?? []}
-                      defaultTicketAmount={appState.settings.defaultTicketAmount}
-                      defaultUrl={defaultOriginUrl}
-                      userRole={userRole}
-                      onCreateQr={handleCreateQr}
-                      onDeleteQr={handleDeleteQr}
-                      onGoToAccounts={() => setActiveTab('accounts')}
-                    />
-                  ) : referralsSubTab === 'embajadores' ? (
-                    <EmbajadoresHubPanel
-                      mode="admin"
-                      userRole={userRole}
-                      currentUser={currentUser}
-                      referrers={appState.referrers ?? []}
-                      accounts={accounts}
-                      leads={appState.leads}
-                      qrHistory={appState.qrHistory ?? []}
-                      visitLog={appState.visitLog ?? []}
-                      defaultOriginUrl={defaultOriginUrl}
-                      surfaceTheme={surfaceTheme}
-                      onStateUpdated={onStateChange}
-                    />
-                  ) : (
-                    <ReferralsLeaderboardPanel
-                      referrers={appState.referrers ?? []}
-                      leads={appState.leads}
-                      visitLog={appState.visitLog}
-                      accounts={accounts}
-                      qrHistory={appState.qrHistory ?? []}
-                      settings={appState.settings}
-                      defaultOriginUrl={defaultOriginUrl}
-                      userRole={userRole}
-                      onUpdatePartner={handleUpdateReferralPartner}
-                      onDeletePartner={handleDeleteReferralPartner}
-                      onSavePrizeRule={handleSaveReferralPrizeRule}
-                      onGoToAccounts={() => setActiveTab('accounts')}
-                      onBusyChange={setReferralsBusy}
-                    />
-                  )}
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    {referralsSubTab === 'studio' ? (
+                      <QrStudioPanel
+                        qrHistory={appState.qrHistory ?? []}
+                        referrers={appState.referrers ?? []}
+                        accounts={accounts}
+                        leads={appState.leads}
+                        visitLog={appState.visitLog ?? []}
+                        defaultTicketAmount={appState.settings.defaultTicketAmount}
+                        defaultUrl={defaultOriginUrl}
+                        userRole={userRole}
+                        onCreateQr={handleCreateQr}
+                        onDeleteQr={handleDeleteQr}
+                        onGoToAccounts={() => setActiveTab('accounts')}
+                      />
+                    ) : referralsSubTab === 'embajadores' ? (
+                      <EmbajadoresHubPanel
+                        mode="admin"
+                        userRole={userRole}
+                        currentUser={currentUser}
+                        referrers={appState.referrers ?? []}
+                        accounts={accounts}
+                        leads={appState.leads}
+                        qrHistory={appState.qrHistory ?? []}
+                        visitLog={appState.visitLog ?? []}
+                        defaultOriginUrl={defaultOriginUrl}
+                        surfaceTheme={surfaceTheme}
+                        onStateUpdated={onStateChange}
+                      />
+                    ) : (
+                      <ReferralsLeaderboardPanel
+                        referrers={appState.referrers ?? []}
+                        leads={appState.leads}
+                        visitLog={appState.visitLog}
+                        accounts={accounts}
+                        qrHistory={appState.qrHistory ?? []}
+                        settings={appState.settings}
+                        defaultOriginUrl={defaultOriginUrl}
+                        userRole={userRole}
+                        onUpdatePartner={handleUpdateReferralPartner}
+                        onDeletePartner={handleDeleteReferralPartner}
+                        onSavePrizeRule={handleSaveReferralPrizeRule}
+                        onGoToAccounts={() => setActiveTab('accounts')}
+                        onBusyChange={setReferralsBusy}
+                      />
+                    )}
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2486,30 +2642,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <AccountsManagerPanel
-                    accounts={accounts}
-                    referrers={appState.referrers ?? []}
-                    userRole={userRole}
-                    currentUserId={currentUser?.userId}
-                    currentUsername={currentUser?.username}
-                    currentDisplayName={currentUser?.displayName}
-                    canCreateLeaders={currentAccountCanCreateLeaders}
-                    authorizedLeaderCreatorIds={
-                      appState.settings.processControls?.authorizedLeaderCreatorIds ?? []
-                    }
-                    authorizedCrossDistribuidorTransferIds={authorizedCrossDistribuidorTransferIds}
-                    openCreateAdminSignal={createAdminSignal}
-                    onGoToAiControl={
-                      userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
-                    }
-                    onStateChange={onStateChange}
-                    onCreateAccount={handleCreateAccount}
-                    onUpdateAccount={handleUpdateAccount}
-                    onUpdateAccountPassword={handleUpdateAccountPassword}
-                    onUpdateAdminAccountPassword={handleUpdateAdminAccountPassword}
-                    onDeleteAccount={handleDeleteAccount}
-                    onBusyChange={setAccountsBusy}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <AccountsManagerPanel
+                      accounts={accounts}
+                      referrers={appState.referrers ?? []}
+                      userRole={userRole}
+                      currentUserId={currentUser?.userId}
+                      currentUsername={currentUser?.username}
+                      currentDisplayName={currentUser?.displayName}
+                      canCreateLeaders={currentAccountCanCreateLeaders}
+                      authorizedLeaderCreatorIds={
+                        appState.settings.processControls?.authorizedLeaderCreatorIds ?? []
+                      }
+                      authorizedCrossDistribuidorTransferIds={authorizedCrossDistribuidorTransferIds}
+                      openCreateAdminSignal={createAdminSignal}
+                      onGoToAiControl={
+                        userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
+                      }
+                      onStateChange={onStateChange}
+                      onCreateAccount={handleCreateAccount}
+                      onUpdateAccount={handleUpdateAccount}
+                      onUpdateAccountPassword={handleUpdateAccountPassword}
+                      onUpdateAdminAccountPassword={handleUpdateAdminAccountPassword}
+                      onDeleteAccount={handleDeleteAccount}
+                      onBusyChange={setAccountsBusy}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2521,22 +2679,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <GiftsEditor
-                    gifts={appState.gifts}
-                    giftTheme={appState.settings.giftTheme}
-                    customBoxColor={appState.settings.customBoxColor}
-                    showcaseStyle={appState.settings.showcaseStyle}
-                    randomizeGifts={appState.settings.randomizeGifts ?? true}
-                    userRole={userRole}
-                    onUpdateGiftTheme={handleUpdateGiftTheme}
-                    onUpdateShowcaseSettings={handleSaveSettings}
-                    onCreateGift={handleCreateGift}
-                    onUpdateGift={handleUpdateGift}
-                    onSaveGiftProbabilities={handleSaveGiftProbabilities}
-                    onDeleteGift={handleDeleteGift}
-                    onResetGifts={handleResetGifts}
-                    onBusyChange={setGiftsBusy}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <GiftsEditor
+                      gifts={appState.gifts}
+                      giftTheme={appState.settings.giftTheme}
+                      customBoxColor={appState.settings.customBoxColor}
+                      showcaseStyle={appState.settings.showcaseStyle}
+                      randomizeGifts={appState.settings.randomizeGifts ?? true}
+                      userRole={userRole}
+                      onUpdateGiftTheme={handleUpdateGiftTheme}
+                      onUpdateShowcaseSettings={handleSaveSettings}
+                      onCreateGift={handleCreateGift}
+                      onUpdateGift={handleUpdateGift}
+                      onSaveGiftProbabilities={handleSaveGiftProbabilities}
+                      onDeleteGift={handleDeleteGift}
+                      onResetGifts={handleResetGifts}
+                      onBusyChange={setGiftsBusy}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2548,20 +2708,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <SettingsPanel
-                    settings={appState.settings}
-                    userRole={userRole}
-                    onGoToAiControl={
-                      userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
-                    }
-                    onSaveSettings={handleSaveSettings}
-                    onCredentialsUpdated={(updatedUsername) =>
-                      setCurrentUser((prev) =>
-                        prev ? { ...prev, username: updatedUsername } : prev
-                      )
-                    }
-                    onBusyChange={setSettingsBusy}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <SettingsPanel
+                      settings={appState.settings}
+                      userRole={userRole}
+                      onGoToAiControl={
+                        userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
+                      }
+                      onSaveSettings={handleSaveSettings}
+                      onCredentialsUpdated={(updatedUsername) =>
+                        setCurrentUser((prev) =>
+                          prev ? { ...prev, username: updatedUsername } : prev
+                        )
+                      }
+                      onBusyChange={setSettingsBusy}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2573,18 +2735,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <SecurityCenterPanel
-                    alerts={securityAlerts}
-                    leads={appState.leads}
-                    accounts={accounts}
-                    referrers={appState.referrers ?? []}
-                    userRole={userRole}
-                    onUpdateAlertStatus={handleUpdateSecurityAlertStatus}
-                    onBulkAction={handleBulkSecurityAlertsAction}
-                    onSanitizeAccount={handleSanitizeAccountRisk}
-                    onJumpToLead={handleJumpToLeadFromSecurity}
-                    onBusyChange={setSecurityBusy}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <SecurityCenterPanel
+                      alerts={securityAlerts}
+                      leads={appState.leads}
+                      accounts={accounts}
+                      referrers={appState.referrers ?? []}
+                      userRole={userRole}
+                      onUpdateAlertStatus={handleUpdateSecurityAlertStatus}
+                      onBulkAction={handleBulkSecurityAlertsAction}
+                      onSanitizeAccount={handleSanitizeAccountRisk}
+                      onJumpToLead={handleJumpToLeadFromSecurity}
+                      onBusyChange={setSecurityBusy}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
 
@@ -2596,18 +2760,96 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
                 >
-                  <ActivityLogPanel
-                    logs={appState.activityLogs ?? []}
-                    accounts={accounts}
-                    userRole={userRole}
-                    onJumpToLead={handleJumpToLeadFromSecurity}
-                  />
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <ActivityLogPanel
+                      logs={appState.activityLogs ?? []}
+                      accounts={accounts}
+                      userRole={userRole}
+                      onJumpToLead={handleJumpToLeadFromSecurity}
+                    />
+                  </Suspense>
                 </motion.div>
               )}
             </AnimatePresence>
           )}
         </main>
       </div>
+
+      {/* Thumb-Friendly Mobile Bottom Navigation Bar (hidden on sm+ desktop) */}
+      {hasMobileBottomNav && (
+        <nav
+          aria-label="Navegación rápida móvil"
+          data-preserve-surface="true"
+          className={`sm:hidden fixed inset-x-0 bottom-0 z-[45] border-t backdrop-blur-md transition-colors ${
+            surfaceTheme === 'obsidian-marble'
+              ? 'bg-[#0E0D14]/94 border-[#E2C275]/22 shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.74),inset_0_1px_0_rgba(226,194,117,0.16)]'
+              : surfaceTheme === 'royal-blue'
+                ? 'bg-[#06143C]/94 border-[#BAD4F5]/22 shadow-[0_-12px_32px_-8px_rgba(3,10,32,0.80),inset_0_1px_0_rgba(186,212,245,0.18)]'
+                : 'bg-[#FFFDF9]/95 border-[#22150E]/12 shadow-[0_-10px_28px_-10px_rgba(34,21,14,0.16),inset_0_1px_0_rgba(255,255,255,0.96)]'
+          }`}
+        >
+          <div
+            className="h-[1.5px] w-full opacity-85"
+            style={{ background: activeRoleTheme.headerStrip }}
+          />
+          <div className="px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div
+              className={
+                userRole === 'vendedor'
+                  ? 'mx-auto grid max-w-sm grid-cols-2 gap-1.5'
+                  : 'flex items-center gap-1 overflow-x-auto no-scrollbar overscroll-x-contain scroll-px-2 snap-x snap-proximity'
+              }
+            >
+              {mobileBottomTabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                const showAlertBadge = tab.id === 'security' && openSecurityAlertsCount > 0;
+                const isCriticalBadge = criticalSecurityAlertsCount > 0;
+
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-preserve-surface="true"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => handleMobileTabSelect(tab.id)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[48px] px-2 py-1 text-[10px] font-bold tracking-tight leading-none transition-all cursor-pointer select-none active:scale-[0.96] ${
+                      userRole === 'vendedor'
+                        ? 'w-full'
+                        : 'snap-start shrink-0 min-w-[64px] flex-1'
+                    } ${
+                      isActive
+                        ? activeRoleTheme.activePillClass
+                        : isDarkSurface
+                          ? surfaceTheme === 'royal-blue'
+                            ? 'text-[#C9DCF5]/85 active:bg-[#93C5FD]/12'
+                            : 'text-[#D5CFC4]/85 active:bg-white/[0.08]'
+                          : 'text-[#4B362A] active:bg-[#22150E]/[0.06]'
+                    }`}
+                  >
+                    <span className="relative inline-flex items-center justify-center">
+                      <Icon className="h-[18px] w-[18px] shrink-0" />
+                      {showAlertBadge && (
+                        <span
+                          data-preserve-surface="true"
+                          className={`absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-extrabold leading-none tabular-nums ring-1 ring-white/40 ${
+                            isCriticalBadge
+                              ? 'bg-[#DC2626] text-white'
+                              : 'bg-[#F59E0B] text-[#17120A]'
+                          }`}
+                        >
+                          {openSecurityAlertsCount > 99 ? '99+' : openSecurityAlertsCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="truncate max-w-[68px]">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </nav>
+      )}
 
       {/* Subtle Floating Back-to-Top Glass Button */}
       <AnimatePresence>
@@ -2621,7 +2863,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             aria-label="Volver arriba"
             title="Volver arriba"
-            className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:bottom-6 sm:right-6 z-40 flex h-11 w-11 items-center justify-center rounded-full dsb-glass-strong border shadow-lg hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+            className={`fixed right-3 sm:bottom-6 sm:right-6 z-40 flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full dsb-glass-strong border shadow-lg hover:scale-105 active:scale-95 transition-transform cursor-pointer ${
+              hasMobileBottomNav
+                ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+                : 'bottom-[max(1.25rem,env(safe-area-inset-bottom))]'
+            }`}
             style={{
               borderColor: activeRoleTheme.borderTint,
               boxShadow: `0 12px 28px -8px ${activeRoleTheme.glowRgba}`,
@@ -2632,14 +2878,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         )}
       </AnimatePresence>
 
-      {isElevated && (
-        <MasterResetModal
-          open={masterResetOpen}
-          bypassPassword={userRole === 'ai_manager'}
-          userRole={userRole}
-          onClose={() => setMasterResetOpen(false)}
-          onConfirmReset={handleConfirmMasterReset}
-        />
+      {isElevated && masterResetOpen && (
+        <Suspense fallback={null}>
+          <MasterResetModal
+            open={masterResetOpen}
+            bypassPassword={userRole === 'ai_manager'}
+            userRole={userRole}
+            onClose={() => setMasterResetOpen(false)}
+            onConfirmReset={handleConfirmMasterReset}
+          />
+        </Suspense>
       )}
     </div>
   );
