@@ -330,6 +330,8 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'lead_status_advanced',
   'lead_status_reverted',
   'lead_updated',
+  'lead_edited',
+  'lead_reset',
   'lead_reassigned',
   'lead_deleted',
   'account_created',
@@ -2243,6 +2245,23 @@ function normalizeLeadRecord(lead) {
     reposoReason,
     reposoHistory,
   };
+}
+
+const US_CREDIT_ESTABLISHED_LABELS = {
+  yes: 'Sí, crédito establecido en EE. UU.',
+  building: 'En proceso de construir crédito',
+  no: 'Sin historial de crédito en EE. UU.',
+};
+
+function isLeadInNullState(lead) {
+  if (!lead || typeof lead !== 'object') return false;
+  return Boolean(
+    (!lead.callOutcome || lead.callOutcome === 'pending') &&
+      (!lead.category || lead.category === 'none') &&
+      !lead.hasDemo &&
+      !lead.hasOrder &&
+      !lead.appointmentDate
+  );
 }
 
 function verifySha256StoredHash(plain, storedHash) {
@@ -11578,6 +11597,743 @@ app.patch('/api/leads/:id', async (req, res) => {
   });
 });
 
+app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const { id } = req.params;
+  const rawBody = req.body;
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return res.status(400).json({ error: 'Cuerpo de solicitud inválido.' });
+  }
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const index = (store.leads || []).findIndex((item) => item && item.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: 'Prospecto no encontrado.' });
+      }
+
+      const current = normalizeLeadRecord(store.leads[index]);
+      const referrers = Array.isArray(store.referrers)
+        ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+        : [];
+      const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, referrers);
+      const session = req.dsbSession;
+      const isAiManager = session.role === 'ai_manager';
+      const ipMasked = maskIp(getClientIp(req));
+
+      let liderCanCrossDist = false;
+      let liderEligibleOrgIds = null;
+
+      if (!isAiManager) {
+        let hasOrgAccess = false;
+        if (session.role === 'lider') {
+          liderCanCrossDist = getAuthorizedCrossDistribuidorTransferIds(store).includes(
+            session.userId
+          );
+          if (liderCanCrossDist) {
+            liderEligibleOrgIds = new Set([
+              session.userId,
+              ...getPropietarioEligibleDistribuidorIds(session.userId, accounts),
+            ]);
+            hasOrgAccess = !currentLeadLeaderId || liderEligibleOrgIds.has(currentLeadLeaderId);
+          } else {
+            hasOrgAccess = !currentLeadLeaderId || currentLeadLeaderId === session.userId;
+          }
+        } else {
+          hasOrgAccess = !currentLeadLeaderId || currentLeadLeaderId === session.userId;
+        }
+
+        if (!hasOrgAccess) {
+          await recordSecurityAlert(
+            {
+              code: 'rbac_unauthorized_attempt',
+              severity: 'high',
+              category: 'access',
+              title: 'Intento no autorizado de editar prospecto de otra organización',
+              description: `${session.displayName || session.user} (${session.role}) intentó editar el prospecto "${current.name}" (${current.claimCode || current.id}) perteneciente a otra organización.`,
+              actorRole: session.role,
+              actorName: session.displayName || session.user,
+              actorTag: session.tag || null,
+              leaderAccountId: currentLeadLeaderId,
+              leadId: current.id,
+              leadName: current.name,
+              claimCode: current.claimCode || null,
+              phoneMasked: maskPhone(current.phone),
+              referralCode: current.referralCode || null,
+              ipMasked,
+              metadata: {
+                method: 'PATCH',
+                path: `/api/leads/${id}/details`,
+                reason: 'cross_org_lead_edit_denied',
+                targetLeaderId: currentLeadLeaderId ?? null,
+              },
+            },
+            { store: USE_SUPABASE ? undefined : store }
+          );
+          return res.status(403).json({
+            error:
+              session.role === 'lider'
+                ? 'Acceso denegado. Este prospecto pertenece a otro Propietario o a una organización fuera de tu alcance.'
+                : 'Acceso denegado. Este prospecto pertenece a otro Distribuidor.',
+          });
+        }
+      }
+
+      const wasInNullState = isLeadInNullState(current);
+      if (!isAiManager && !wasInNullState) {
+        return res.status(403).json({
+          error:
+            'Solo se pueden editar prospectos en estado neutro (antes de pasar a Reposo o Agendado).',
+          code: 'LEAD_EDIT_LOCKED_STATE',
+        });
+      }
+
+      // 1. Name validation (required, 2..140 chars)
+      const cleanName = typeof rawBody.name === 'string' ? rawBody.name.trim() : '';
+      if (cleanName.length < 2 || cleanName.length > 140) {
+        return res.status(400).json({
+          error: 'El nombre completo debe tener entre 2 y 140 caracteres.',
+        });
+      }
+
+      // 2. Phone validation & canonical uniqueness check against OTHER leads
+      const cleanPhone = typeof rawBody.phone === 'string' ? rawBody.phone.trim() : '';
+      const normalizedPhone = normalizePhoneKey(cleanPhone);
+      if (
+        !cleanPhone ||
+        cleanPhone.length > 40 ||
+        normalizedPhone.length < 7 ||
+        normalizedPhone.length > 15
+      ) {
+        return res.status(400).json({
+          error: 'Ingresa un número de teléfono válido.',
+        });
+      }
+
+      const duplicateLead = (store.leads || []).find((l) => {
+        if (!l || l.id === current.id) return false;
+        if (normalizePhoneKey(l.phone) !== normalizedPhone) return false;
+        if (!currentLeadLeaderId) return true;
+        return getEffectiveLeadLeaderId(l, accounts, referrers) === currentLeadLeaderId;
+      });
+      if (duplicateLead) {
+        return res.status(409).json({
+          error:
+            'Este número de teléfono ya está registrado en otro prospecto. Solo se permite un registro por número.',
+          code: 'DUPLICATE_PHONE',
+        });
+      }
+
+      // 3. Optional address (trimmed, max 280 chars)
+      let nextAddress = current.address || '';
+      if ('address' in rawBody && rawBody.address !== undefined) {
+        if (rawBody.address === null) {
+          nextAddress = '';
+        } else if (typeof rawBody.address !== 'string') {
+          return res.status(400).json({ error: 'La dirección debe ser un texto válido.' });
+        } else {
+          const trimmedAddr = rawBody.address.trim();
+          if (trimmedAddr.length > 280) {
+            return res.status(400).json({
+              error: 'La dirección no puede exceder los 280 caracteres.',
+            });
+          }
+          nextAddress = trimmedAddr;
+        }
+      }
+
+      // 4. Optional notes (trimmed, max 1200 chars)
+      let nextNotes = current.notes || '';
+      if ('notes' in rawBody && rawBody.notes !== undefined) {
+        if (rawBody.notes === null) {
+          nextNotes = '';
+        } else if (typeof rawBody.notes !== 'string') {
+          return res.status(400).json({ error: 'Las notas deben ser un texto válido.' });
+        } else {
+          const trimmedNotes = rawBody.notes.trim();
+          if (trimmedNotes.length > 1200) {
+            return res.status(400).json({
+              error: 'Las notas no pueden exceder los 1200 caracteres.',
+            });
+          }
+          nextNotes = trimmedNotes;
+        }
+      }
+
+      // 5. Optional leadSourceType & eventId
+      let nextLeadSourceType = current.leadSourceType || 'general';
+      let nextEventId = current.eventId ?? null;
+      let nextEventName = current.eventName ?? null;
+
+      const hasSourceType = 'leadSourceType' in rawBody && rawBody.leadSourceType !== undefined;
+      const hasEventId = 'eventId' in rawBody && rawBody.eventId !== undefined;
+
+      if (hasSourceType || hasEventId) {
+        let requestedSourceType = nextLeadSourceType;
+        if (hasSourceType) {
+          const rawSource =
+            typeof rawBody.leadSourceType === 'string'
+              ? rawBody.leadSourceType.trim().toLowerCase()
+              : '';
+          if (!VALID_LEAD_SOURCE_TYPES.has(rawSource)) {
+            return res.status(400).json({
+              error: 'El origen del prospecto debe ser "general" o "event".',
+            });
+          }
+          requestedSourceType = rawSource;
+        } else if (hasEventId) {
+          requestedSourceType =
+            rawBody.eventId === null || rawBody.eventId === '' ? 'general' : 'event';
+        }
+
+        if (requestedSourceType === 'general') {
+          nextLeadSourceType = 'general';
+          nextEventId = null;
+          nextEventName = null;
+        } else {
+          const cleanEventId =
+            typeof rawBody.eventId === 'string' ? rawBody.eventId.trim() : '';
+          if (!cleanEventId) {
+            return res.status(400).json({
+              error: 'Debes seleccionar un evento válido para un prospecto de evento.',
+            });
+          }
+          const allEvents = Array.isArray(store.events)
+            ? store.events.map(normalizeEventRecord).filter(Boolean)
+            : [];
+          const matchedEvent = allEvents.find((ev) => ev.id === cleanEventId) || null;
+          if (!matchedEvent) {
+            return res.status(400).json({ error: 'El evento seleccionado no existe.' });
+          }
+          if (matchedEvent.active === false && matchedEvent.id !== current.eventId) {
+            return res.status(400).json({ error: 'El evento seleccionado está inactivo.' });
+          }
+          const eventLeaderId = getEffectiveEventLeaderId(matchedEvent, accounts);
+          if (eventLeaderId && currentLeadLeaderId && eventLeaderId !== currentLeadLeaderId) {
+            if (!isAiManager) {
+              const withinLiderScope =
+                liderCanCrossDist && liderEligibleOrgIds && liderEligibleOrgIds.has(eventLeaderId);
+              if (!withinLiderScope) {
+                return res.status(403).json({
+                  error: 'Acceso denegado. El evento seleccionado pertenece a otra organización.',
+                });
+              }
+            }
+            return res.status(400).json({
+              error: 'El evento seleccionado no pertenece a la organización del prospecto.',
+            });
+          }
+          nextLeadSourceType = 'event';
+          nextEventId = matchedEvent.id;
+          nextEventName = matchedEvent.name;
+        }
+      }
+
+      // 6. Optional qualification safe merge (NEVER overwrite workflow/scoring keys)
+      let nextQualification = current.qualification ? { ...current.qualification } : null;
+      if ('qualification' in rawBody && rawBody.qualification !== undefined && rawBody.qualification !== null) {
+        if (typeof rawBody.qualification !== 'object' || Array.isArray(rawBody.qualification)) {
+          return res.status(400).json({
+            error: 'Los datos de cualificación deben enviarse como un objeto válido.',
+          });
+        }
+        const rawQual = rawBody.qualification;
+        const mergedQual =
+          current.qualification && typeof current.qualification === 'object'
+            ? { ...current.qualification }
+            : {};
+
+        if ('whoCooks' in rawQual && rawQual.whoCooks !== undefined) {
+          if (rawQual.whoCooks === null || rawQual.whoCooks === '') {
+            mergedQual.whoCooks = null;
+          } else if (typeof rawQual.whoCooks === 'string') {
+            const val = rawQual.whoCooks.trim().toLowerCase();
+            if (!VALID_HOUSEHOLD_ROLES.has(val)) {
+              return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+            }
+            mergedQual.whoCooks = val;
+          } else {
+            return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+          }
+        }
+
+        if ('preferredTimeSlot' in rawQual && rawQual.preferredTimeSlot !== undefined) {
+          if (rawQual.preferredTimeSlot === null || rawQual.preferredTimeSlot === '') {
+            mergedQual.preferredTimeSlot = null;
+          } else if (typeof rawQual.preferredTimeSlot === 'string') {
+            const val = rawQual.preferredTimeSlot.trim().toLowerCase();
+            if (!VALID_TIME_SLOTS.has(val)) {
+              return res.status(400).json({ error: 'Valor inválido para horario preferido.' });
+            }
+            mergedQual.preferredTimeSlot = val;
+          } else {
+            return res.status(400).json({ error: 'Valor inválido para horario preferido.' });
+          }
+        }
+
+        if ('decisionMaker' in rawQual && rawQual.decisionMaker !== undefined) {
+          if (rawQual.decisionMaker === null || rawQual.decisionMaker === '') {
+            mergedQual.decisionMaker = null;
+          } else if (typeof rawQual.decisionMaker === 'string') {
+            const val = rawQual.decisionMaker.trim().toLowerCase();
+            if (!VALID_HOUSEHOLD_ROLES.has(val)) {
+              return res.status(400).json({ error: 'Valor inválido para toma de decisiones.' });
+            }
+            mergedQual.decisionMaker = val;
+          } else {
+            return res.status(400).json({ error: 'Valor inválido para toma de decisiones.' });
+          }
+        }
+
+        if ('usCreditEstablished' in rawQual && rawQual.usCreditEstablished !== undefined) {
+          if (rawQual.usCreditEstablished === null || rawQual.usCreditEstablished === '') {
+            mergedQual.usCreditEstablished = null;
+            mergedQual.usCreditLabel = null;
+          } else if (typeof rawQual.usCreditEstablished === 'string') {
+            const val = rawQual.usCreditEstablished.trim().toLowerCase();
+            if (!(val in US_CREDIT_ESTABLISHED_LABELS)) {
+              return res.status(400).json({
+                error: 'Valor inválido para estado de crédito en EE. UU.',
+              });
+            }
+            mergedQual.usCreditEstablished = val;
+            mergedQual.usCreditLabel = US_CREDIT_ESTABLISHED_LABELS[val];
+          } else {
+            return res.status(400).json({
+              error: 'Valor inválido para estado de crédito en EE. UU.',
+            });
+          }
+        }
+
+        if ('usCreditScore' in rawQual && rawQual.usCreditScore !== undefined) {
+          if (rawQual.usCreditScore === null || rawQual.usCreditScore === '') {
+            mergedQual.usCreditScore = null;
+          } else if (typeof rawQual.usCreditScore === 'boolean') {
+            return res.status(400).json({
+              error: 'El puntaje de crédito debe ser un número entero entre 300 y 850.',
+            });
+          } else {
+            const parsedScore =
+              typeof rawQual.usCreditScore === 'number'
+                ? rawQual.usCreditScore
+                : Number(String(rawQual.usCreditScore).trim());
+            if (!Number.isInteger(parsedScore) || parsedScore < 300 || parsedScore > 850) {
+              return res.status(400).json({
+                error: 'El puntaje de crédito debe ser un número entero entre 300 y 850.',
+              });
+            }
+            mergedQual.usCreditScore = parsedScore;
+          }
+        }
+
+        if ('usesGoldenTicket' in rawQual && rawQual.usesGoldenTicket !== undefined) {
+          if (rawQual.usesGoldenTicket === null) {
+            mergedQual.usesGoldenTicket = null;
+          } else if (typeof rawQual.usesGoldenTicket === 'boolean') {
+            mergedQual.usesGoldenTicket = rawQual.usesGoldenTicket;
+          } else {
+            return res.status(400).json({
+              error: 'Valor inválido para Boleto Dorado.',
+            });
+          }
+        }
+
+        if ('goldenTicketArticles' in rawQual && rawQual.goldenTicketArticles !== undefined) {
+          if (rawQual.goldenTicketArticles === null) {
+            mergedQual.goldenTicketArticles = null;
+            mergedQual.goldenTicketArticle = null;
+          } else if (Array.isArray(rawQual.goldenTicketArticles)) {
+            const seen = new Set();
+            const articles = [];
+            for (const item of rawQual.goldenTicketArticles) {
+              if (typeof item !== 'string') {
+                return res.status(400).json({
+                  error: 'Cada artículo del Boleto Dorado debe ser un texto válido.',
+                });
+              }
+              const trimmed = item.trim().slice(0, 120);
+              if (!trimmed) continue;
+              const dedupeKey = trimmed.toLowerCase();
+              if (seen.has(dedupeKey)) continue;
+              seen.add(dedupeKey);
+              articles.push(trimmed);
+              if (articles.length >= 2) break;
+            }
+            mergedQual.goldenTicketArticles = articles.length > 0 ? articles : null;
+            mergedQual.goldenTicketArticle = articles.length > 0 ? articles[0] : null;
+          } else {
+            return res.status(400).json({
+              error: 'Los artículos del Boleto Dorado deben enviarse como una lista.',
+            });
+          }
+        }
+
+        if (
+          ('usesGoldenTicket' in rawQual || 'goldenTicketArticles' in rawQual) &&
+          mergedQual.usesGoldenTicket !== true
+        ) {
+          mergedQual.goldenTicketArticles = null;
+          mergedQual.goldenTicketArticle = null;
+        }
+
+        if ('addressCoords' in rawQual && rawQual.addressCoords !== undefined) {
+          if (rawQual.addressCoords === null) {
+            mergedQual.addressCoords = null;
+          } else if (
+            rawQual.addressCoords &&
+            typeof rawQual.addressCoords === 'object' &&
+            !Array.isArray(rawQual.addressCoords)
+          ) {
+            const rawLat = rawQual.addressCoords.lat;
+            const rawLng = rawQual.addressCoords.lng;
+            if (
+              rawLat === null ||
+              rawLat === undefined ||
+              rawLat === '' ||
+              typeof rawLat === 'boolean' ||
+              rawLng === null ||
+              rawLng === undefined ||
+              rawLng === '' ||
+              typeof rawLng === 'boolean'
+            ) {
+              return res.status(400).json({
+                error: 'Las coordenadas de dirección son inválidas.',
+              });
+            }
+            const lat = Number(rawLat);
+            const lng = Number(rawLng);
+            if (
+              !Number.isFinite(lat) ||
+              !Number.isFinite(lng) ||
+              lat < -90 ||
+              lat > 90 ||
+              lng < -180 ||
+              lng > 180
+            ) {
+              return res.status(400).json({
+                error: 'Las coordenadas de dirección están fuera de rango.',
+              });
+            }
+            mergedQual.addressCoords = { lat, lng };
+          } else {
+            return res.status(400).json({
+              error: 'Las coordenadas de dirección son inválidas.',
+            });
+          }
+        }
+
+        nextQualification = sanitizeQualification(mergedQual);
+      }
+
+      // 7. Build updatedLead preserving ALL immutable & workflow fields strictly intact
+      const updatedLead = normalizeLeadRecord({
+        ...current,
+        name: cleanName,
+        phone: cleanPhone,
+        address: nextAddress,
+        notes: nextNotes,
+        leadSourceType: nextLeadSourceType,
+        eventId: nextEventId,
+        eventName: nextEventName,
+        qualification: nextQualification,
+      });
+
+      const enrichedUpdatedLead = {
+        ...updatedLead,
+        leaderAccountId: currentLeadLeaderId,
+      };
+
+      // 8. Build Spanish audit log summary listing changed fields
+      const changedFields = [];
+      if ((current.name || '') !== updatedLead.name) changedFields.push('nombre');
+      if ((current.phone || '') !== updatedLead.phone) changedFields.push('teléfono');
+      if ((current.address || '') !== (updatedLead.address || '')) changedFields.push('dirección');
+      if (
+        (current.leadSourceType || 'general') !== (updatedLead.leadSourceType || 'general') ||
+        (current.eventId ?? null) !== (updatedLead.eventId ?? null)
+      ) {
+        changedFields.push('origen/evento');
+      }
+      if (
+        JSON.stringify(current.qualification ?? null) !==
+        JSON.stringify(updatedLead.qualification ?? null)
+      ) {
+        changedFields.push('cualificación');
+      }
+      if ((current.notes || '') !== (updatedLead.notes || '')) changedFields.push('notas');
+
+      const roleLabel = getRoleDisplayLabelEs(session.role);
+      const actor = buildActorFromSession(session, session.role, roleLabel);
+      const changedFieldsLabel =
+        changedFields.length > 0 ? changedFields.join(', ') : 'sin cambios en campos';
+      const editActivity = {
+        action: 'lead_edited',
+        category: 'leads',
+        ...actor,
+        leaderAccountId: currentLeadLeaderId,
+        summary: `${actor.actorName} editó los datos del prospecto "${updatedLead.name}" (${updatedLead.claimCode || updatedLead.id}): ${changedFieldsLabel}.`,
+        fromState: formatLeadCategoryLabel(current.category),
+        toState: changedFields.length > 0 ? changedFieldsLabel : 'Sin cambios',
+        targetType: 'lead',
+        targetId: updatedLead.id,
+        targetLabel: `${updatedLead.name} (${updatedLead.claimCode || updatedLead.id})`,
+        metadata: {
+          claimCode: updatedLead.claimCode || null,
+          changedFields: changedFields.join(', '),
+          previousName: current.name || null,
+          nextName: updatedLead.name,
+          leadSourceType: updatedLead.leadSourceType || 'general',
+          eventId: updatedLead.eventId ?? null,
+          eventName: updatedLead.eventName ?? null,
+          editedOutsideNullState: !wasInNullState,
+        },
+      };
+
+      // 9. Persist cleanly in Supabase OR local JSON (ZERO new SQL columns)
+      if (USE_SUPABASE) {
+        const prevWf = memoryLeadWorkflowStates.get(id) || {};
+        memoryLeadWorkflowStates.set(id, {
+          ...prevWf,
+          leaderAccountId: currentLeadLeaderId,
+          leadSourceType: updatedLead.leadSourceType || 'general',
+          eventId: updatedLead.eventId ?? null,
+          eventName: updatedLead.eventName ?? null,
+        });
+        saveSupabaseOverlay();
+        await supabaseWriteWithOptionalColumns(
+          `leads?id=eq.${encodeURIComponent(id)}`,
+          'PATCH',
+          { Prefer: 'return=minimal' },
+          {
+            name: updatedLead.name,
+            phone: updatedLead.phone,
+            address: updatedLead.address || '',
+            notes: updatedLead.notes || '',
+            lead_source_type: updatedLead.leadSourceType || 'general',
+            event_id: updatedLead.eventId ?? null,
+            event_name: updatedLead.eventName ?? null,
+            qualification: updatedLead.qualification ?? null,
+          },
+          ['lead_source_type', 'event_id', 'event_name']
+        );
+        await recordActivityLog(editActivity);
+        const updatedStore = await getActiveStore();
+        return res.json({
+          ok: true,
+          lead: enrichedUpdatedLead,
+          state: sanitizeStateForClient(updatedStore, session, session.role, accounts),
+        });
+      }
+
+      store.leads[index] = updatedLead;
+      await recordActivityLog(editActivity, { store });
+      writeStore(store);
+      return res.json({
+        ok: true,
+        lead: enrichedUpdatedLead,
+        state: sanitizeStateForClient(store, session, session.role, accounts),
+      });
+    } catch (err) {
+      logServerError('PATCH /api/leads/:id/details', err);
+      return res.status(503).json({ error: 'No se pudo editar el prospecto.' });
+    }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// AI Manager-Exclusive Lead Reset (POST /api/ai-manager/leads/:id/reset)
+// Resets a prospect's workflow back to neutral/null state (no Reposo, no Cita,
+// no Demo, no Orden, unlocked) while preserving identity, qualification answers,
+// gift, claimCode, and attribution.
+// ----------------------------------------------------------------------------
+app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const { id } = req.params;
+  const session = req.dsbSession;
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const index = store.leads.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: 'Prospecto no encontrado.' });
+      }
+
+      const current = normalizeLeadRecord(store.leads[index]);
+      const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
+      const prevQual =
+        current.qualification && typeof current.qualification === 'object'
+          ? { ...current.qualification }
+          : null;
+
+      if (prevQual) {
+        delete prevQual.appointmentTime;
+        delete prevQual.scheduledInHot;
+        delete prevQual.reposoReason;
+        delete prevQual.reposoHistory;
+      }
+
+      const nextQualification =
+        prevQual && Object.keys(prevQual).length > 0 ? sanitizeQualification(prevQual) : null;
+
+      const resetLead = normalizeLeadRecord({
+        ...current,
+        called: false,
+        calledAt: null,
+        calledBy: null,
+        callOutcome: 'pending',
+        scheduledAt: null,
+        category: 'none',
+        hasDemo: false,
+        hasOrder: false,
+        orderAmount: null,
+        orderVerificationStatus: 'none',
+        orderVerifiedAt: null,
+        orderVerifiedBy: null,
+        appointmentDate: null,
+        appointmentSlot: null,
+        appointmentTime: null,
+        scheduledInHot: false,
+        sellerLocked: false,
+        sellerConfirmedAt: null,
+        sellerConfirmedBy: null,
+        promoCodeInvalidated: false,
+        promoCodeInvalidatedAt: null,
+        reposoReason: null,
+        reposoHistory: [],
+        qualification: nextQualification,
+        leaderAccountId: current.leaderAccountId ?? currentLeadLeaderId ?? null,
+      });
+
+      const enrichedResetLead = {
+        ...resetLead,
+        leaderAccountId: currentLeadLeaderId,
+      };
+
+      const actor = buildActorFromSession(session, 'ai_manager', 'AI Manager');
+      const prevStateLabel =
+        current.callOutcome === 'not_scheduled'
+          ? 'En Reposo'
+          : formatLeadCategoryLabel(current.category);
+
+      const resetActivity = {
+        action: 'lead_reset',
+        category: 'status',
+        ...actor,
+        leaderAccountId: currentLeadLeaderId,
+        summary: `${actor.actorName} reseteó el prospecto "${resetLead.name}" (${resetLead.claimCode || resetLead.id}) a estado neutro (sin reposo, cita, demo ni orden).`,
+        fromState: prevStateLabel,
+        toState: 'Estado neutro',
+        targetType: 'lead',
+        targetId: resetLead.id,
+        targetLabel: `${resetLead.name} (${resetLead.claimCode || resetLead.id})`,
+        metadata: {
+          claimCode: resetLead.claimCode || null,
+          previousCallOutcome: current.callOutcome || 'pending',
+          previousCategory: current.category || 'none',
+          previousHasDemo: Boolean(current.hasDemo),
+          previousHasOrder: Boolean(current.hasOrder),
+          previousOrderAmount: current.orderAmount ?? null,
+        },
+      };
+
+      if (USE_SUPABASE) {
+        const prevWf = memoryLeadWorkflowStates.get(id) || {};
+        memoryLeadWorkflowStates.set(id, {
+          ...prevWf,
+          callOutcome: 'pending',
+          calledAt: null,
+          calledBy: null,
+          scheduledAt: null,
+          sellerLocked: false,
+          sellerConfirmedAt: null,
+          sellerConfirmedBy: null,
+          leaderAccountId: resetLead.leaderAccountId ?? currentLeadLeaderId ?? null,
+          ownerVendedorAccountId: resetLead.ownerVendedorAccountId ?? null,
+          leadSourceType: resetLead.leadSourceType || 'general',
+          eventId: resetLead.eventId ?? null,
+          eventName: resetLead.eventName ?? null,
+          appointmentDate: null,
+          appointmentSlot: null,
+          appointmentTime: null,
+          scheduledInHot: false,
+          hasDemo: false,
+          hasOrder: false,
+          orderVerificationStatus: 'none',
+          orderVerifiedAt: null,
+          orderVerifiedBy: null,
+        });
+        saveSupabaseOverlay();
+
+        await supabaseWriteWithOptionalColumns(
+          `leads?id=eq.${encodeURIComponent(id)}`,
+          'PATCH',
+          { Prefer: 'return=minimal' },
+          {
+            called: false,
+            called_at: null,
+            call_outcome: 'pending',
+            called_by: null,
+            scheduled_at: null,
+            category: 'none',
+            order_amount: null,
+            qualification: resetLead.qualification ?? null,
+            promo_code_invalidated: false,
+            promo_code_invalidated_at: null,
+            seller_locked: false,
+            seller_confirmed_at: null,
+            seller_confirmed_by: null,
+            appointment_date: null,
+            appointment_slot: null,
+            has_demo: false,
+            has_order: false,
+            order_verification_status: 'none',
+            order_verified_at: null,
+            order_verified_by: null,
+          },
+          [
+            'promo_code_invalidated',
+            'promo_code_invalidated_at',
+            'call_outcome',
+            'called_by',
+            'scheduled_at',
+            'seller_locked',
+            'seller_confirmed_at',
+            'seller_confirmed_by',
+            'appointment_date',
+            'appointment_slot',
+            'has_demo',
+            'has_order',
+            'order_verification_status',
+            'order_verified_at',
+            'order_verified_by',
+          ]
+        );
+        await recordActivityLog(resetActivity);
+        const updatedStore = await getActiveStore();
+        return res.json({
+          ok: true,
+          lead: enrichedResetLead,
+          state: sanitizeStateForClient(updatedStore, session, session.role, accounts),
+        });
+      }
+
+      store.leads[index] = resetLead;
+      await recordActivityLog(resetActivity, { store });
+      writeStore(store);
+      return res.json({
+        ok: true,
+        lead: enrichedResetLead,
+        state: sanitizeStateForClient(store, session, session.role, accounts),
+      });
+    } catch (err) {
+      logServerError('POST /api/ai-manager/leads/:id/reset', err);
+      return res.status(503).json({ error: 'No se pudo resetear el prospecto.' });
+    }
+  });
+});
+
 app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
   const { id } = req.params;
@@ -17946,6 +18702,7 @@ export {
   sanitizeGiftProbability,
   normalizeGiftRecord,
   normalizeLeadRecord,
+  isLeadInNullState,
   normalizeReferralCode,
   normalizePhoneKey,
   maskPhone,

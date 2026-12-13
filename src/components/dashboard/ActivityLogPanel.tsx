@@ -8,6 +8,7 @@ import {
   Clock,
   Cpu,
   Crown,
+  Edit3,
   ExternalLink,
   EyeOff,
   Filter,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ActivityLogAction,
   ActivityLogCategory,
   ActivityLogEntry,
   UserAccount,
@@ -55,6 +57,11 @@ const CATEGORY_LABELS: Record<ActivityLogCategory, string> = {
   catalog: 'Regalos y Ajustes',
   security: 'Seguridad',
   system: 'Sistema',
+};
+
+const ACTION_LABELS: Partial<Record<ActivityLogAction, string>> = {
+  lead_edited: 'Prospecto editado',
+  lead_reset: 'Prospecto reseteado',
 };
 
 const CATEGORY_BADGE_CLASSES: Record<ActivityLogCategory, string> = {
@@ -375,6 +382,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
           entry.fromState ? formatStateLabel(entry.fromState) : '',
           entry.toState ? formatStateLabel(entry.toState) : '',
           entry.action,
+          ACTION_LABELS[entry.action],
           CATEGORY_LABELS[entry.category],
         ]
           .filter(Boolean)
@@ -843,6 +851,18 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                             >
                               {categoryLabel}
                             </span>
+                            {entry.action === 'lead_edited' && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                <Edit3 className="h-2.5 w-2.5 shrink-0" />
+                                <span>{ACTION_LABELS.lead_edited}</span>
+                              </span>
+                            )}
+                            {entry.action === 'lead_reset' && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                <RotateCcw className="h-2.5 w-2.5 shrink-0" />
+                                <span>{ACTION_LABELS.lead_reset}</span>
+                              </span>
+                            )}
                           </div>
                         </div>
 

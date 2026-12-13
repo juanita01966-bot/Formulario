@@ -18,6 +18,7 @@ import {
   Clock,
   Crown,
   Download,
+  Edit3,
   Eye,
   EyeOff,
   Flame,
@@ -63,7 +64,10 @@ import type {
   UserRole,
 } from '../../types/app';
 import {
+  aiManagerResetLead,
+  editLeadDetails,
   reassignLead,
+  type EditLeadDetailsPayload,
   type ReassignLeadPayload,
   type UpdateLeadPayload,
 } from '../../services/storeClient';
@@ -77,7 +81,11 @@ import {
 } from '../../shared/qualificationCatalog';
 import { GiftIllustration } from '../gifts/GiftIllustration';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
-import { ROYAL_PRESTIGE_PRODUCTS, RoyalProductIcon } from '../shared/RoyalProductIcon';
+import {
+  ROYAL_PRESTIGE_PRODUCTS,
+  RoyalProductIcon,
+  resolveRoyalProductKey,
+} from '../shared/RoyalProductIcon';
 import {
   AmbassadorEmblemIcon,
   EventTentIcon,
@@ -192,6 +200,54 @@ function leadHasDemo(lead: Lead): boolean {
 
 function leadHasOrder(lead: Lead): boolean {
   return Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
+}
+
+function isLeadInNullState(lead: Lead): boolean {
+  return (
+    (!lead.callOutcome || lead.callOutcome === 'pending') &&
+    (!lead.category || lead.category === 'none') &&
+    !lead.hasDemo &&
+    !lead.hasOrder &&
+    !lead.appointmentDate
+  );
+}
+
+function getLeadStageLabel(lead: Lead): string {
+  const hasDemo = leadHasDemo(lead);
+  const hasOrder = leadHasOrder(lead);
+  if (hasDemo && hasOrder) return 'Demo + Orden';
+  if (hasOrder) return 'Orden';
+  if (hasDemo) return 'Demo';
+  if (lead.callOutcome === 'scheduled' || lead.category === 'cita' || Boolean(lead.appointmentDate)) {
+    return 'Agendado / Cita';
+  }
+  if (lead.callOutcome === 'not_scheduled') return 'En Reposo';
+  return 'Neutro';
+}
+
+function resolveCanonicalGoldenArticles(q?: LeadQualification | null): string[] {
+  if (!q) return [];
+  const rawList: string[] = [];
+  if (Array.isArray(q.goldenTicketArticles) && q.goldenTicketArticles.length > 0) {
+    for (const item of q.goldenTicketArticles) {
+      if (typeof item === 'string' && item.trim()) rawList.push(item.trim());
+    }
+  } else if (typeof q.goldenTicketArticle === 'string' && q.goldenTicketArticle.trim()) {
+    for (const part of q.goldenTicketArticle.split(/\s*\+\s*/)) {
+      if (part.trim()) rawList.push(part.trim());
+    }
+  }
+  const canonical: string[] = [];
+  for (const item of rawList) {
+    const key = resolveRoyalProductKey(item);
+    const product = key ? ROYAL_PRESTIGE_PRODUCTS.find((p) => p.key === key) : null;
+    const resolvedVal = product ? product.value : item;
+    if (!canonical.includes(resolvedVal)) {
+      canonical.push(resolvedVal);
+    }
+    if (canonical.length >= 2) break;
+  }
+  return canonical;
 }
 
 function isLeadReadyForVendedor(lead: Lead): boolean {
@@ -370,6 +426,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const canReassignProspect = isAiManager || isLiderRank;
   const canSelectTargetOrgInReassign =
     isAiManager || (isLiderRank && Boolean(canTransferCrossDistribuidores));
+  const canEditLead = (lead: Lead): boolean => {
+    if (isAiManager) return true;
+    if (!isLeader) return false;
+    return isLeadInNullState(lead);
+  };
   const roleTheme = getRoleTheme(userRole);
   const authRankLabel = isLiderRank
     ? 'Propietario'
@@ -542,6 +603,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [reassignSubmitting, setReassignSubmitting] = useState(false);
   const [reassignError, setReassignError] = useState<string | null>(null);
 
+  // Edit Prospect Details Modal (AI Manager always; Propietario & Distribuidor only in null state)
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editAddressCoords, setEditAddressCoords] = useState<{ lat: number; lng: number } | null>(
+    null
+  );
+  const [editSourceType, setEditSourceType] = useState<LeadSourceType>('general');
+  const [editEventId, setEditEventId] = useState('');
+  const [editUsCredit, setEditUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
+  const [editUsCreditScore, setEditUsCreditScore] = useState('');
+  const [editUsCreditPickedManually, setEditUsCreditPickedManually] = useState(false);
+  const [editWhoCooks, setEditWhoCooks] = useState<HouseholdRoleOption | null>(null);
+  const [editPreferredSlot, setEditPreferredSlot] = useState<TimeSlot | null>(null);
+  const [editDecisionMaker, setEditDecisionMaker] = useState<HouseholdRoleOption | null>(null);
+  const [editUsesGoldenTicket, setEditUsesGoldenTicket] = useState<boolean | null>(null);
+  const [editGoldenArticles, setEditGoldenArticles] = useState<string[]>([]);
+  const [editGoldenMaxHint, setEditGoldenMaxHint] = useState(false);
+  const [editNotes, setEditNotes] = useState('');
+  const [editQualExpanded, setEditQualExpanded] = useState(true);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  // AI Manager-exclusive Reset Prospect to neutral/null state modal
+  const [resettingLead, setResettingLead] = useState<Lead | null>(null);
+  const [resetLeadSubmitting, setResetLeadSubmitting] = useState(false);
+  const [resetLeadError, setResetLeadError] = useState<string | null>(null);
+
   useEffect(() => {
     const busy =
       manualOpen ||
@@ -552,6 +642,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       Boolean(deleteModalLead) ||
       Boolean(reassignModalLead) ||
       reassignSubmitting ||
+      Boolean(editingLead) ||
+      editSubmitting ||
+      Boolean(resettingLead) ||
+      resetLeadSubmitting ||
       Boolean(updatingStatusLeadId) ||
       Boolean(verifyingLeadId) ||
       Boolean(savingOrderAmountId) ||
@@ -567,12 +661,61 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     deleteModalLead,
     reassignModalLead,
     reassignSubmitting,
+    editingLead,
+    editSubmitting,
+    resettingLead,
+    resetLeadSubmitting,
     updatingStatusLeadId,
     verifyingLeadId,
     savingOrderAmountId,
     expandedNotesId,
     onBusyChange,
   ]);
+
+  useEffect(() => {
+    if (!resettingLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !resetLeadSubmitting) {
+        setResetLeadError(null);
+        setResettingLead(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [resettingLead, resetLeadSubmitting]);
+
+  const handleConfirmResetLead = async () => {
+    if (!resettingLead || resetLeadSubmitting || !isAiManager) return;
+    setResetLeadSubmitting(true);
+    setResetLeadError(null);
+    try {
+      const targetName = resettingLead.name;
+      const res = await aiManagerResetLead(resettingLead.id);
+      onStateChange?.(res.state);
+      setResettingLead(null);
+      showToast(
+        `Prospecto "${targetName}" reseteado a estado neutro (sin reposo, cita, demo ni orden).`
+      );
+    } catch (err) {
+      setResetLeadError(
+        err instanceof Error ? err.message : 'No se pudo resetear el prospecto.'
+      );
+    } finally {
+      setResetLeadSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!editingLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editSubmitting) {
+        setEditError(null);
+        setEditingLead(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingLead, editSubmitting]);
 
   useEffect(() => {
     if (!reassignModalLead) return;
@@ -1419,6 +1562,220 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       );
     } finally {
       setReassignSubmitting(false);
+    }
+  };
+
+  // --- Edit Prospect Details Modal helpers & handlers ---
+  const editLeadOrgId = useMemo(() => {
+    if (!editingLead) return '';
+    if (editingLead.leaderAccountId) return editingLead.leaderAccountId;
+    return resolveLeadAssignment(editingLead).leaderId || defaultLegacyLeaderId || '';
+  }, [
+    editingLead,
+    modalReferrerById,
+    modalReferrersPool,
+    modalAccountsPool,
+    allLeaderAccounts,
+    isLiderRank,
+    currentUser?.userId,
+    defaultLegacyLeaderId,
+  ]);
+
+  const editScopedEvents = useMemo(() => {
+    if (!editingLead) return [];
+    return modalEventsPool.filter((ev) => {
+      const isCurrentEvent = Boolean(editingLead.eventId) && ev.id === editingLead.eventId;
+      if (ev.active === false && !isCurrentEvent) return false;
+      if (!editLeadOrgId) return true;
+      if (!ev.leaderAccountId) {
+        return !defaultLegacyLeaderId || defaultLegacyLeaderId === editLeadOrgId || isCurrentEvent;
+      }
+      return ev.leaderAccountId === editLeadOrgId;
+    });
+  }, [editingLead, modalEventsPool, editLeadOrgId, defaultLegacyLeaderId]);
+
+  const editEventSelectOptions = useMemo<DsbSelectOption[]>(
+    () => [
+      { value: '', label: 'Selecciona un evento...' },
+      ...editScopedEvents.map((ev) => ({
+        value: ev.id,
+        label: `${ev.name}${ev.active === false ? ' (Inactivo)' : ''}${ev.eventDate ? ` · ${formatAppointmentDate(ev.eventDate)}` : ''}${ev.location ? ` (${ev.location})` : ''}`,
+        icon: <EventTentIcon className="h-4 w-4" />,
+      })),
+    ],
+    [editScopedEvents]
+  );
+
+  const editQualFilledCount = useMemo(() => {
+    let count = 0;
+    if (editUsCredit || editUsCreditScore.trim()) count += 1;
+    if (editWhoCooks) count += 1;
+    if (editPreferredSlot) count += 1;
+    if (editDecisionMaker) count += 1;
+    if (editUsesGoldenTicket !== null) count += 1;
+    return count;
+  }, [
+    editUsCredit,
+    editUsCreditScore,
+    editWhoCooks,
+    editPreferredSlot,
+    editDecisionMaker,
+    editUsesGoldenTicket,
+  ]);
+
+  const handleToggleEditGoldenArticle = (articleValue: string) => {
+    setEditError(null);
+    setEditGoldenArticles((prev) => {
+      if (prev.includes(articleValue)) {
+        setEditGoldenMaxHint(false);
+        return prev.filter((item) => item !== articleValue);
+      }
+      if (prev.length >= 2) {
+        setEditGoldenMaxHint(true);
+        return prev;
+      }
+      setEditGoldenMaxHint(false);
+      return [...prev, articleValue];
+    });
+  };
+
+  const openEditModal = (lead: Lead) => {
+    if (!canEditLead(lead)) return;
+    const q = lead.qualification;
+    const rawScore =
+      typeof q?.usCreditScore === 'number' &&
+      Number.isFinite(q.usCreditScore) &&
+      q.usCreditScore >= 300 &&
+      q.usCreditScore <= 850
+        ? String(Math.round(q.usCreditScore))
+        : '';
+    const initialCredit: 'yes' | 'building' | 'no' | null =
+      q?.usCreditEstablished === 'yes' ||
+      q?.usCreditEstablished === 'building' ||
+      q?.usCreditEstablished === 'no'
+        ? q.usCreditEstablished
+        : null;
+    const initialGoldenArticles = resolveCanonicalGoldenArticles(q);
+    const initialUsesGolden: boolean | null =
+      typeof q?.usesGoldenTicket === 'boolean'
+        ? q.usesGoldenTicket
+        : initialGoldenArticles.length > 0
+          ? true
+          : null;
+    const initialSourceType: LeadSourceType =
+      lead.leadSourceType === 'event' || Boolean(lead.eventId) ? 'event' : 'general';
+
+    setActionError(null);
+    setEditName(lead.name || '');
+    setEditPhone(lead.phone || '');
+    setEditAddress(lead.address || '');
+    setEditAddressCoords(q?.addressCoords ?? null);
+    setEditSourceType(initialSourceType);
+    setEditEventId(initialSourceType === 'event' ? lead.eventId || '' : '');
+    setEditUsCredit(initialCredit);
+    setEditUsCreditScore(rawScore);
+    setEditUsCreditPickedManually(Boolean(initialCredit));
+    setEditWhoCooks(q?.whoCooks ?? null);
+    setEditPreferredSlot(q?.preferredTimeSlot ?? null);
+    setEditDecisionMaker(q?.decisionMaker ?? null);
+    setEditUsesGoldenTicket(initialUsesGolden);
+    setEditGoldenArticles(initialUsesGolden === true ? initialGoldenArticles : []);
+    setEditGoldenMaxHint(false);
+    setEditNotes(lead.notes || '');
+    setEditQualExpanded(true);
+    setEditError(null);
+    setEditingLead(lead);
+  };
+
+  const closeEditModal = () => {
+    if (editSubmitting) return;
+    setEditError(null);
+    setEditGoldenMaxHint(false);
+    setEditingLead(null);
+  };
+
+  const handleSubmitEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLead || editSubmitting || !canEditLead(editingLead)) return;
+
+    const trimmedName = editName.trim();
+    const trimmedPhone = editPhone.trim();
+    const trimmedAddress = editAddress.trim();
+    const trimmedNotes = editNotes.trim();
+
+    if (trimmedName.length < 2) {
+      setEditError('Ingresa el nombre completo del prospecto (mínimo 2 caracteres).');
+      return;
+    }
+    const phoneDigits = trimmedPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 7) {
+      setEditError('Ingresa un número de teléfono válido.');
+      return;
+    }
+    if (editSourceType === 'event' && !editEventId) {
+      setEditError('Selecciona el evento de origen o cambia a "Prospecto General".');
+      return;
+    }
+
+    const trimmedCreditScore = editUsCreditScore.trim();
+    let parsedUsCreditScore: number | null = null;
+    if (trimmedCreditScore !== '') {
+      const numericScore = Number(trimmedCreditScore);
+      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
+        setEditError(
+          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
+        );
+        return;
+      }
+      parsedUsCreditScore = numericScore;
+    }
+
+    const resolvedGoldenArticles =
+      editUsesGoldenTicket === true ? editGoldenArticles.slice(0, 2) : [];
+    const effectiveUsCredit =
+      editUsCredit ??
+      (parsedUsCreditScore !== null ? inferUsCreditTierFromScore(parsedUsCreditScore) : null);
+
+    const payload: EditLeadDetailsPayload = {
+      name: trimmedName,
+      phone: trimmedPhone,
+      address: trimmedAddress,
+      notes: trimmedNotes,
+      leadSourceType: editSourceType,
+      eventId: editSourceType === 'event' ? editEventId || null : null,
+      qualification: {
+        whoCooks: editWhoCooks,
+        preferredTimeSlot: editPreferredSlot,
+        decisionMaker: editDecisionMaker,
+        usCreditEstablished: effectiveUsCredit,
+        usCreditScore: parsedUsCreditScore,
+        usesGoldenTicket: editUsesGoldenTicket,
+        goldenTicketArticles:
+          editUsesGoldenTicket === true && resolvedGoldenArticles.length > 0
+            ? resolvedGoldenArticles
+            : null,
+        addressCoords: trimmedAddress ? editAddressCoords : null,
+      },
+    };
+
+    setEditError(null);
+    setEditSubmitting(true);
+    try {
+      const res = await editLeadDetails(editingLead.id, payload);
+      if (res?.state) {
+        onStateChange?.(res.state);
+      }
+      const updatedName = res?.lead?.name || trimmedName;
+      setEditingLead(null);
+      setEditError(null);
+      setEditGoldenMaxHint(false);
+      showToast(`Datos de "${updatedName}" actualizados correctamente.`);
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : 'No se pudieron guardar los cambios del prospecto.'
+      );
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -3165,7 +3522,40 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           )
                         )}
 
-                        <div className="inline-flex items-center gap-1.5 ml-auto md:ml-0 shrink-0">
+                        <div className="inline-flex flex-wrap items-center gap-1.5 ml-auto md:ml-0 shrink-0 max-w-full">
+                          {canEditLead(lead) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(lead)}
+                              title={
+                                isAiManager
+                                  ? 'Editar datos del prospecto (Control Supremo · cualquier estado)'
+                                  : 'Editar datos del prospecto'
+                              }
+                              aria-label={`Editar a ${lead.name}`}
+                              className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-sky-300/85 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer shrink-0"
+                            >
+                              <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+
+                          {isAiManager && !isLeadInNullState(lead) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetLeadError(null);
+                                setResettingLead(lead);
+                              }}
+                              title="Resetear prospecto a estado neutro (exclusivo AI Manager)"
+                              aria-label={`Resetear prospecto ${lead.name}`}
+                              className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-amber-300/85 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                              <span>Resetear</span>
+                            </button>
+                          )}
+
                           {canReassignProspect && (
                             <button
                               type="button"
@@ -3565,6 +3955,39 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             >
                               <StickyNote className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                               <span>{lead.notes ? 'Editar/Ver nota' : 'Nota'}</span>
+                            </button>
+                          )}
+
+                          {canEditLead(lead) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(lead)}
+                              title={
+                                isAiManager
+                                  ? 'Editar datos del prospecto (Control Supremo · cualquier estado)'
+                                  : 'Editar datos del prospecto'
+                              }
+                              aria-label={`Editar a ${lead.name}`}
+                              className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-sky-300/85 bg-sky-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+
+                          {isAiManager && !isLeadInNullState(lead) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetLeadError(null);
+                                setResettingLead(lead);
+                              }}
+                              title="Resetear prospecto a estado neutro (exclusivo AI Manager)"
+                              aria-label={`Resetear prospecto ${lead.name}`}
+                              className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-amber-300/85 bg-amber-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
+                              <span>Resetear</span>
                             </button>
                           )}
 
@@ -6089,6 +6512,901 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     </button>
                   </div>
                 </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
+
+      {/* Modal 7: Edit Prospect Details Modal (AI Manager always; Propietario & Distribuidor only in null state, portaled to .dsb-theme-root) */}
+      {isLeader &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {editingLead && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="edit-prospect-modal-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[9565] flex items-center justify-center bg-[#140B1F]/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto overscroll-contain"
+                onClick={closeEditModal}
+              >
+                <motion.form
+                  initial={{ scale: 0.95, opacity: 0, y: 12 }}
+                  animate={{ scale: 1, opacity: 1, y: 0 }}
+                  exit={{ scale: 0.95, opacity: 0, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  onSubmit={handleSubmitEdit}
+                  onClick={(e) => e.stopPropagation()}
+                  autoComplete="off"
+                  className="dsb-glass-strong relative flex flex-col w-full max-w-[calc(100vw-1.5rem)] sm:max-w-xl max-h-[90dvh] overflow-hidden rounded-[24px] sm:rounded-3xl border border-[#DFCBB3] shadow-2xl"
+                >
+                  {/* Top Accent Strip */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none h-1.5 shrink-0 w-full"
+                    style={{
+                      background: isAiManager
+                        ? 'linear-gradient(90deg, #0369A1 0%, #0284C7 42%, #D4A437 82%, #F5D67B 100%)'
+                        : 'linear-gradient(90deg, #0369A1 0%, #0284C7 55%, #38BDF8 100%)',
+                    }}
+                  />
+
+                  {/* Pinned Header */}
+                  <div className="shrink-0 flex items-start justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-[#E6D5BF]/70">
+                    <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      <div
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#0369A1] via-[#0284C7] to-[#0EA5E9] text-white shadow-sm"
+                      >
+                        <Edit3 className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
+                          {isAiManager
+                            ? 'Edición de Prospecto · Control Supremo'
+                            : 'Edición de Prospecto · Estado Neutro'}
+                        </span>
+                        <h3
+                          id="edit-prospect-modal-title"
+                          className="font-serif text-base sm:text-xl font-bold text-[#22150E] leading-snug"
+                        >
+                          Editar Prospecto
+                        </h3>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-semibold text-[#594133] min-w-0 break-words">
+                            {editingLead.name}
+                          </span>
+                          {editingLead.claimCode && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md border border-[#E6C99E] bg-[#FAF0E0] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8C4A19] tabular-nums">
+                              <Hash className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                              {editingLead.claimCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={editSubmitting}
+                      onClick={closeEditModal}
+                      aria-label="Cerrar edición de prospecto"
+                      className="inline-flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full border border-[#DFCBB3]/70 text-[#594133] hover:opacity-80 cursor-pointer disabled:opacity-45"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Scrollable Body */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+                    {/* Subtle gold AI Manager note when editing a non-null lead */}
+                    {isAiManager && !isLeadInNullState(editingLead) && (
+                      <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300/85 bg-amber-50/85 px-3.5 py-2.5 text-xs text-amber-950">
+                        <Crown className="h-4 w-4 shrink-0 text-[#C88A2B] mt-0.5" />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-bold text-amber-900 break-words">
+                            Control Supremo · Edición en estado activo ({getLeadStageLabel(editingLead)})
+                          </p>
+                          <p className="text-[11px] leading-snug text-amber-900 break-words">
+                            Editar estos datos conserva intactos su estado actual, cita agendada,
+                            Demo/Orden e historial completo.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 1. Contact Fields */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <label
+                          htmlFor="edit-lead-name"
+                          className="block text-xs font-semibold text-[#594133] mb-1"
+                        >
+                          Nombre completo *
+                        </label>
+                        <input
+                          id="edit-lead-name"
+                          type="text"
+                          required
+                          disabled={editSubmitting}
+                          value={editName}
+                          onChange={(e) => {
+                            setEditName(e.target.value);
+                            if (editError) setEditError(null);
+                          }}
+                          placeholder="Ej. Laura Gómez"
+                          className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm text-[#22150E] focus:bg-white focus:border-[#B84A27] focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label
+                          htmlFor="edit-lead-phone"
+                          className="block text-xs font-semibold text-[#594133] mb-1"
+                        >
+                          Teléfono *
+                        </label>
+                        <input
+                          id="edit-lead-phone"
+                          type="tel"
+                          required
+                          disabled={editSubmitting}
+                          value={editPhone}
+                          onChange={(e) => {
+                            setEditPhone(e.target.value);
+                            if (editError) setEditError(null);
+                          }}
+                          placeholder="Ej. +1 555 123 4567"
+                          className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-sm text-[#22150E] focus:bg-white focus:border-[#B84A27] focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-[#594133] mb-1">
+                        Dirección
+                      </label>
+                      <SmartAddressInput
+                        value={editAddress}
+                        coords={editAddressCoords}
+                        onChange={(addr, coords) => {
+                          setEditAddress(addr);
+                          setEditAddressCoords(coords ?? null);
+                          if (editError) setEditError(null);
+                        }}
+                      />
+                    </div>
+
+                    {/* 2. Source Selector: Prospecto General vs Evento */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-[#594133]">
+                        Origen del prospecto
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={editSubmitting}
+                          onClick={() => {
+                            setEditSourceType('general');
+                            setEditEventId('');
+                            setEditError(null);
+                          }}
+                          data-preserve-surface={editSourceType === 'general' ? 'true' : undefined}
+                          className={`min-h-[42px] min-w-0 rounded-xl border px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 ${
+                            editSourceType === 'general'
+                              ? roleTheme.activePillClass
+                              : 'border-[#DFCBB3] bg-[#FCF8F2] text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          <span className="truncate">Prospecto General</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={editSubmitting}
+                          onClick={() => {
+                            setEditSourceType('event');
+                            if (!editEventId && editScopedEvents.length > 0) {
+                              setEditEventId(editScopedEvents[0].id);
+                            }
+                            setEditError(null);
+                          }}
+                          data-preserve-surface={editSourceType === 'event' ? 'true' : undefined}
+                          className={`min-h-[42px] min-w-0 rounded-xl border px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 ${
+                            editSourceType === 'event'
+                              ? roleTheme.activePillClass
+                              : 'border-[#DFCBB3] bg-[#FCF8F2] text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          <EventTentIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">Evento</span>
+                        </button>
+                      </div>
+
+                      <AnimatePresence initial={false}>
+                        {editSourceType === 'event' && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            className="overflow-hidden"
+                          >
+                            <div className="mt-2 rounded-2xl border border-[#DFCBB3] bg-[#FAF3E8]/70 p-3 space-y-2">
+                              <label
+                                htmlFor="edit-lead-event-select"
+                                className="block text-xs font-bold text-[#4E382B]"
+                              >
+                                Evento de origen
+                              </label>
+                              {editScopedEvents.length > 0 ? (
+                                <DsbSelect
+                                  id="edit-lead-event-select"
+                                  value={editEventId}
+                                  onChange={(val) => {
+                                    setEditEventId(val);
+                                    setEditError(null);
+                                  }}
+                                  options={editEventSelectOptions}
+                                  placeholder="Selecciona un evento..."
+                                  ariaLabel="Evento de origen"
+                                  searchable={editScopedEvents.length > 5}
+                                  disabled={editSubmitting}
+                                  size="md"
+                                />
+                              ) : (
+                                <p className="text-xs text-[#6E5341] leading-relaxed">
+                                  No hay eventos activos disponibles para la organización de este
+                                  prospecto. Cambia a «Prospecto General» para guardar sin evento.
+                                </p>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* 3. Cualificación Opcional (collapsible) */}
+                    <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3.5 space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => setEditQualExpanded((prev) => !prev)}
+                        aria-expanded={editQualExpanded}
+                        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                      >
+                        <h4 className="text-xs font-bold text-[#22150E] flex items-center gap-1.5 min-w-0">
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
+                          <span className="truncate">Cualificación opcional</span>
+                        </h4>
+                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                          <span className="rounded-full bg-white/80 border border-[#DFCBB3] px-2 py-0.5 text-[10px] font-bold text-[#7B5D4A] tabular-nums">
+                            {editQualFilledCount > 0 ? `${editQualFilledCount}/5` : 'Opcional'}
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 text-[#7B5D4A] transition-transform ${
+                              editQualExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      <AnimatePresence initial={false}>
+                        {editQualExpanded && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            className="overflow-hidden"
+                          >
+                            <div className="space-y-3 pt-1">
+                              {/* Quién cocina */}
+                              <div className="space-y-1.5">
+                                <span className="block text-[11px] font-semibold text-[#594133]">
+                                  ¿Quién cocina en la casa?
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
+                                    const active = editWhoCooks === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() => setEditWhoCooks(active ? null : opt.value)}
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? roleTheme.activePillClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Horario preferido */}
+                              <div className="space-y-1.5">
+                                <span className="block text-[11px] font-semibold text-[#594133]">
+                                  Horario preferido (franja)
+                                </span>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {TIME_SLOT_OPTIONS.map((opt) => {
+                                    const active = editPreferredSlot === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          setEditPreferredSlot(active ? null : opt.value)
+                                        }
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[40px] sm:min-h-[38px] min-w-0 rounded-xl border px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-60 ${
+                                          active
+                                            ? opt.value === 'manana'
+                                              ? 'bg-amber-500 text-white border-amber-400 shadow-xs'
+                                              : opt.value === 'tarde'
+                                                ? 'bg-orange-500 text-white border-orange-400 shadow-xs'
+                                                : 'bg-indigo-600 text-white border-indigo-400 shadow-xs'
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        <TimeSlotSmallIcon slot={opt.value} />
+                                        <span className="truncate">{opt.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Toma de decisiones */}
+                              <div className="space-y-1.5">
+                                <span className="block text-[11px] font-semibold text-[#594133]">
+                                  Toma de decisiones
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
+                                    const active = editDecisionMaker === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          setEditDecisionMaker(active ? null : opt.value)
+                                        }
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? roleTheme.activePillClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Crédito en EE. UU. */}
+                              <div className="space-y-2">
+                                <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
+                                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                  Crédito en EE. UU.
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      {
+                                        value: 'yes' as const,
+                                        label: 'Sí · Establecido (VIP)',
+                                        activeClass:
+                                          'bg-emerald-600 text-white border-emerald-500 shadow-xs',
+                                      },
+                                      {
+                                        value: 'building' as const,
+                                        label: 'En construcción (Medio)',
+                                        activeClass:
+                                          'bg-amber-500 text-white border-amber-400 shadow-xs',
+                                      },
+                                      {
+                                        value: 'no' as const,
+                                        label: 'No / Sin historial (Básico)',
+                                        activeClass:
+                                          'bg-slate-600 text-white border-slate-500 shadow-xs',
+                                      },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = editUsCredit === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() => {
+                                          if (active) {
+                                            setEditUsCredit(null);
+                                            setEditUsCreditPickedManually(false);
+                                          } else {
+                                            setEditUsCredit(opt.value);
+                                            setEditUsCreditPickedManually(true);
+                                          }
+                                        }}
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? opt.activeClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="pt-0.5 space-y-1">
+                                  <label
+                                    htmlFor="edit-us-credit-score"
+                                    className="block text-[11px] font-semibold text-[#594133]"
+                                  >
+                                    Puntaje de crédito EE. UU. (opcional, 300–850)
+                                  </label>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <input
+                                      id="edit-us-credit-score"
+                                      type="number"
+                                      inputMode="numeric"
+                                      min={300}
+                                      max={850}
+                                      step={1}
+                                      disabled={editSubmitting}
+                                      value={editUsCreditScore}
+                                      onChange={(e) => {
+                                        const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+                                        setEditUsCreditScore(raw);
+                                        setEditError(null);
+                                        if (!raw) {
+                                          if (!editUsCreditPickedManually) {
+                                            setEditUsCredit(null);
+                                          }
+                                          return;
+                                        }
+                                        const parsed = Number(raw);
+                                        if (
+                                          Number.isInteger(parsed) &&
+                                          parsed >= 300 &&
+                                          parsed <= 850 &&
+                                          !editUsCreditPickedManually
+                                        ) {
+                                          setEditUsCredit(inferUsCreditTierFromScore(parsed));
+                                        }
+                                      }}
+                                      placeholder="Ej. 720"
+                                      className="w-32 sm:w-36 min-h-[38px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 font-mono text-base sm:text-xs font-bold text-[#22150E] placeholder:font-sans placeholder:font-normal placeholder:text-[#9A806E] tabular-nums focus:border-[#B84A27] focus:outline-none disabled:opacity-60"
+                                    />
+                                    {(() => {
+                                      const trimmed = editUsCreditScore.trim();
+                                      if (!trimmed) return null;
+                                      const num = Number(trimmed);
+                                      if (!Number.isInteger(num) || num < 300 || num > 850) {
+                                        return (
+                                          <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
+                                            Rango válido: 300–850
+                                          </span>
+                                        );
+                                      }
+                                      if (num >= 680) {
+                                        return (
+                                          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                                            {num} pts · Alto potencial (VIP)
+                                          </span>
+                                        );
+                                      }
+                                      if (num >= 580) {
+                                        return (
+                                          <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
+                                            {num} pts · Potencial medio
+                                          </span>
+                                        );
+                                      }
+                                      return (
+                                        <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                          {num} pts · Básico
+                                        </span>
+                                      );
+                                    })()}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Boleto Dorado */}
+                              <div className="space-y-1.5">
+                                <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
+                                  <Ticket className="h-3.5 w-3.5 shrink-0 text-[#C88A2B]" />
+                                  Boleto Dorado
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={editSubmitting}
+                                    aria-pressed={editUsesGoldenTicket === true}
+                                    onClick={() => {
+                                      if (editUsesGoldenTicket === true) {
+                                        setEditUsesGoldenTicket(null);
+                                        setEditGoldenArticles([]);
+                                        setEditGoldenMaxHint(false);
+                                      } else {
+                                        setEditUsesGoldenTicket(true);
+                                      }
+                                    }}
+                                    data-preserve-surface={
+                                      editUsesGoldenTicket === true ? 'true' : undefined
+                                    }
+                                    className={`min-h-[36px] rounded-full border px-4 py-1 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                                      editUsesGoldenTicket === true
+                                        ? 'bg-gradient-to-r from-[#B8860B] to-[#D4AF37] text-white border-[#F4CA73] shadow-xs'
+                                        : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                    }`}
+                                  >
+                                    Sí
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={editSubmitting}
+                                    aria-pressed={editUsesGoldenTicket === false}
+                                    onClick={() => {
+                                      if (editUsesGoldenTicket === false) {
+                                        setEditUsesGoldenTicket(null);
+                                      } else {
+                                        setEditUsesGoldenTicket(false);
+                                        setEditGoldenArticles([]);
+                                        setEditGoldenMaxHint(false);
+                                      }
+                                    }}
+                                    data-preserve-surface={
+                                      editUsesGoldenTicket === false ? 'true' : undefined
+                                    }
+                                    className={`min-h-[36px] rounded-full border px-4 py-1 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 ${
+                                      editUsesGoldenTicket === false
+                                        ? 'bg-stone-700 text-white border-stone-600 shadow-xs'
+                                        : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                    }`}
+                                  >
+                                    No
+                                  </button>
+                                </div>
+
+                                <AnimatePresence initial={false}>
+                                  {editUsesGoldenTicket === true && (
+                                    <motion.div
+                                      initial={{ opacity: 0, height: 0 }}
+                                      animate={{ opacity: 1, height: 'auto' }}
+                                      exit={{ opacity: 0, height: 0 }}
+                                      className="overflow-hidden"
+                                    >
+                                      <div className="pt-2 space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="block text-[11px] font-bold text-[#8C4A19]">
+                                              ¿En qué artículo se lo gastaría?
+                                            </span>
+                                            <span
+                                              data-preserve-surface={
+                                                editGoldenArticles.length === 2 ? 'true' : undefined
+                                              }
+                                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums transition-colors ${
+                                                editGoldenArticles.length === 2
+                                                  ? 'border-[#F4CA73] bg-gradient-to-r from-[#B8860B] to-[#D4AF37] text-white'
+                                                  : 'border-amber-300/80 bg-amber-50 text-amber-900'
+                                              }`}
+                                            >
+                                              Hasta 2 artículos · {editGoldenArticles.length} / 2
+                                            </span>
+                                          </div>
+                                          {editGoldenArticles.length > 0 && (
+                                            <button
+                                              type="button"
+                                              disabled={editSubmitting}
+                                              onClick={() => {
+                                                setEditGoldenArticles([]);
+                                                setEditGoldenMaxHint(false);
+                                              }}
+                                              className="text-[10.5px] font-semibold text-[#8C4A19] underline-offset-2 hover:underline cursor-pointer"
+                                            >
+                                              Quitar selección
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        <AnimatePresence>
+                                          {editGoldenMaxHint && (
+                                            <motion.div
+                                              initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                                              exit={{ opacity: 0, y: -4 }}
+                                              className="rounded-lg border border-amber-300/85 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 flex items-center gap-1.5"
+                                            >
+                                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                              <span>
+                                                Máximo 2 artículos — desmarca uno para cambiar
+                                              </span>
+                                            </motion.div>
+                                          )}
+                                        </AnimatePresence>
+
+                                        <div
+                                          role="group"
+                                          aria-label="Artículos para Boleto Dorado (hasta 2)"
+                                          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                                        >
+                                          {ROYAL_PRESTIGE_PRODUCTS.map((product) => {
+                                            const selectedIndex = editGoldenArticles.indexOf(
+                                              product.value
+                                            );
+                                            const selected = selectedIndex !== -1;
+                                            const atLimit =
+                                              !selected && editGoldenArticles.length >= 2;
+                                            return (
+                                              <button
+                                                key={product.key}
+                                                type="button"
+                                                disabled={editSubmitting}
+                                                aria-pressed={selected}
+                                                title={
+                                                  atLimit
+                                                    ? 'Máximo 2 artículos — desmarca uno para cambiar'
+                                                    : product.label
+                                                }
+                                                onClick={() =>
+                                                  handleToggleEditGoldenArticle(product.value)
+                                                }
+                                                data-preserve-surface={selected ? 'true' : undefined}
+                                                className={`group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer min-h-[60px] disabled:opacity-60 ${
+                                                  selected
+                                                    ? 'border-[#E5AE4E] bg-gradient-to-br from-[#2B170B] via-[#472811] to-[#1F1007] text-[#FFFDF9] ring-2 ring-[#E5AE4E]/45 shadow-[0_10px_22px_-10px_rgba(184,134,11,0.55)]'
+                                                    : atLimit
+                                                      ? 'border-[#DFCBB3] bg-white/70 text-[#22150E] opacity-60 hover:opacity-85 hover:border-amber-400'
+                                                      : 'border-[#DFCBB3] bg-white text-[#22150E] hover:border-[#C88A2B] hover:bg-[#FAF3E8]/75'
+                                                }`}
+                                              >
+                                                <span
+                                                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                                                    selected
+                                                      ? 'border-[#F4CA73]/45 bg-white/12'
+                                                      : 'border-[#EAD9C2] bg-[#FAF3E8]'
+                                                  }`}
+                                                >
+                                                  <RoyalProductIcon
+                                                    productKey={product.key}
+                                                    className="h-9 w-9 shrink-0"
+                                                  />
+                                                </span>
+                                                <div className="min-w-0 flex-1 pr-7">
+                                                  <p
+                                                    className={`text-xs font-bold leading-snug break-words ${
+                                                      selected ? 'text-[#FFFDF9]' : 'text-[#22150E]'
+                                                    }`}
+                                                  >
+                                                    {product.shortLabel}
+                                                  </p>
+                                                  <p
+                                                    className={`mt-0.5 text-[10.5px] leading-snug break-words ${
+                                                      selected ? 'text-[#F4CA73]' : 'text-[#6E5341]'
+                                                    }`}
+                                                  >
+                                                    {product.description}
+                                                  </p>
+                                                </div>
+                                                {selected ? (
+                                                  <span
+                                                    data-preserve-surface="true"
+                                                    className="absolute right-2 top-2 inline-flex h-5 min-w-[24px] items-center justify-center rounded-full border border-[#FEF08A] bg-gradient-to-br from-[#D4AF37] to-[#B8860B] px-1.5 text-[10px] font-black text-[#1D0F06] shadow-xs tabular-nums"
+                                                  >
+                                                    #{selectedIndex + 1}
+                                                  </span>
+                                                ) : (
+                                                  <span className="absolute right-2 top-2 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#D4BE9F] bg-white/70" />
+                                                )}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* 4. Notas del cliente */}
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-lead-notes"
+                        className="block text-xs font-semibold text-[#594133]"
+                      >
+                        Notas del cliente
+                      </label>
+                      <textarea
+                        id="edit-lead-notes"
+                        rows={3}
+                        disabled={editSubmitting}
+                        value={editNotes}
+                        onChange={(e) => {
+                          setEditNotes(e.target.value);
+                          if (editError) setEditError(null);
+                        }}
+                        placeholder="Ej. Prefiere que le llamen después de las 6 PM, interesada en extractor..."
+                        className="w-full rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3.5 py-2 text-base sm:text-xs text-[#22150E] placeholder:text-[#9A806E] focus:bg-white focus:border-[#B84A27] focus:outline-none resize-none disabled:opacity-60"
+                      />
+                    </div>
+
+                    {editError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+                      >
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                        <span className="min-w-0 break-words">{editError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Pinned Footer */}
+                  <div className="shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-[#E6D5BF]/70">
+                    <button
+                      type="button"
+                      disabled={editSubmitting}
+                      onClick={closeEditModal}
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#594133] hover:bg-[#FAF3E8] cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={editSubmitting}
+                      data-preserve-surface="true"
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#0369A1] via-[#0284C7] to-[#0EA5E9] px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>{editSubmitting ? 'Guardando...' : 'Guardar cambios'}</span>
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
+
+      {/* AI Manager-Exclusive Modal: Reset Prospect to Neutral State */}
+      {isAiManager &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {resettingLead && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reset-lead-modal-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => {
+                  if (!resetLeadSubmitting) {
+                    setResetLeadError(null);
+                    setResettingLead(null);
+                  }
+                }}
+                className="fixed inset-0 z-[9570] flex items-center justify-center bg-[#1c1009]/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="dsb-glass-strong w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-amber-400/50 p-4 sm:p-6 shadow-2xl space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#92400E] via-[#C88A2B] to-[#D97706] text-white shadow-md"
+                      >
+                        <RotateCcw className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.15em] text-[#9A6315]">
+                          <Crown className="h-3 w-3 shrink-0" />
+                          Exclusivo AI Manager
+                        </span>
+                        <h3
+                          id="reset-lead-modal-title"
+                          className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-snug break-words"
+                        >
+                          Resetear prospecto a estado neutro
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={resetLeadSubmitting}
+                      onClick={() => {
+                        setResetLeadError(null);
+                        setResettingLead(null);
+                      }}
+                      aria-label="Cerrar modal"
+                      className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-[#FAF1E4] cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-amber-300/65 bg-amber-50/85 p-3.5 text-xs text-amber-950 space-y-1.5">
+                    <p className="font-bold break-words">
+                      {resettingLead.name}{' '}
+                      <span className="font-mono text-[11px] opacity-80">
+                        ({resettingLead.claimCode})
+                      </span>
+                    </p>
+                    <p className="leading-relaxed">
+                      Esta acción limpiará por completo su estado actual (<strong>Reposo</strong>,{' '}
+                      <strong>Cita</strong>, <strong>Demo</strong>, <strong>Orden</strong>, monto y
+                      bloqueos) y lo devolverá a <strong>estado neutro</strong> en cola de
+                      Telemarketing. Sus datos personales, cualificación y atribución de equipo se
+                      conservan intactos.
+                    </p>
+                  </div>
+
+                  {resetLeadError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{resetLeadError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={resetLeadSubmitting}
+                      onClick={() => {
+                        setResetLeadError(null);
+                        setResettingLead(null);
+                      }}
+                      className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#594133] hover:bg-[#FAF3E8] cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resetLeadSubmitting}
+                      onClick={() => void handleConfirmResetLead()}
+                      data-preserve-surface="true"
+                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#92400E] via-[#C88A2B] to-[#D97706] px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {resetLeadSubmitting ? 'Reseteando...' : 'Confirmar reseteo'}
+                      </span>
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
             )}
           </AnimatePresence>,

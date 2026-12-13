@@ -9,6 +9,7 @@ import type {
   EventItem,
   GiftItem,
   GiftVisualKey,
+  HouseholdRoleOption,
   Lead,
   LeadCategory,
   LeadQualification,
@@ -1635,6 +1636,73 @@ export async function reassignLead(
       lead: normalizeLead(res.lead),
       state: normalizedState,
       ...(res.message ? { message: res.message } : {}),
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export interface EditLeadDetailsPayload {
+  name: string;
+  phone: string;
+  address?: string;
+  notes?: string;
+  leadSourceType?: LeadSourceType;
+  eventId?: string | null;
+  qualification?: {
+    whoCooks?: HouseholdRoleOption | null;
+    preferredTimeSlot?: TimeSlot | null;
+    decisionMaker?: HouseholdRoleOption | null;
+    usCreditEstablished?: 'yes' | 'building' | 'no' | null;
+    usCreditScore?: number | null;
+    usesGoldenTicket?: boolean | null;
+    goldenTicketArticles?: string[] | null;
+    addressCoords?: { lat: number; lng: number } | null;
+  };
+}
+
+export async function editLeadDetails(
+  leadId: string,
+  payload: EditLeadDetailsPayload
+): Promise<{ ok: true; lead: Lead; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      lead: Lead;
+      state: AppState;
+    }>(`/api/leads/${encodeURIComponent(leadId)}/details`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: true,
+      lead: normalizeLead(res.lead),
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function aiManagerResetLead(
+  leadId: string
+): Promise<{ ok: true; lead: Lead; state: AppState }> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      lead: Lead;
+      state: AppState;
+    }>(`/api/ai-manager/leads/${encodeURIComponent(leadId)}/reset`, {
+      method: 'POST',
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: true,
+      lead: normalizeLead(res.lead),
+      state: normalizedState,
     };
   } finally {
     endMutation();

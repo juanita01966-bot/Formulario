@@ -1078,7 +1078,10 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
 
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0 flex-1 pl-1.5">
-                      {acc.role === 'vendedor' ? (
+                      {acc.role === 'vendedor' ||
+                      acc.role === 'lider' ||
+                      acc.role === 'admin' ||
+                      Boolean(acc.avatarUrl) ? (
                         <div className="relative shrink-0">
                           <AmbassadorAvatar
                             name={acc.displayName}
@@ -1090,7 +1093,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                             className="absolute -bottom-1 -right-1 drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
                             aria-hidden="true"
                           >
-                            <RoleSymbolSvg role="vendedor" className="h-5 w-5" animated={false} />
+                            <RoleSymbolSvg role={acc.role} className="h-5 w-5" animated={false} />
                           </span>
                         </div>
                       ) : (

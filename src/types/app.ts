@@ -375,9 +375,31 @@ export type ActivityLogCategory =
   | 'security'
   | 'system';
 
+export type ActivityLogAction =
+  | 'lead_created'
+  | 'lead_edited'
+  | 'lead_reset'
+  | 'lead_updated'
+  | 'lead_deleted'
+  | 'lead_reassigned'
+  | 'lead_status_advanced'
+  | 'lead_status_reverted'
+  | 'lead_revert_or_unlock'
+  | 'telemarketing_called'
+  | 'order_verified'
+  | 'account_created'
+  | 'account_updated'
+  | 'account_deleted'
+  | 'password_changed'
+  | 'admin_password_change'
+  | 'ai_manager_credentials_updated'
+  | 'gift_changed'
+  | 'master_reset'
+  | (string & {});
+
 export interface ActivityLogEntry {
   id: string;
-  action: string;
+  action: ActivityLogAction;
   category: ActivityLogCategory;
   actorRole: UserRole | 'public' | 'system';
   actorId?: string | null;
