@@ -56,6 +56,7 @@ export interface StoredSessionUser {
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
   canCreateLeaders?: boolean;
+  canTransferBetweenDistribuidores?: boolean;
 }
 
 function getDsbSessionToken(): string | null {
@@ -111,6 +112,9 @@ export function getStoredSessionUser(): StoredSessionUser | null {
           : null,
       ...(typeof parsed.canCreateLeaders === 'boolean'
         ? { canCreateLeaders: parsed.canCreateLeaders }
+        : {}),
+      ...(typeof parsed.canTransferBetweenDistribuidores === 'boolean'
+        ? { canTransferBetweenDistribuidores: parsed.canTransferBetweenDistribuidores }
         : {}),
     };
   } catch {
@@ -285,6 +289,7 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   giftRevealEnabled: true,
   clientGuardEnabled: true,
   authorizedLeaderCreatorIds: [],
+  authorizedCrossDistribuidorTransferIds: [],
   demotedFromLiderIds: [],
 };
 
@@ -304,6 +309,18 @@ export function normalizeProcessControls(
     ? Array.from(
         new Set(
           src.authorizedLeaderCreatorIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const authorizedCrossDistribuidorTransferIds = Array.isArray(
+    src.authorizedCrossDistribuidorTransferIds
+  )
+    ? Array.from(
+        new Set(
+          src.authorizedCrossDistribuidorTransferIds
             .filter((id): id is string => typeof id === 'string')
             .map((id) => id.trim())
             .filter(Boolean)
@@ -334,6 +351,7 @@ export function normalizeProcessControls(
         ? src.clientGuardEnabled
         : DEFAULT_PROCESS_CONTROLS.clientGuardEnabled,
     authorizedLeaderCreatorIds,
+    authorizedCrossDistribuidorTransferIds,
   };
 }
 
@@ -2244,6 +2262,7 @@ export interface UpdateAccountPayload {
 
 export interface UpdateAccountPasswordPayload {
   currentPassword?: string;
+  adminPassword?: string;
   newPassword: string;
   confirmNewPassword?: string;
 }
@@ -2379,6 +2398,17 @@ export async function updateAccountPassword(
       role: updatedAccount?.role || existing?.role || 'ai_manager',
       tag: updatedAccount?.tag || existing?.tag || 'AI-MANAGER',
       avatarUrl: updatedAccount?.avatarUrl ?? existing?.avatarUrl ?? null,
+      leaderAccountId: updatedAccount?.leaderAccountId ?? existing?.leaderAccountId ?? null,
+      ...(typeof updatedAccount?.canCreateLeaders === 'boolean'
+        ? { canCreateLeaders: updatedAccount.canCreateLeaders }
+        : existing?.canCreateLeaders !== undefined
+          ? { canCreateLeaders: existing.canCreateLeaders }
+          : {}),
+      ...(typeof updatedAccount?.canTransferBetweenDistribuidores === 'boolean'
+        ? { canTransferBetweenDistribuidores: updatedAccount.canTransferBetweenDistribuidores }
+        : existing?.canTransferBetweenDistribuidores !== undefined
+          ? { canTransferBetweenDistribuidores: existing.canTransferBetweenDistribuidores }
+          : {}),
     });
   }
   return {
@@ -2723,6 +2753,7 @@ export interface LoginStep1Result {
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
   canCreateLeaders?: boolean;
+  canTransferBetweenDistribuidores?: boolean;
 }
 
 export async function loginStep1(username: string, password: string): Promise<LoginStep1Result> {
@@ -2767,6 +2798,7 @@ export async function loginStep1(username: string, password: string): Promise<Lo
         avatarUrl?: string | null;
         leaderAccountId?: string | null;
         canCreateLeaders?: boolean;
+        canTransferBetweenDistribuidores?: boolean;
       } & AuthErrorResponse)
     | null;
 
@@ -2787,6 +2819,10 @@ export async function loginStep1(username: string, password: string): Promise<Lo
       : null;
   const resolvedCanCreateLeaders =
     typeof data.canCreateLeaders === 'boolean' ? data.canCreateLeaders : undefined;
+  const resolvedCanTransferBetweenDistribuidores =
+    typeof data.canTransferBetweenDistribuidores === 'boolean'
+      ? data.canTransferBetweenDistribuidores
+      : undefined;
   const requiresSecurityQuestion = Boolean(data.requiresSecurityQuestion);
   const requiresPin =
     !requiresSecurityQuestion &&
@@ -2809,6 +2845,9 @@ export async function loginStep1(username: string, password: string): Promise<Lo
       ...(resolvedCanCreateLeaders !== undefined
         ? { canCreateLeaders: resolvedCanCreateLeaders }
         : {}),
+      ...(resolvedCanTransferBetweenDistribuidores !== undefined
+        ? { canTransferBetweenDistribuidores: resolvedCanTransferBetweenDistribuidores }
+        : {}),
     });
     stateMutationEpoch += 1;
     latestCommittedState = null;
@@ -2825,6 +2864,9 @@ export async function loginStep1(username: string, password: string): Promise<Lo
       leaderAccountId: resolvedLeaderAccountId,
       ...(resolvedCanCreateLeaders !== undefined
         ? { canCreateLeaders: resolvedCanCreateLeaders }
+        : {}),
+      ...(resolvedCanTransferBetweenDistribuidores !== undefined
+        ? { canTransferBetweenDistribuidores: resolvedCanTransferBetweenDistribuidores }
         : {}),
     };
   }
@@ -2847,6 +2889,9 @@ export async function loginStep1(username: string, password: string): Promise<Lo
     leaderAccountId: resolvedLeaderAccountId,
     ...(resolvedCanCreateLeaders !== undefined
       ? { canCreateLeaders: resolvedCanCreateLeaders }
+      : {}),
+    ...(resolvedCanTransferBetweenDistribuidores !== undefined
+      ? { canTransferBetweenDistribuidores: resolvedCanTransferBetweenDistribuidores }
       : {}),
   };
 }
@@ -2978,6 +3023,7 @@ export async function verifyPinStep2(
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
   canCreateLeaders?: boolean;
+  canTransferBetweenDistribuidores?: boolean;
 }> {
   let res: Response;
   try {
@@ -3006,6 +3052,7 @@ export async function verifyPinStep2(
         avatarUrl?: string | null;
         leaderAccountId?: string | null;
         canCreateLeaders?: boolean;
+        canTransferBetweenDistribuidores?: boolean;
       } & AuthErrorResponse)
     | null;
 
@@ -3027,6 +3074,9 @@ export async function verifyPinStep2(
         : null,
     ...(typeof data.canCreateLeaders === 'boolean'
       ? { canCreateLeaders: data.canCreateLeaders }
+      : {}),
+    ...(typeof data.canTransferBetweenDistribuidores === 'boolean'
+      ? { canTransferBetweenDistribuidores: data.canTransferBetweenDistribuidores }
       : {}),
   };
 
@@ -3067,6 +3117,7 @@ export async function verifyDsbSession(): Promise<AuthSessionInfo> {
       avatarUrl?: string | null;
       leaderAccountId?: string | null;
       canCreateLeaders?: boolean;
+      canTransferBetweenDistribuidores?: boolean;
     };
     if (!data.authenticated && !data.ok) {
       clearSessionStorage();
@@ -3086,6 +3137,9 @@ export async function verifyDsbSession(): Promise<AuthSessionInfo> {
           : null,
       ...(typeof data.canCreateLeaders === 'boolean'
         ? { canCreateLeaders: data.canCreateLeaders }
+        : {}),
+      ...(typeof data.canTransferBetweenDistribuidores === 'boolean'
+        ? { canTransferBetweenDistribuidores: data.canTransferBetweenDistribuidores }
         : {}),
     };
     saveSessionStorage(token, user);
@@ -3124,6 +3178,11 @@ export async function updateMyAvatar(
         ? { canCreateLeaders: res.user.canCreateLeaders }
         : existing?.canCreateLeaders !== undefined
           ? { canCreateLeaders: existing.canCreateLeaders }
+          : {}),
+      ...(typeof res.user.canTransferBetweenDistribuidores === 'boolean'
+        ? { canTransferBetweenDistribuidores: res.user.canTransferBetweenDistribuidores }
+        : existing?.canTransferBetweenDistribuidores !== undefined
+          ? { canTransferBetweenDistribuidores: existing.canTransferBetweenDistribuidores }
           : {}),
     });
   }
@@ -3756,6 +3815,44 @@ export async function setLeaderCreationAuth(
     return {
       account: res.account,
       authorizedLeaderCreatorIds,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function setCrossDistribuidorTransferAuth(
+  accountId: string,
+  authorized: boolean
+): Promise<{
+  account: UserAccount;
+  authorizedCrossDistribuidorTransferIds: string[];
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      account: UserAccount;
+      authorizedCrossDistribuidorTransferIds?: string[];
+      state: AppState;
+    }>(
+      `/api/ai-manager/accounts/${encodeURIComponent(accountId)}/cross-distribuidor-transfer-auth`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ authorized }),
+      }
+    );
+    const normalizedState = commitMutatedState(res.state, true);
+    const authorizedCrossDistribuidorTransferIds = Array.isArray(
+      res.authorizedCrossDistribuidorTransferIds
+    )
+      ? res.authorizedCrossDistribuidorTransferIds
+      : normalizedState.settings?.processControls?.authorizedCrossDistribuidorTransferIds ?? [];
+    return {
+      account: res.account,
+      authorizedCrossDistribuidorTransferIds,
       state: normalizedState,
     };
   } finally {

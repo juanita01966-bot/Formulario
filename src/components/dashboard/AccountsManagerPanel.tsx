@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowRightLeft,
   Check,
   Crown,
   Edit3,
@@ -28,6 +29,7 @@ import type {
 import {
   DsbAuthError,
   aiManagerUpdateAccountRole,
+  setCrossDistribuidorTransferAuth,
   setLeaderCreationAuth,
 } from '../../services/storeClient';
 import {
@@ -59,6 +61,7 @@ interface AccountsManagerPanelProps {
   currentDisplayName?: string;
   canCreateLeaders?: boolean;
   authorizedLeaderCreatorIds?: string[];
+  authorizedCrossDistribuidorTransferIds?: string[];
   openCreateAdminSignal?: number;
   onGoToAiControl?: () => void;
   onStateChange?: (next: AppState) => void;
@@ -93,6 +96,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   currentDisplayName,
   canCreateLeaders = false,
   authorizedLeaderCreatorIds = [],
+  authorizedCrossDistribuidorTransferIds = [],
   openCreateAdminSignal = 0,
   onGoToAiControl,
   onStateChange,
@@ -108,6 +112,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const [roleFilter, setRoleFilter] = useState<AccountsRoleFilter>('all');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
+  const [togglingCrossTransferId, setTogglingCrossTransferId] = useState<string | null>(null);
   const [promotingAccountId, setPromotingAccountId] = useState<string | null>(null);
   const [confirmRoleChange, setConfirmRoleChange] = useState<{
     account: UserAccount;
@@ -174,21 +179,29 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const [sSubmitting, setSSubmitting] = useState(false);
   const [sError, setSError] = useState<string | null>(null);
 
-  // AI Manager sees ALL accounts (including all Propietarios & Distribuidores); Propietario / Distribuidor sees strict self-only + own team
+  // AI Manager sees ALL accounts; Propietario sees self + supervised Distribuidores + own team (never other Propietarios, other org teams, or AI Manager); Distribuidor sees self + own team
   const scopedAccounts = useMemo(
     () =>
       isAiManager
         ? accounts
         : accounts.filter((acc) => {
             if (acc.role === 'ai_manager') return false;
-            if (acc.role !== 'admin' && acc.role !== 'lider') return true;
+            if (isLiderRank && acc.role === 'admin') {
+              return !acc.leaderAccountId || !currentUserId || acc.leaderAccountId === currentUserId;
+            }
+            if (acc.role !== 'admin' && acc.role !== 'lider') {
+              if (currentUserId && acc.leaderAccountId && acc.leaderAccountId !== currentUserId) {
+                return false;
+              }
+              return true;
+            }
             if (currentUserId) return acc.id === currentUserId;
             if (currentUsername) {
               return acc.username.toLowerCase() === currentUsername.trim().toLowerCase();
             }
             return false;
           }),
-    [accounts, isAiManager, currentUserId, currentUsername]
+    [accounts, isAiManager, isLiderRank, currentUserId, currentUsername]
   );
 
   const activeLeaderAccounts = useMemo(
@@ -257,6 +270,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const isLeaderAuthorizedToCreate = (acc: UserAccount): boolean =>
     Boolean(acc.canCreateLeaders || authorizedLeaderCreatorIds.includes(acc.id));
 
+  const isLeaderAuthorizedToTransferCrossDist = (acc: UserAccount): boolean =>
+    Boolean(
+      acc.canTransferBetweenDistribuidores ||
+        authorizedCrossDistribuidorTransferIds.includes(acc.id)
+    );
+
   const handleToggleLeaderCreationAuth = async (acc: UserAccount) => {
     if (!isAiManager || acc.role !== 'lider' || togglingLeaderAuthId) return;
     const nextAuthorized = !isLeaderAuthorizedToCreate(acc);
@@ -280,6 +299,32 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       });
     } finally {
       setTogglingLeaderAuthId(null);
+    }
+  };
+
+  const handleToggleCrossDistribuidorTransferAuth = async (acc: UserAccount) => {
+    if (!isAiManager || acc.role !== 'lider' || togglingCrossTransferId) return;
+    const nextAuthorized = !isLeaderAuthorizedToTransferCrossDist(acc);
+    setTogglingCrossTransferId(acc.id);
+    try {
+      const res = await setCrossDistribuidorTransferAuth(acc.id, nextAuthorized);
+      onStateChange?.(res.state);
+      setBanner({
+        type: 'success',
+        text: nextAuthorized
+          ? `${acc.displayName} ahora está autorizado para pasar leads entre Distribuidores.`
+          : `Se revocó el permiso de ${acc.displayName} para traspasar leads entre Distribuidores.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo actualizar la autorización para traspasar leads entre Distribuidores.',
+      });
+    } finally {
+      setTogglingCrossTransferId(null);
     }
   };
 
@@ -674,8 +719,15 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
     if (!passwordModalAccount || pSubmitting) return;
     setPError(null);
 
+    const isPropietarioEditingDistribuidor =
+      isLiderRank && passwordModalAccount.role === 'admin';
+
     if (!isAiManager && !pCurrent) {
-      setPError('Ingresa la contraseña antigua del usuario.');
+      setPError(
+        isPropietarioEditingDistribuidor
+          ? 'Ingresa tu contraseña de Propietario para autorizar el cambio.'
+          : 'Ingresa la contraseña antigua del usuario.'
+      );
       return;
     }
     if (pNew.length < 8) {
@@ -696,11 +748,18 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               newPassword: pNew,
               ...(pConfirm ? { confirmNewPassword: pConfirm } : {}),
             }
-          : {
-              currentPassword: pCurrent,
-              newPassword: pNew,
-              confirmNewPassword: pConfirm,
-            }
+          : isPropietarioEditingDistribuidor
+            ? {
+                currentPassword: '',
+                adminPassword: pCurrent,
+                newPassword: pNew,
+                confirmNewPassword: pConfirm,
+              }
+            : {
+                currentPassword: pCurrent,
+                newPassword: pNew,
+                confirmNewPassword: pConfirm,
+              }
       );
       setPasswordModalAccount(null);
       setBanner({
@@ -889,13 +948,14 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                     },
                   ]
                 : []),
-              ...(isAiManager || !isLiderRank
+              ...(isAiManager || !isLiderRank || counts.admin > 0
                 ? [
                     {
                       id: 'admin' as const,
-                      label: isAiManager
-                        ? `Distribuidores (${counts.admin})`
-                        : `Mi cuenta Distribuidor (${counts.admin})`,
+                      label:
+                        isAiManager || isLiderRank
+                          ? `Distribuidores (${counts.admin})`
+                          : `Mi cuenta Distribuidor (${counts.admin})`,
                       roleKey: 'admin' as const,
                     },
                   ]
@@ -955,9 +1015,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               type="button"
               onClick={() =>
                 openCreateModal(
-                  roleFilter === 'admin' && isAiManager
+                  roleFilter === 'admin' && (isAiManager || (isLiderRank && canCreateLeaders))
                     ? 'admin'
-                    : roleFilter === 'lider' && (isAiManager || (isLiderRank && canCreateLeaders))
+                    : roleFilter === 'lider' && isAiManager
                       ? 'lider'
                       : 'vendedor'
                 )
@@ -985,6 +1045,9 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               const accTheme = getRoleTheme(acc.role);
               const liderAuthorized = isLiderAcc && isLeaderAuthorizedToCreate(acc);
               const isTogglingThisAuth = togglingLeaderAuthId === acc.id;
+              const liderCrossTransferAuthorized =
+                isLiderAcc && isLeaderAuthorizedToTransferCrossDist(acc);
+              const isTogglingThisCrossTransfer = togglingCrossTransferId === acc.id;
 
               return (
                 <div
@@ -1197,6 +1260,20 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                             </button>
                           )}
                         </>
+                      ) : isLiderRank &&
+                        isAdminAcc &&
+                        !isSelf &&
+                        (!acc.leaderAccountId ||
+                          !currentUserId ||
+                          acc.leaderAccountId === currentUserId) ? (
+                        <button
+                          type="button"
+                          onClick={() => openPasswordModal(acc)}
+                          className="inline-flex min-h-[42px] sm:min-h-[36px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1.5 rounded-xl border border-violet-300/80 bg-violet-50/90 px-3.5 py-1.5 text-xs font-bold text-[#5B21B6] hover:bg-violet-100 transition-colors cursor-pointer"
+                        >
+                          <KeyRound className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
+                          <span className="truncate">Cambiar contraseña</span>
+                        </button>
                       ) : (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-baseline gap-1.5 text-xs font-semibold text-[#7B5D4A]">
@@ -1216,12 +1293,18 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                               Autorizado para crear Distribuidores
                             </span>
                           )}
+                          {isLiderAcc && liderCrossTransferAuthorized && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/45 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-700">
+                              <ArrowRightLeft className="h-3 w-3 shrink-0 text-[#7C3AED]" />
+                              Autorizado para pasar leads entre Distribuidores
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* AI Manager Security Toggle: Autorizar crear Distribuidores + Demote Propietario -> Distribuidor */}
+                  {/* AI Manager Security Toggles: Autorizar crear Distribuidores + Traspasar leads entre Distribuidores + Demote Propietario -> Distribuidor */}
                   {isAiManager && isLiderAcc && (
                     <div className="pl-1.5 pt-2.5 border-t border-violet-400/25 space-y-2.5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1259,12 +1342,58 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           className={`relative inline-flex h-7 w-13 shrink-0 items-center self-start sm:self-auto rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                             liderAuthorized
                               ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
-                              : 'border-slate-400/45 bg-slate-300/80'
+                              : 'border-slate-400/50 bg-slate-500/35'
                           }`}
                         >
                           <span
                             className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
                               liderAuthorized ? 'translate-x-7' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-violet-400/20">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B21B6]">
+                            <ArrowRightLeft className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
+                            <span>Traspasar leads entre Distribuidores</span>
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                              liderCrossTransferAuthorized
+                                ? 'border-emerald-400/45 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 text-emerald-700'
+                                : 'border-slate-300/70 bg-slate-500/10 text-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                liderCrossTransferAuthorized ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            {liderCrossTransferAuthorized
+                              ? 'Autorizado para pasar leads entre Distribuidores'
+                              : 'Traspaso entre Distribuidores bloqueado'}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={liderCrossTransferAuthorized}
+                          aria-label={`Autorizar a ${acc.displayName} para traspasar leads entre Distribuidores`}
+                          disabled={isTogglingThisCrossTransfer}
+                          onClick={() => void handleToggleCrossDistribuidorTransferAuth(acc)}
+                          data-preserve-surface="true"
+                          className={`relative inline-flex h-7 w-13 shrink-0 items-center self-start sm:self-auto rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
+                            liderCrossTransferAuthorized
+                              ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                              : 'border-slate-400/50 bg-slate-500/35'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                              liderCrossTransferAuthorized ? 'translate-x-7' : 'translate-x-1'
                             }`}
                           />
                         </button>
@@ -1349,12 +1478,16 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             <p className="text-xs sm:text-sm font-bold text-[#22150E] leading-snug">
               {isAiManager
                 ? 'Cambio de contraseña y PIN 2FA de cuentas de Propietario y Distribuidor'
-                : `El cambio de contraseña o PIN de cuentas de ${currentRoleLabel} es gestionado exclusivamente por el AI Manager.`}
+                : isLiderRank
+                  ? 'El cambio de contraseña o PIN de tu cuenta de Propietario es gestionado exclusivamente por el AI Manager.'
+                  : `El cambio de contraseña o PIN de cuentas de ${currentRoleLabel} es gestionado exclusivamente por el AI Manager.`}
             </p>
             <p className="text-[11px] sm:text-xs text-[#6E5341] mt-0.5">
               {isAiManager
-                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA, autorizar creación de Propietarios y revocar sesiones activas en 1 clic.'
-                : `Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de ${currentRoleLabel}.`}
+                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA, autorizar creación de Distribuidores, traspaso entre Distribuidores y revocar sesiones activas en 1 clic.'
+                : isLiderRank
+                  ? 'Puedes cambiar la contraseña de tus Distribuidores y equipo confirmando con tu propia contraseña de Propietario; tu propia clave y PIN 2FA solo los gestiona el AI Manager.'
+                  : `Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de ${currentRoleLabel}.`}
             </p>
           </div>
         </div>
@@ -2029,9 +2162,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Modal 3: Change Password for Telemarketing / Vendedor */}
+      {/* Modal 3: Change Password for Telemarketing / Vendedor (or Distribuidor by Propietario) */}
       <AnimatePresence>
-        {passwordModalAccount && (
+        {passwordModalAccount && (() => {
+          const isPropietarioEditingDistribuidor =
+            isLiderRank && passwordModalAccount.role === 'admin';
+          return (
           <motion.div
             role="dialog"
             aria-modal="true"
@@ -2057,9 +2193,20 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               onClick={(e) => e.stopPropagation()}
               onSubmit={handlePasswordSubmit}
               autoComplete="off"
-              className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4"
+              data-preserve-surface="true"
+              className={`relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[450px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] p-4 sm:p-6 text-[#FFFDF9] shadow-2xl space-y-4 ${
+                isPropietarioEditingDistribuidor
+                  ? 'border border-[#A78BFA]/60 bg-gradient-to-b from-[#1E1038] via-[#170C2B] to-[#0F071E]'
+                  : 'border border-[#C88A2B]/55 bg-gradient-to-b from-[#23140D] via-[#1A0E08] to-[#120804]'
+              }`}
             >
-              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#8C3318] via-[#F4CA73] to-[#C88A2B]" />
+              <div
+                className={`absolute inset-x-0 top-0 h-1 ${
+                  isPropietarioEditingDistribuidor
+                    ? 'bg-gradient-to-r from-[#5B21B6] via-[#A78BFA] to-[#F4CA73]'
+                    : 'bg-gradient-to-r from-[#8C3318] via-[#F4CA73] to-[#C88A2B]'
+                }`}
+              />
 
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2070,13 +2217,21 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       size="sm"
                       ring="gold"
                     />
+                  ) : isPropietarioEditingDistribuidor ? (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C4B5FD]/45 bg-[#7C3AED]/20 text-[#DDD6FE]">
+                      <KeyRound className="h-5 w-5" />
+                    </div>
                   ) : (
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F4CA73]/40 bg-[#F4CA73]/15 text-[#F4CA73]">
                       <KeyRound className="h-5 w-5" />
                     </div>
                   )}
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#F4CA73] block truncate">
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-[0.15em] block truncate ${
+                        isPropietarioEditingDistribuidor ? 'text-[#DDD6FE]' : 'text-[#F4CA73]'
+                      }`}
+                    >
                       Cambio de Contraseña · @{passwordModalAccount.username}
                     </span>
                     <h3
@@ -2098,11 +2253,26 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                 </button>
               </div>
 
+              {isPropietarioEditingDistribuidor && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-[#A78BFA]/45 bg-[#5B21B6]/25 px-3.5 py-2.5 text-xs text-[#EDE9FE]">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#C4B5FD] mt-0.5" />
+                  <p className="leading-snug">
+                    <strong className="text-white">Confirmación de Propietario:</strong> ingresa tu propia contraseña para cambiar la clave del Distribuidor{' '}
+                    <strong className="text-[#FDE68A]">{passwordModalAccount.displayName}</strong>.
+                  </p>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 {isAiManager ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4CA73]/40 bg-[#F4CA73]/12 px-2.5 py-1 text-[10.5px] font-bold tracking-wide text-[#F4CA73]">
                     <Crown className="h-3 w-3 shrink-0" />
                     Autoridad Suprema · Sin clave previa
+                  </span>
+                ) : isPropietarioEditingDistribuidor ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4B5FD]/40 bg-[#7C3AED]/20 px-2.5 py-1 text-[10.5px] font-bold tracking-wide text-[#DDD6FE]">
+                    <ShieldCheck className="h-3 w-3 shrink-0" />
+                    Autorización de Propietario
                   </span>
                 ) : (
                   <span />
@@ -2120,10 +2290,18 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               <div className="space-y-3">
                 {!isAiManager && (
                   <div>
-                    <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
-                      Contraseña antigua *
+                    <label
+                      htmlFor="account-password-current-input"
+                      className={`block text-xs font-semibold mb-1 ${
+                        isPropietarioEditingDistribuidor ? 'text-[#DDD6FE]' : 'text-[#E8D5BE]'
+                      }`}
+                    >
+                      {isPropietarioEditingDistribuidor
+                        ? 'Tu contraseña de Propietario *'
+                        : 'Contraseña antigua *'}
                     </label>
                     <input
+                      id="account-password-current-input"
                       type={pShow ? 'text' : 'password'}
                       required
                       autoFocus
@@ -2133,17 +2311,33 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         setPCurrent(e.target.value);
                         setPError(null);
                       }}
-                      placeholder="Ingresa la contraseña actual de la cuenta"
-                      className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
+                      placeholder={
+                        isPropietarioEditingDistribuidor
+                          ? `Ingresa tu contraseña de Propietario (${adminLabel})`
+                          : 'Ingresa la contraseña actual de la cuenta'
+                      }
+                      className={`w-full min-h-[44px] rounded-xl border px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:outline-none ${
+                        isPropietarioEditingDistribuidor
+                          ? 'border-[#C4B5FD]/40 bg-[#0B0416] focus:border-[#DDD6FE]'
+                          : 'border-white/20 bg-[#110804] focus:border-[#F4CA73]'
+                      }`}
                     />
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
-                    Nueva contraseña (mín. 8 caracteres) *
+                  <label
+                    htmlFor="account-password-new-input"
+                    className={`block text-xs font-semibold mb-1 ${
+                      isPropietarioEditingDistribuidor ? 'text-[#DDD6FE]' : 'text-[#E8D5BE]'
+                    }`}
+                  >
+                    {isPropietarioEditingDistribuidor
+                      ? 'Nueva contraseña del Distribuidor *'
+                      : 'Nueva contraseña (mín. 8 caracteres) *'}
                   </label>
                   <input
+                    id="account-password-new-input"
                     type={pShow ? 'text' : 'password'}
                     required
                     autoFocus={isAiManager}
@@ -2153,18 +2347,32 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                       setPNew(e.target.value);
                       setPError(null);
                     }}
-                    placeholder="Nueva contraseña"
-                    className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
+                    placeholder={
+                      isPropietarioEditingDistribuidor
+                        ? 'Nueva contraseña del Distribuidor (mín. 8 caracteres)'
+                        : 'Nueva contraseña'
+                    }
+                    className={`w-full min-h-[44px] rounded-xl border px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:outline-none ${
+                      isPropietarioEditingDistribuidor
+                        ? 'border-[#C4B5FD]/30 bg-[#0B0416] focus:border-[#DDD6FE]'
+                        : 'border-white/20 bg-[#110804] focus:border-[#F4CA73]'
+                    }`}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#E8D5BE] mb-1">
+                  <label
+                    htmlFor="account-password-confirm-input"
+                    className={`block text-xs font-semibold mb-1 ${
+                      isPropietarioEditingDistribuidor ? 'text-[#DDD6FE]' : 'text-[#E8D5BE]'
+                    }`}
+                  >
                     {isAiManager
                       ? 'Confirmar nueva contraseña (opcional)'
                       : 'Confirmar nueva contraseña *'}
                   </label>
                   <input
+                    id="account-password-confirm-input"
                     type={pShow ? 'text' : 'password'}
                     required={!isAiManager}
                     disabled={pSubmitting}
@@ -2178,7 +2386,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         ? 'Opcional — repite la nueva contraseña'
                         : 'Repite la nueva contraseña'
                     }
-                    className="w-full min-h-[44px] rounded-xl border border-white/20 bg-[#110804] px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:border-[#F4CA73] focus:outline-none"
+                    className={`w-full min-h-[44px] rounded-xl border px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/35 focus:outline-none ${
+                      isPropietarioEditingDistribuidor
+                        ? 'border-[#C4B5FD]/30 bg-[#0B0416] focus:border-[#DDD6FE]'
+                        : 'border-white/20 bg-[#110804] focus:border-[#F4CA73]'
+                    }`}
                   />
                 </div>
               </div>
@@ -2203,7 +2415,11 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   type="submit"
                   disabled={pSubmitting}
                   data-preserve-surface="true"
-                  className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F4CA73] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold shadow hover:brightness-105 cursor-pointer disabled:opacity-60 ${
+                    isPropietarioEditingDistribuidor
+                      ? 'border border-[#C4B5FD]/55 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] text-white'
+                      : 'bg-gradient-to-r from-[#C88A2B] via-[#F4CA73] to-[#C88A2B] text-[#1A0E08]'
+                  }`}
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   {pSubmitting ? 'Actualizando...' : 'Actualizar contraseña'}
@@ -2211,7 +2427,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
               </div>
             </motion.form>
           </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* Modal 4: Confirmation for Toggle Active / Delete (Zero-Password for AI Manager) */}

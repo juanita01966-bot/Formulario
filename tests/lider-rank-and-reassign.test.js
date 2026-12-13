@@ -1332,4 +1332,688 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       assert.strictEqual(removeEventBody.lead.eventName, null);
     });
   });
+
+  describe('7. Feature 1: Propietario Edits Supervised Distribuidor Password Using Own Propietario Password', () => {
+    test('Propietario sees supervised Distribuidores (never other Propietarios/AI Manager), rotates Distribuidor password with own password, and enforces strict RBAC blocks', async () => {
+      const aiHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiToken}`,
+      };
+      const cipHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ciprianToken}`,
+      };
+      const kevHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${kevinToken}`,
+      };
+
+      // Setup: Find AdminCiprian's supervised Distribuidor (NuevoDistUno) and AI Manager account ID
+      const aiAccList = (
+        await (await fetch(`${baseUrl}/api/accounts`, { headers: aiHeaders })).json()
+      ).accounts;
+      const distUno = aiAccList.find((a) => a.username === 'NuevoDistUno');
+      const distDos = aiAccList.find((a) => a.username === 'NuevoDistDos');
+      const aiMgrAcc = aiAccList.find((a) => a.role === 'ai_manager');
+      assert.ok(distUno && distUno.role === 'admin', 'NuevoDistUno must exist as Distribuidor');
+      assert.ok(distDos && distDos.role === 'admin', 'NuevoDistDos must exist as Distribuidor');
+      assert.ok(aiMgrAcc, 'AI Manager account must exist');
+
+      // Authorize KevinyKaren temporarily to create a Distribuidor explicitly belonging to KevinyKaren
+      const grantKev = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/adm-kevin-legacy/leader-creation-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: true }),
+        }
+      );
+      assert.strictEqual(grantKev.status, 200);
+
+      const createKevDist = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: kevHeaders,
+        body: JSON.stringify({
+          adminPassword: KEVIN_PASS,
+          username: 'DistDeKevin',
+          displayName: 'Distribuidor De Kevin',
+          role: 'admin',
+          tag: 'DST-KEV',
+          password: 'KevinDistPass1!',
+          confirmPassword: 'KevinDistPass1!',
+          pin: '5511',
+        }),
+      });
+      assert.strictEqual(createKevDist.status, 201);
+      const distDeKevin = (await createKevDist.json()).account;
+      assert.strictEqual(distDeKevin.leaderAccountId, 'adm-kevin-legacy');
+
+      // 1) Visibility check in GET /api/accounts & GET /api/state for AdminCiprian (Propietario)
+      const [cipAccRes, cipStateRes] = await Promise.all([
+        fetch(`${baseUrl}/api/accounts`, { headers: cipHeaders }),
+        fetch(`${baseUrl}/api/state`, { headers: cipHeaders }),
+      ]);
+      assert.strictEqual(cipAccRes.status, 200);
+      assert.strictEqual(cipStateRes.status, 200);
+      const cipAccs = (await cipAccRes.json()).accounts;
+      const cipStateAccs = (await cipStateRes.json()).accounts;
+
+      for (const [label, list] of [
+        ['GET /api/accounts', cipAccs],
+        ['GET /api/state', cipStateAccs],
+      ]) {
+        assert.ok(
+          list.some((a) => a.id === distUno.id),
+          `${label}: Propietario must see supervised Distribuidor NuevoDistUno`
+        );
+        assert.ok(
+          list.some((a) => a.id === distDos.id),
+          `${label}: Propietario must see supervised Distribuidor NuevoDistDos`
+        );
+        assert.strictEqual(
+          list.some((a) => a.id === 'adm-kevin-legacy'),
+          false,
+          `${label}: Propietario must NEVER see another Propietario (KevinyKaren)`
+        );
+        assert.strictEqual(
+          list.some((a) => a.id === distDeKevin.id),
+          false,
+          `${label}: Propietario must NEVER see another Propietario's subordinate Distribuidor`
+        );
+        assert.strictEqual(
+          list.some((a) => a.role === 'ai_manager'),
+          false,
+          `${label}: Propietario must NEVER see AI Manager`
+        );
+      }
+
+      // 2) Regular Distribuidor (NuevoDistUno) sees ONLY self + own team — NEVER NuevoDistDos, AdminCiprian, KevinyKaren, or AI Manager
+      const distUnoLoginBefore = await loginPin2FA(baseUrl, 'NuevoDistUno', 'NuevoLiderPass1!', '2580');
+      const distUnoOldToken = distUnoLoginBefore.step2.sessionToken;
+      const distUnoAccsRes = await fetch(`${baseUrl}/api/accounts`, {
+        headers: { Authorization: `Bearer ${distUnoOldToken}` },
+      });
+      assert.strictEqual(distUnoAccsRes.status, 200);
+      const distUnoAccs = (await distUnoAccsRes.json()).accounts;
+      assert.ok(distUnoAccs.some((a) => a.id === distUno.id));
+      assert.strictEqual(
+        distUnoAccs.some((a) => a.id === distDos.id || a.id === 'default' || a.role === 'lider' || a.role === 'ai_manager'),
+        false,
+        'Distribuidor must NEVER see other Distribuidores, Propietarios, or AI Manager'
+      );
+
+      // 3) Missing Propietario password -> 401 ADMIN_PASSWORD_REQUIRED
+      const missingPwdRes = await fetch(`${baseUrl}/api/accounts/${encodeURIComponent(distUno.id)}/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          newPassword: 'DistRotated2027!',
+          confirmNewPassword: 'DistRotated2027!',
+        }),
+      });
+      assert.strictEqual(missingPwdRes.status, 401);
+      assert.strictEqual((await missingPwdRes.json()).code, 'ADMIN_PASSWORD_REQUIRED');
+
+      // 4) Wrong Propietario password (or other Propietario's password KEVIN_PASS) -> 403 INVALID_ADMIN_PASSWORD
+      const wrongPwdRes = await fetch(`${baseUrl}/api/accounts/${encodeURIComponent(distUno.id)}/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: KEVIN_PASS,
+          newPassword: 'DistRotated2027!',
+          confirmNewPassword: 'DistRotated2027!',
+        }),
+      });
+      assert.strictEqual(wrongPwdRes.status, 403);
+      assert.strictEqual((await wrongPwdRes.json()).code, 'INVALID_ADMIN_PASSWORD');
+
+      // 5) Propietario changes supervised Distribuidor's password using OWN Propietario password (WITHOUT old Distribuidor password) -> 200
+      const NEW_DIST_UNO_PASS = 'DistRotatedByProp2027!';
+      const okChangeRes = await fetch(`${baseUrl}/api/accounts/${encodeURIComponent(distUno.id)}/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: CIPRIAN_PASS,
+          newPassword: NEW_DIST_UNO_PASS,
+          confirmNewPassword: NEW_DIST_UNO_PASS,
+        }),
+      });
+      assert.strictEqual(okChangeRes.status, 200);
+      const okChangeBody = await okChangeRes.json();
+      assert.strictEqual(okChangeBody.ok, true);
+      assert.strictEqual(okChangeBody.account.id, distUno.id);
+
+      // Old Distribuidor session token is immediately invalidated (tokenVersion bumped)
+      const oldSessionCheck = await fetch(`${baseUrl}/api/auth/session`, {
+        headers: { Authorization: `Bearer ${distUnoOldToken}` },
+      });
+      assert.strictEqual(oldSessionCheck.status, 401);
+
+      // New password works cleanly on full 2FA PIN login for Distribuidor
+      const distUnoRelogin = await loginPin2FA(baseUrl, 'NuevoDistUno', NEW_DIST_UNO_PASS, '2580');
+      assert.strictEqual(distUnoRelogin.step2.role, 'admin');
+      const distUnoNewToken = distUnoRelogin.step2.sessionToken;
+
+      // Activity log clearly states Propietario changed Distribuidor password
+      const cipLogsRes = await fetch(`${baseUrl}/api/activity`, { headers: cipHeaders });
+      assert.strictEqual(cipLogsRes.status, 200);
+      const cipLogs = (await cipLogsRes.json()).logs || [];
+      assert.ok(
+        cipLogs.some(
+          (l) =>
+            l.action === 'password_changed' &&
+            l.targetId === distUno.id &&
+            String(l.summary || '').includes('cambió la contraseña del Distribuidor "Nuevo Distribuidor Uno"')
+        ),
+        'Activity log must record Propietario changing Distribuidor password'
+      );
+
+      // 6) STRICT BLOCKS (403 + critical security alert):
+      // 6a) Propietario CANNOT edit another Propietario (KevinyKaren)
+      const blockOtherProp = await fetch(`${baseUrl}/api/accounts/adm-kevin-legacy/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: CIPRIAN_PASS,
+          newPassword: 'ForbiddenPass2027!',
+          confirmNewPassword: 'ForbiddenPass2027!',
+        }),
+      });
+      assert.strictEqual(blockOtherProp.status, 403);
+
+      // 6b) Propietario CANNOT edit AI Manager
+      const blockAiMgr = await fetch(`${baseUrl}/api/accounts/${encodeURIComponent(aiMgrAcc.id)}/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: CIPRIAN_PASS,
+          newPassword: 'ForbiddenPass2027!',
+          confirmNewPassword: 'ForbiddenPass2027!',
+        }),
+      });
+      assert.strictEqual(blockAiMgr.status, 403);
+
+      // 6c) Propietario CANNOT edit own password via /api/accounts/:id/password
+      const blockSelfProp = await fetch(`${baseUrl}/api/accounts/default/password`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          adminPassword: CIPRIAN_PASS,
+          newPassword: 'ForbiddenPass2027!',
+          confirmNewPassword: 'ForbiddenPass2027!',
+        }),
+      });
+      assert.strictEqual(blockSelfProp.status, 403);
+
+      // 6d) Propietario CANNOT edit a Distribuidor explicitly belonging to ANOTHER Propietario
+      const blockOtherPropDist = await fetch(
+        `${baseUrl}/api/accounts/${encodeURIComponent(distDeKevin.id)}/password`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            newPassword: 'ForbiddenPass2027!',
+            confirmNewPassword: 'ForbiddenPass2027!',
+          }),
+        }
+      );
+      assert.strictEqual(blockOtherPropDist.status, 403);
+
+      // 6e) Distribuidor CANNOT edit another Distribuidor's password
+      const blockDistToDist = await fetch(
+        `${baseUrl}/api/accounts/${encodeURIComponent(distDos.id)}/password`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${distUnoNewToken}`,
+          },
+          body: JSON.stringify({
+            adminPassword: NEW_DIST_UNO_PASS,
+            currentPassword: NEW_DIST_UNO_PASS,
+            newPassword: 'ForbiddenPass2027!',
+            confirmNewPassword: 'ForbiddenPass2027!',
+          }),
+        }
+      );
+      assert.strictEqual(blockDistToDist.status, 403);
+
+      // Verify critical rbac_unauthorized_attempt alerts were recorded for blocked attempts
+      const aiStateAfterBlocks = await (
+        await fetch(`${baseUrl}/api/state`, { headers: aiHeaders })
+      ).json();
+      const alerts = aiStateAfterBlocks.securityAlerts || [];
+      assert.ok(
+        alerts.some(
+          (a) =>
+            a.code === 'rbac_unauthorized_attempt' &&
+            a.severity === 'critical' &&
+            a.metadata?.targetAccountId === 'adm-kevin-legacy'
+        ),
+        'Expected critical security alert when Propietario attempts to change another Propietario password'
+      );
+      assert.ok(
+        alerts.some(
+          (a) =>
+            a.code === 'rbac_unauthorized_attempt' &&
+            a.severity === 'critical' &&
+            a.metadata?.targetAccountId === aiMgrAcc.id
+        ),
+        'Expected critical security alert when Propietario attempts to change AI Manager password'
+      );
+      assert.ok(
+        alerts.some(
+          (a) =>
+            a.code === 'rbac_unauthorized_attempt' &&
+            a.severity === 'critical' &&
+            a.metadata?.targetAccountId === distDos.id
+        ),
+        'Expected critical security alert when Distribuidor attempts to change another Distribuidor password'
+      );
+    });
+  });
+
+  describe('8. Feature 2: AI Manager Cross-Distribuidor Lead Transfer Toggle for Propietarios', () => {
+    test('AI Manager toggles cross-distribuidor-transfer-auth (403 non-AI-Manager), scopes state & reassign cleanly when disabled vs enabled vs revoked, and isolates other Propietarios', async () => {
+      const aiHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiToken}`,
+      };
+      const cipHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ciprianToken}`,
+      };
+      const kevHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${kevinToken}`,
+      };
+
+      const aiAccList = (
+        await (await fetch(`${baseUrl}/api/accounts`, { headers: aiHeaders })).json()
+      ).accounts;
+      const distA = aiAccList.find((a) => a.username === 'NuevoDistUno');
+      const distB = aiAccList.find((a) => a.username === 'NuevoDistDos');
+      const distDeKevin = aiAccList.find((a) => a.username === 'DistDeKevin');
+      assert.ok(distA && distB && distDeKevin);
+
+      // Log in as Dist A and Dist B to create leads owned by each
+      const distALogin = await loginPin2FA(baseUrl, 'NuevoDistUno', 'DistRotatedByProp2027!', '2580');
+      const distAToken = distALogin.step2.sessionToken;
+      const distBLogin = await loginPin2FA(baseUrl, 'NuevoDistDos', 'NuevoLiderPass2!', '3690');
+      const distBToken = distBLogin.step2.sessionToken;
+
+      // Create a vendedor under Dist B so we can also test reassigning into Dist B's vendedor
+      const vendDistBRes = await fetch(`${baseUrl}/api/accounts`, {
+        method: 'POST',
+        headers: aiHeaders,
+        body: JSON.stringify({
+          username: 'vend_dist_b',
+          displayName: 'Vendedor Dist B',
+          role: 'vendedor',
+          tag: 'VEND-DB',
+          leaderAccountId: distB.id,
+          password: 'VendDistBPass1!',
+          confirmPassword: 'VendDistBPass1!',
+        }),
+      });
+      assert.strictEqual(vendDistBRes.status, 201);
+      const vendDistB = (await vendDistBRes.json()).account;
+
+      // Create leads: one under Dist A, one under Propietario AdminCiprian, one under Propietario KevinyKaren
+      const leadDistARes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${distAToken}` },
+        body: JSON.stringify({
+          name: 'Lead De Dist A',
+          phone: '469-555-3101',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(leadDistARes.status, 201);
+      const leadDistA = (await leadDistARes.json()).lead;
+
+      const leadPropRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: cipHeaders,
+        body: JSON.stringify({
+          name: 'Lead De Propietario Ciprian',
+          phone: '469-555-3102',
+          address: 'Dallas, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(leadPropRes.status, 201);
+      const leadProp = (await leadPropRes.json()).lead;
+
+      const leadKevinRes = await fetch(`${baseUrl}/api/leads`, {
+        method: 'POST',
+        headers: kevHeaders,
+        body: JSON.stringify({
+          name: 'Lead Privado De Kevin',
+          phone: '469-555-3103',
+          address: 'Plano, TX',
+          acceptedTerms: true,
+        }),
+      });
+      assert.strictEqual(leadKevinRes.status, 201);
+      const leadKevin = (await leadKevinRes.json()).lead;
+
+      // 1) Endpoint RBAC: non-AI-Manager roles get 403 on PATCH /api/ai-manager/accounts/:id/cross-distribuidor-transfer-auth
+      for (const [label, tok] of [
+        ['Propietario', ciprianToken],
+        ['Distribuidor', distAToken],
+        ['Vendedor', vendC1Token],
+        ['Telemarketing', teleToken],
+      ]) {
+        const denied = await fetch(
+          `${baseUrl}/api/ai-manager/accounts/default/cross-distribuidor-transfer-auth`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ authorized: true }),
+          }
+        );
+        assert.strictEqual(denied.status, 403, `${label} must get 403 on cross-distribuidor-transfer-auth`);
+      }
+
+      // Validation: non-boolean -> 400; non-Propietario target (Distribuidor) -> 400; missing id -> 404
+      assert.strictEqual(
+        (
+          await fetch(`${baseUrl}/api/ai-manager/accounts/default/cross-distribuidor-transfer-auth`, {
+            method: 'PATCH',
+            headers: aiHeaders,
+            body: JSON.stringify({ authorized: 'yes' }),
+          })
+        ).status,
+        400
+      );
+      assert.strictEqual(
+        (
+          await fetch(`${baseUrl}/api/ai-manager/accounts/${encodeURIComponent(distA.id)}/cross-distribuidor-transfer-auth`, {
+            method: 'PATCH',
+            headers: aiHeaders,
+            body: JSON.stringify({ authorized: true }),
+          })
+        ).status,
+        400
+      );
+      assert.strictEqual(
+        (
+          await fetch(`${baseUrl}/api/ai-manager/accounts/nonexistent-id-999/cross-distribuidor-transfer-auth`, {
+            method: 'PATCH',
+            headers: aiHeaders,
+            body: JSON.stringify({ authorized: true }),
+          })
+        ).status,
+        404
+      );
+
+      // 2) DISABLED (default): canTransferBetweenDistribuidores === false, single-org state, and 403 on cross-dist reassign
+      const sessDisabled = await (
+        await fetch(`${baseUrl}/api/auth/session`, { headers: cipHeaders })
+      ).json();
+      assert.strictEqual(sessDisabled.canTransferBetweenDistribuidores, false);
+
+      const stateDisabled = await (
+        await fetch(`${baseUrl}/api/state`, { headers: cipHeaders })
+      ).json();
+      assert.strictEqual(
+        stateDisabled.leads.some((l) => l.id === leadDistA.id),
+        false,
+        'Disabled Propietario must NOT see Distribuidor leads in GET /api/state'
+      );
+
+      // Propietario trying to move Dist A's lead -> 403
+      const blockedFromDist = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadDistA.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distB.id,
+          }),
+        }
+      );
+      assert.strictEqual(blockedFromDist.status, 403);
+
+      // Propietario trying to move own lead to Dist B -> 403
+      const blockedToDist = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadProp.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distB.id,
+          }),
+        }
+      );
+      assert.strictEqual(blockedToDist.status, 403);
+
+      // 3) ENABLED by AI Manager -> 200
+      const enableRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/default/cross-distribuidor-transfer-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: true }),
+        }
+      );
+      assert.strictEqual(enableRes.status, 200);
+      const enableBody = await enableRes.json();
+      assert.strictEqual(enableBody.ok, true);
+      assert.strictEqual(enableBody.account.canTransferBetweenDistribuidores, true);
+      assert.ok(enableBody.authorizedCrossDistribuidorTransferIds.includes('default'));
+
+      // Verify hydration on /api/auth/session, /api/auth/me, /api/auth/verify-pin, /api/accounts, /api/state
+      const [sessEnabled, meEnabled, cipRelogin] = await Promise.all([
+        (await fetch(`${baseUrl}/api/auth/session`, { headers: cipHeaders })).json(),
+        (await fetch(`${baseUrl}/api/auth/me`, { headers: cipHeaders })).json(),
+        loginPin2FA(baseUrl, 'AdminCiprian', CIPRIAN_PASS, CIPRIAN_PIN),
+      ]);
+      assert.strictEqual(sessEnabled.canTransferBetweenDistribuidores, true);
+      assert.strictEqual(meEnabled.canTransferBetweenDistribuidores, true);
+      assert.strictEqual(cipRelogin.step2.canTransferBetweenDistribuidores, true);
+
+      const stateEnabled = await (
+        await fetch(`${baseUrl}/api/state`, { headers: cipHeaders })
+      ).json();
+      assert.ok(
+        stateEnabled.leads.some((l) => l.id === leadDistA.id),
+        'Enabled Propietario MUST see supervised Distribuidor leads in GET /api/state'
+      );
+      assert.ok(
+        stateEnabled.accounts.some((a) => a.id === vendDistB.id),
+        'Enabled Propietario MUST see vendedores under supervised Distribuidores'
+      );
+      assert.strictEqual(
+        stateEnabled.leads.some((l) => l.id === leadKevin.id),
+        false,
+        'Enabled Propietario must NEVER see another Propietario (KevinyKaren) leads'
+      );
+      assert.strictEqual(
+        stateEnabled.accounts.some((a) => a.id === 'adm-kevin-legacy' || a.id === distDeKevin.id || a.role === 'ai_manager'),
+        false,
+        'Enabled Propietario must NEVER see another Propietario, their Distribuidores, or AI Manager'
+      );
+
+      // 4) Enabled Propietario STILL requires valid own password (missing -> 401, wrong -> 403)
+      const missingPassMove = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadDistA.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({ leaderAccountId: distB.id }),
+        }
+      );
+      assert.strictEqual(missingPassMove.status, 401);
+
+      const wrongPassMove = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadDistA.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({ adminPassword: KEVIN_PASS, leaderAccountId: distB.id }),
+        }
+      );
+      assert.strictEqual(wrongPassMove.status, 403);
+
+      // 5) Enabled Propietario moves lead FROM Distribuidor A -> Distribuidor B (assigned to Dist B's vendedor) with own password -> 200
+      const moveAtoBRes = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadDistA.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distB.id,
+            ownerVendedorAccountId: vendDistB.id,
+          }),
+        }
+      );
+      assert.strictEqual(moveAtoBRes.status, 200);
+      const moveAtoBBody = await moveAtoBRes.json();
+      assert.strictEqual(moveAtoBBody.ok, true);
+      assert.strictEqual(moveAtoBBody.lead.leaderAccountId, distB.id);
+      assert.strictEqual(moveAtoBBody.lead.ownerVendedorAccountId, vendDistB.id);
+
+      // Verify Dist B now sees the transferred lead in their own GET /api/state
+      const distBState = await (
+        await fetch(`${baseUrl}/api/state`, { headers: { Authorization: `Bearer ${distBToken}` } })
+      ).json();
+      assert.ok(
+        distBState.leads.some((l) => l.id === leadDistA.id),
+        'Distribuidor B must immediately see the lead transferred from Distribuidor A'
+      );
+
+      // 6) Enabled Propietario moves lead FROM Propietario (default) -> Distribuidor A with own password -> 200
+      const movePropToARes = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadProp.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distA.id,
+            ownerVendedorAccountId: null,
+            referrerId: null,
+          }),
+        }
+      );
+      assert.strictEqual(movePropToARes.status, 200);
+      assert.strictEqual((await movePropToARes.json()).lead.leaderAccountId, distA.id);
+
+      // 7) Enabled Propietario STILL gets 403 trying to touch another Propietario (KevinyKaren) or KevinyKaren's Distribuidor!
+      const touchKevinLead = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadKevin.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distA.id,
+          }),
+        }
+      );
+      assert.strictEqual(touchKevinLead.status, 403);
+
+      const moveToKevin = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadProp.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: 'adm-kevin-legacy',
+          }),
+        }
+      );
+      assert.strictEqual(moveToKevin.status, 403);
+
+      const moveToKevinDist = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadProp.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distDeKevin.id,
+          }),
+        }
+      );
+      assert.strictEqual(moveToKevinDist.status, 403);
+
+      // 8) Demoting a Propietario -> Distribuidor clears authorizedCrossDistribuidorTransferIds automatically
+      const liderAi = aiAccList.find((a) => a.username === 'LiderPorAiMgr');
+      assert.ok(liderAi && liderAi.role === 'lider');
+      const enableLiderAi = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent(liderAi.id)}/cross-distribuidor-transfer-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: true }),
+        }
+      );
+      assert.strictEqual(enableLiderAi.status, 200);
+      assert.strictEqual((await enableLiderAi.json()).account.canTransferBetweenDistribuidores, true);
+
+      const demoteLiderAi = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/${encodeURIComponent(liderAi.id)}/role`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ role: 'admin' }),
+        }
+      );
+      assert.strictEqual(demoteLiderAi.status, 200);
+      const demoteLiderAiBody = await demoteLiderAi.json();
+      assert.strictEqual(demoteLiderAiBody.account.canTransferBetweenDistribuidores, false);
+      assert.strictEqual(
+        (demoteLiderAiBody.state.settings.processControls.authorizedCrossDistribuidorTransferIds || []).includes(
+          liderAi.id
+        ),
+        false,
+        'Demoting Propietario -> Distribuidor must remove ID from authorizedCrossDistribuidorTransferIds'
+      );
+
+      // 9) REVOKED (disabled again by AI Manager): Propietario immediately gets 403 again and loses cross-dist state visibility
+      const revokeRes = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/default/cross-distribuidor-transfer-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: false }),
+        }
+      );
+      assert.strictEqual(revokeRes.status, 200);
+      const revokeBody = await revokeRes.json();
+      assert.strictEqual(revokeBody.account.canTransferBetweenDistribuidores, false);
+      assert.strictEqual(revokeBody.authorizedCrossDistribuidorTransferIds.includes('default'), false);
+
+      const stateRevoked = await (
+        await fetch(`${baseUrl}/api/state`, { headers: cipHeaders })
+      ).json();
+      assert.strictEqual(
+        stateRevoked.leads.some((l) => l.id === leadDistA.id || l.id === leadProp.id),
+        false,
+        'Revoked Propietario must immediately return to strict single-org lead scoping'
+      );
+
+      const blockedAfterRevoke = await fetch(
+        `${baseUrl}/api/leads/${encodeURIComponent(leadProp.id)}/reassign`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            leaderAccountId: distB.id,
+          }),
+        }
+      );
+      assert.strictEqual(blockedAfterRevoke.status, 403);
+    });
+  });
 });

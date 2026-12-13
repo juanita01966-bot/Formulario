@@ -63,6 +63,7 @@ import {
   downloadSystemBackup,
   fetchAiSecurityQuestions,
   fetchSystemHealth,
+  setCrossDistribuidorTransferAuth,
   setLeaderCreationAuth,
   updateAiSecurityQuestions,
   updateProcessControlsRemote,
@@ -236,6 +237,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [otherAccountsPage, setOtherAccountsPage] = useState(1);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
+  const [togglingCrossTransferId, setTogglingCrossTransferId] = useState<string | null>(null);
   const [promotingAccountId, setPromotingAccountId] = useState<string | null>(null);
   const [confirmRoleChange, setConfirmRoleChange] = useState<{
     account: UserAccount;
@@ -439,6 +441,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         ? currentControls.authorizedLeaderCreatorIds
         : [],
     [currentControls.authorizedLeaderCreatorIds]
+  );
+
+  const authorizedCrossDistribuidorTransferIds = useMemo(
+    () =>
+      Array.isArray(currentControls.authorizedCrossDistribuidorTransferIds)
+        ? currentControls.authorizedCrossDistribuidorTransferIds
+        : [],
+    [currentControls.authorizedCrossDistribuidorTransferIds]
   );
 
   // Organization root accounts: both Propietarios ('lider') and Distribuidores ('admin')
@@ -1064,6 +1074,35 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       );
     } finally {
       setTogglingLeaderAuthId(null);
+    }
+  };
+
+  const handleToggleCrossDistribuidorTransferAuth = async (acc: UserAccount) => {
+    if (acc.role !== 'lider' || togglingCrossTransferId) return;
+    const currentlyAuthorized = Boolean(
+      acc.canTransferBetweenDistribuidores ||
+        authorizedCrossDistribuidorTransferIds.includes(acc.id)
+    );
+    const nextAuthorized = !currentlyAuthorized;
+    setTogglingCrossTransferId(acc.id);
+    try {
+      const res = await setCrossDistribuidorTransferAuth(acc.id, nextAuthorized);
+      onStateUpdated(res.state);
+      showToast(
+        'success',
+        nextAuthorized
+          ? `${acc.displayName} autorizado para pasar leads entre Distribuidores.`
+          : `Traspaso de leads entre Distribuidores bloqueado para ${acc.displayName}.`
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar la autorización para traspasar leads entre Distribuidores.'
+      );
+    } finally {
+      setTogglingCrossTransferId(null);
     }
   };
 
@@ -1743,10 +1782,17 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     const isLiderAccount = admin.role === 'lider';
                     const isBusy = busyAccountId === admin.id;
                     const isTogglingAuth = togglingLeaderAuthId === admin.id;
+                    const isTogglingCrossTransfer = togglingCrossTransferId === admin.id;
                     const isAuthorizedCreator =
                       isLiderAccount &&
                       Boolean(
                         admin.canCreateLeaders || authorizedLeaderCreatorIds.includes(admin.id)
+                      );
+                    const isAuthorizedCrossTransfer =
+                      isLiderAccount &&
+                      Boolean(
+                        admin.canTransferBetweenDistribuidores ||
+                          authorizedCrossDistribuidorTransferIds.includes(admin.id)
                       );
                     const hStats = leaderHierarchyStats.get(admin.id) || {
                       vendedores: 0,
@@ -1874,6 +1920,64 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                   <span
                                     className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
                                       isAuthorizedCreator ? 'translate-x-7' : 'translate-x-1'
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+
+                              <div
+                                className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                                  isAuthorizedCrossTransfer
+                                    ? 'border-violet-400/45 bg-gradient-to-r from-violet-500/12 via-purple-500/8 to-amber-500/10'
+                                    : 'border-slate-400/25 bg-black/[0.03]'
+                                }`}
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
+                                    <span className="text-[11.5px] font-bold text-[#22150E]">
+                                      Traspasar leads entre Distribuidores
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                      isAuthorizedCrossTransfer
+                                        ? 'border-emerald-500/40 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 text-emerald-700'
+                                        : 'border-slate-400/35 bg-slate-500/12 text-slate-600'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        isAuthorizedCrossTransfer ? 'bg-emerald-500' : 'bg-slate-400'
+                                      }`}
+                                    />
+                                    {isAuthorizedCrossTransfer
+                                      ? 'Autorizado para pasar leads entre Distribuidores'
+                                      : 'Traspaso entre Distribuidores bloqueado'}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={isAuthorizedCrossTransfer}
+                                  aria-label={`Autorizar a ${admin.displayName} para traspasar leads entre Distribuidores`}
+                                  disabled={isTogglingCrossTransfer || isBusy}
+                                  onClick={() =>
+                                    void handleToggleCrossDistribuidorTransferAuth(admin)
+                                  }
+                                  data-preserve-surface="true"
+                                  className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
+                                    isAuthorizedCrossTransfer
+                                      ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                                      : isDark
+                                        ? 'border-white/15 bg-white/10'
+                                        : 'border-stone-300 bg-stone-200'
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                                      isAuthorizedCrossTransfer ? 'translate-x-7' : 'translate-x-1'
                                     }`}
                                   />
                                 </button>

@@ -136,6 +136,7 @@ interface ProspectsManagerProps {
   allAccounts?: UserAccount[];
   selectedLeaderFilter?: string;
   userRole?: UserRole;
+  canTransferCrossDistribuidores?: boolean;
   currentUser?: {
     userId?: string;
     displayName?: string;
@@ -343,6 +344,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   allAccounts,
   selectedLeaderFilter = 'all',
   userRole = 'admin',
+  canTransferCrossDistribuidores = false,
   currentUser = null,
   hideOriginFilter = false,
   defaultTicketAmount,
@@ -366,6 +368,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const isLeader = isDistribuidor || isLiderRank || isAiManager;
   const isVendedor = userRole === 'vendedor';
   const canReassignProspect = isAiManager || isLiderRank;
+  const canSelectTargetOrgInReassign =
+    isAiManager || (isLiderRank && Boolean(canTransferCrossDistribuidores));
   const roleTheme = getRoleTheme(userRole);
   const authRankLabel = isLiderRank
     ? 'Propietario'
@@ -1053,14 +1057,84 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     ]
   );
 
+  const reassignAllowedLeaders = useMemo<UserAccount[]>(() => {
+    if (isAiManager) return activeLeaders;
+    if (isLiderRank && Boolean(canTransferCrossDistribuidores)) {
+      const selfId = currentUser?.userId || '';
+      const filtered = activeLeaders.filter(
+        (a) =>
+          (a.role === 'lider' && Boolean(selfId) && a.id === selfId) ||
+          (a.role === 'admin' &&
+            (!a.leaderAccountId || (Boolean(selfId) && a.leaderAccountId === selfId)))
+      );
+      if (selfId && !filtered.some((a) => a.id === selfId)) {
+        const selfAccount = modalAccountsPool.find((a) => a.id === selfId);
+        if (selfAccount) {
+          return [selfAccount, ...filtered];
+        }
+        return [
+          {
+            id: selfId,
+            username: currentUser?.username || 'propietario',
+            displayName: currentUser?.displayName || currentUser?.username || 'Mi organización',
+            role: 'lider',
+            tag: currentUser?.tag || '',
+            active: true,
+            hasPin: false,
+            tokenVersion: 0,
+            createdAt: '',
+            updatedAt: '',
+          },
+          ...filtered,
+        ];
+      }
+      return filtered;
+    }
+    return [];
+  }, [
+    isAiManager,
+    isLiderRank,
+    canTransferCrossDistribuidores,
+    activeLeaders,
+    modalAccountsPool,
+    currentUser?.userId,
+    currentUser?.username,
+    currentUser?.displayName,
+    currentUser?.tag,
+  ]);
+
+  const reassignLeaderSelectOptions = useMemo<DsbSelectOption[]>(() => {
+    if (isAiManager) return manualLeaderSelectOptions;
+    if (reassignAllowedLeaders.length === 0) {
+      return [
+        {
+          value: '',
+          label: 'Sin propietario o distribuidores activos disponibles',
+          disabled: true,
+        },
+      ];
+    }
+    return reassignAllowedLeaders.map((leader) => ({
+      value: leader.id,
+      label: `[${getLeaderRankTag(leader.role)}] ${leader.displayName || leader.username}${leader.tag ? ` (${leader.tag})` : ''}`,
+    }));
+  }, [isAiManager, manualLeaderSelectOptions, reassignAllowedLeaders]);
+
   const selectedReassignLeader = useMemo(
-    () => (reassignLeaderId ? activeLeaders.find((l) => l.id === reassignLeaderId) || null : null),
-    [activeLeaders, reassignLeaderId]
+    () =>
+      reassignLeaderId
+        ? reassignAllowedLeaders.find((l) => l.id === reassignLeaderId) ||
+          activeLeaders.find((l) => l.id === reassignLeaderId) ||
+          null
+        : null,
+    [reassignAllowedLeaders, activeLeaders, reassignLeaderId]
   );
 
   const reassignCascadingVendedores = useMemo<UserAccount[]>(() => {
     if (!canReassignProspect) return [];
-    const targetLeaderId = isAiManager ? reassignLeaderId : currentUser?.userId || null;
+    const targetLeaderId = canSelectTargetOrgInReassign
+      ? reassignLeaderId
+      : currentUser?.userId || null;
     return modalAccountsPool
       .filter((acc) => {
         if (acc.role !== 'vendedor' || !acc.active) return false;
@@ -1072,7 +1146,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
   }, [
     canReassignProspect,
-    isAiManager,
+    canSelectTargetOrgInReassign,
     isLiderRank,
     reassignLeaderId,
     currentUser?.userId,
@@ -1107,7 +1181,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         .sort((a, b) => a.name.localeCompare(b.name, 'es'));
     }
 
-    const targetLeaderId = isAiManager ? reassignLeaderId : currentUser?.userId || null;
+    const targetLeaderId = canSelectTargetOrgInReassign
+      ? reassignLeaderId
+      : currentUser?.userId || null;
     return activeEmbajadores
       .filter((ref) => {
         if (ref.ownerVendedorAccountId || ref.ownerVendedorTag) return false;
@@ -1121,7 +1197,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     canReassignProspect,
     modalReferrersPool,
     selectedReassignVendedor,
-    isAiManager,
+    canSelectTargetOrgInReassign,
     isLiderRank,
     reassignLeaderId,
     currentUser?.userId,
@@ -1129,7 +1205,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   ]);
 
   const reassignVendedorSelectOptions = useMemo<DsbSelectOption[]>(() => {
-    const directLabel = isAiManager
+    const directLabel = canSelectTargetOrgInReassign
       ? selectedReassignLeader?.role === 'lider'
         ? 'Directo del Propietario (sin vendedor)'
         : selectedReassignLeader?.role === 'admin'
@@ -1143,7 +1219,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         label: `${acc.displayName}${acc.tag ? ` (${normalizeCode(acc.tag)})` : ''}`,
       })),
     ];
-  }, [isAiManager, selectedReassignLeader, reassignCascadingVendedores]);
+  }, [canSelectTargetOrgInReassign, selectedReassignLeader, reassignCascadingVendedores]);
 
   const reassignEmbajadorSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
@@ -1158,12 +1234,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   );
 
   const reassignCascadingEvents = useMemo(() => {
-    const active = events.filter((ev) => ev.active !== false);
-    if (isAiManager && reassignLeaderId) {
+    const active = modalEventsPool.filter((ev) => ev.active !== false);
+    if (canSelectTargetOrgInReassign && reassignLeaderId) {
       return active.filter((ev) => !ev.leaderAccountId || ev.leaderAccountId === reassignLeaderId);
     }
     return active;
-  }, [events, isAiManager, reassignLeaderId]);
+  }, [modalEventsPool, canSelectTargetOrgInReassign, reassignLeaderId]);
 
   const reassignEventSelectOptions = useMemo(
     () => [
@@ -1178,6 +1254,26 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   );
 
   // Reset reassign cascading selections if current value no longer belongs
+  useEffect(() => {
+    if (!reassignModalLead || !canSelectTargetOrgInReassign) return;
+    if (reassignLeaderId && !reassignAllowedLeaders.some((l) => l.id === reassignLeaderId)) {
+      const fallbackId = isAiManager
+        ? defaultManualLeaderId || reassignAllowedLeaders[0]?.id || ''
+        : currentUser?.userId && reassignAllowedLeaders.some((l) => l.id === currentUser.userId)
+          ? currentUser.userId
+          : reassignAllowedLeaders[0]?.id || '';
+      setReassignLeaderId(fallbackId);
+    }
+  }, [
+    reassignModalLead,
+    canSelectTargetOrgInReassign,
+    reassignLeaderId,
+    reassignAllowedLeaders,
+    isAiManager,
+    defaultManualLeaderId,
+    currentUser?.userId,
+  ]);
+
   useEffect(() => {
     if (!reassignModalLead) return;
     if (reassignVendedorId && !reassignCascadingVendedores.some((v) => v.id === reassignVendedorId)) {
@@ -1202,10 +1298,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const openReassignModal = (lead: Lead) => {
     if (!canReassignProspect) return;
     const current = resolveLeadAssignment(lead);
-    const initialLeaderId = isAiManager
-      ? activeLeaders.some((l) => l.id === current.leaderId)
+    const initialLeaderId = canSelectTargetOrgInReassign
+      ? reassignAllowedLeaders.some((l) => l.id === current.leaderId)
         ? current.leaderId
-        : defaultManualLeaderId || activeLeaders[0]?.id || ''
+        : isAiManager
+          ? defaultManualLeaderId || reassignAllowedLeaders[0]?.id || activeLeaders[0]?.id || ''
+          : currentUser?.userId && reassignAllowedLeaders.some((l) => l.id === currentUser.userId)
+            ? currentUser.userId
+            : reassignAllowedLeaders[0]?.id || ''
       : currentUser?.userId || '';
     const initialVendedorId =
       current.vendedor && current.vendedor.active ? current.vendedor.id : '';
@@ -1235,7 +1335,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     e.preventDefault();
     if (!reassignModalLead || reassignSubmitting || !canReassignProspect) return;
 
-    if (isAiManager && activeLeaders.length > 0 && !reassignLeaderId) {
+    const hasSelectableReassignLeaders =
+      reassignAllowedLeaders.length > 0 &&
+      reassignLeaderSelectOptions.some((opt) => !opt.disabled && Boolean(opt.value));
+
+    if (
+      canSelectTargetOrgInReassign &&
+      hasSelectableReassignLeaders &&
+      (!reassignLeaderId || !reassignAllowedLeaders.some((l) => l.id === reassignLeaderId))
+    ) {
       setReassignError('Selecciona un Propietario o Distribuidor de destino.');
       return;
     }
@@ -1245,7 +1353,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
 
     const payload: ReassignLeadPayload = {
-      ...(isAiManager ? { leaderAccountId: reassignLeaderId || null } : {}),
+      ...(canSelectTargetOrgInReassign ? { leaderAccountId: reassignLeaderId || null } : {}),
       ownerVendedorAccountId: reassignVendedorId || null,
       referrerId: reassignEmbajadorId || null,
       eventId: reassignEventId || null,
@@ -1260,8 +1368,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         onStateChange?.(res.state);
       }
 
-      const targetLeaderObj = isAiManager
-        ? activeLeaders.find((l) => l.id === reassignLeaderId) || null
+      const targetLeaderObj = canSelectTargetOrgInReassign
+        ? reassignAllowedLeaders.find((l) => l.id === reassignLeaderId) ||
+          activeLeaders.find((l) => l.id === reassignLeaderId) ||
+          null
         : null;
       const targetVendedorObj = reassignVendedorId
         ? reassignCascadingVendedores.find((v) => v.id === reassignVendedorId) || null
@@ -3063,7 +3173,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               title={
                                 isAiManager
                                   ? 'Reasignar Propietario/Distribuidor, Vendedor o Embajador (sin contraseña)'
-                                  : 'Reasignar Vendedor o Embajador de tu equipo'
+                                  : canSelectTargetOrgInReassign
+                                    ? 'Reasignar Propietario/Distribuidor, Vendedor o Embajador'
+                                    : 'Reasignar Vendedor o Embajador de tu equipo'
                               }
                               aria-label={`Reasignar a ${lead.name}`}
                               className="inline-flex min-h-[42px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-violet-300/85 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer shrink-0"
@@ -3463,7 +3575,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               title={
                                 isAiManager
                                   ? 'Reasignar Propietario/Distribuidor, Vendedor o Embajador (sin contraseña)'
-                                  : 'Reasignar Vendedor o Embajador de tu equipo'
+                                  : canSelectTargetOrgInReassign
+                                    ? 'Reasignar Propietario/Distribuidor, Vendedor o Embajador'
+                                    : 'Reasignar Vendedor o Embajador de tu equipo'
                               }
                               className="inline-flex min-h-[42px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-violet-300/85 bg-violet-50 px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors cursor-pointer"
                             >
@@ -5578,7 +5692,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700 block">
                           {isAiManager
                             ? 'Migración de Prospecto · Control Global'
-                            : 'Reasignación de Equipo · Rango Propietario'}
+                            : canTransferCrossDistribuidores
+                              ? 'Migración entre Distribuidores · Rango Propietario'
+                              : 'Reasignación de Equipo · Rango Propietario'}
                         </span>
                         <h3
                           id="reassign-prospect-modal-title"
@@ -5619,6 +5735,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         <Crown className="h-4 w-4 shrink-0 text-[#C88A2B]" />
                         <span className="min-w-0 break-words">
                           Control Supremo · Migración directa sin contraseña
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Royal-Violet Badge for Propietario when AI Manager enables cross-distribuidor transfers */}
+                    {isLiderRank && Boolean(canTransferCrossDistribuidores) && (
+                      <div className="flex items-center gap-2 rounded-2xl border border-violet-300/80 bg-violet-100/85 px-3.5 py-2.5 text-xs font-bold text-violet-900">
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-violet-700" />
+                        <span className="min-w-0 break-words">
+                          Traspaso entre Distribuidores habilitado por AI Manager
                         </span>
                       </div>
                     )}
@@ -5692,12 +5818,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <span className="text-[#7B5D4A]">Sin embajador (directo)</span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="text-[#6E5341] font-medium">Origen / Evento:</span>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <span className="text-[#6E5341] shrink-0">Origen / Evento:</span>
+                        <div className="inline-flex items-center justify-end gap-1 text-right min-w-0">
                           {reassignModalLead.leadSourceType === 'event' && reassignModalLead.eventName ? (
                             <span className="inline-flex items-center gap-1 font-bold text-violet-800 break-words">
                               <EventTentIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>{reassignModalLead.eventName}</span>
+                              <span className="min-w-0 break-words">{reassignModalLead.eventName}</span>
                             </span>
                           ) : (
                             <span className="text-[#7B5D4A]">Prospecto General (sin evento)</span>
@@ -5708,7 +5837,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
                     {/* Cascading Selectors (100% custom DsbSelect) */}
                     <div className="rounded-2xl border border-violet-300/70 bg-violet-50/85 p-3.5 space-y-3">
-                      {isAiManager ? (
+                      {canSelectTargetOrgInReassign ? (
                         <>
                           <div className="space-y-1 min-w-0">
                             <label
@@ -5728,10 +5857,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 setReassignEventId('');
                                 setReassignError(null);
                               }}
-                              options={manualLeaderSelectOptions}
+                              options={reassignLeaderSelectOptions}
                               placeholder="Selecciona un Propietario o Distribuidor..."
                               ariaLabel="Propietario o Distribuidor de destino"
-                              searchable={activeLeaders.length > 5}
+                              searchable={reassignAllowedLeaders.length > 5}
                               disabled={reassignSubmitting}
                               size="md"
                             />
@@ -5786,13 +5915,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </>
                       ) : (
                         <>
-                          <div className="flex items-center justify-between gap-2 pb-1 border-b border-violet-300/45 text-[11px]">
-                            <span className="font-semibold text-violet-800">
-                              Organización asignada:
-                            </span>
-                            <span className="font-bold text-violet-900 truncate">
-                              {currentUser?.displayName || currentUser?.username || 'Tu equipo'}
-                            </span>
+                          <div className="space-y-2 pb-2 border-b border-violet-300/45">
+                            <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
+                              <span className="font-semibold text-violet-800 shrink-0">
+                                Organización asignada:
+                              </span>
+                              <span className="font-bold text-violet-900 truncate min-w-0">
+                                {currentUser?.displayName || currentUser?.username || 'Tu equipo'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 rounded-xl border border-[#DFCBB3]/85 bg-[#FAF3E8]/75 px-2.5 py-1.5 text-[11px] font-medium text-[#6E5341]">
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-[#7B5D4A]" />
+                              <span className="min-w-0 break-words">
+                                Traspaso entre Distribuidores deshabilitado por AI Manager
+                              </span>
+                            </div>
                           </div>
 
                           <div className="space-y-1 min-w-0">
@@ -5851,7 +5988,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         >
                           <EventTentIcon className="h-3.5 w-3.5 shrink-0" />
                           <span>
-                            {isAiManager ? '4. Evento (o quitar evento)' : '3. Evento (o quitar evento)'}
+                            {canSelectTargetOrgInReassign
+                              ? '4. Evento (o quitar evento)'
+                              : '3. Evento (o quitar evento)'}
                           </span>
                         </label>
                         <DsbSelect
@@ -5871,7 +6010,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </div>
 
                       <p className="text-[11px] text-[#6E5341] leading-snug">
-                        {isAiManager
+                        {canSelectTargetOrgInReassign
                           ? 'Cambiar el Propietario o Distribuidor actualiza automáticamente los Vendedores, Embajadores y Eventos disponibles.'
                           : 'Elige un Vendedor, un Embajador y opcionalmente asigna o quita un Evento de tu organización.'}
                       </p>
@@ -5914,8 +6053,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </button>
                         </div>
                         <p className="text-[11px] text-violet-800 leading-snug">
-                          Confirmación obligatoria para cambiar el vendedor o embajador asignado a
-                          este prospecto.
+                          {canTransferCrossDistribuidores
+                            ? 'Confirmación obligatoria para migrar o reasignar el propietario, distribuidor, vendedor o embajador de este prospecto.'
+                            : 'Confirmación obligatoria para cambiar el vendedor o embajador asignado a este prospecto.'}
                         </p>
                       </div>
                     )}
@@ -5943,7 +6083,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       disabled={
                         reassignSubmitting ||
                         (isLiderRank && !reassignPassword.trim()) ||
-                        (isAiManager && activeLeaders.length > 0 && !reassignLeaderId)
+                        (canSelectTargetOrgInReassign &&
+                          reassignAllowedLeaders.length > 0 &&
+                          !reassignLeaderId)
                       }
                       data-preserve-surface="true"
                       className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#9333EA] px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"

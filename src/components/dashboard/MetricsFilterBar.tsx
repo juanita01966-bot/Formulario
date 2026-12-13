@@ -181,6 +181,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const isVendedor = userRole === 'vendedor';
   const isAiManager = userRole === 'ai_manager';
+  const isLider = userRole === 'lider';
   const normalizedDirectTag = (vendedorDirectTag || '').trim().toUpperCase();
 
   const leaderAccounts = useMemo(() => {
@@ -322,15 +323,23 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
     [ambassadorFilter, allAmbassadorOptions]
   );
 
+  const showLeaderFilter =
+    Boolean(onLeaderFilterChange) && leaderAccounts.length > 0 && (isAiManager || isLider);
+
   const leaderSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
-      { value: 'all', label: `Todos los Propietarios y Dist. (${leaderAccounts.length})` },
+      {
+        value: 'all',
+        label: isLider
+          ? `Mi equipo y Distribuidores (${leaderAccounts.length})`
+          : `Todos los Propietarios y Dist. (${leaderAccounts.length})`,
+      },
       ...leaderAccounts.map((acc) => ({
         value: acc.id,
         label: `[${acc.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${acc.displayName} (${acc.username})${acc.active ? '' : ' · Inactivo'}`,
       })),
     ],
-    [leaderAccounts]
+    [leaderAccounts, isLider]
   );
 
   const ambassadorSelectOptions = useMemo<DsbSelectOption[]>(() => {
@@ -397,7 +406,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
     datePreset !== 'all' ||
     (showAmbassadorFilter && ambassadorFilter !== 'all') ||
     sourceFilter !== 'all' ||
-    (isAiManager && leaderFilter !== 'all') ||
+    (showLeaderFilter && leaderFilter !== 'all') ||
     hasCalendarFilter;
 
   const pillTransition = prefersReducedMotion
@@ -493,11 +502,11 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Row 2: AI Manager Distribuidor Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
-      {(isAiManager || showAmbassadorFilter || onSourceFilterChange) && (
+      {/* Row 2: Org/Distribuidor Filter + Vendedor/Canal Filter + Origen/Evento Filter */}
+      {(showLeaderFilter || showAmbassadorFilter || onSourceFilterChange) && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:flex xl:flex-wrap xl:items-center gap-2 sm:gap-2.5 xl:gap-3 pt-2 border-t border-slate-200/60 min-w-0">
-          {/* AI Manager Leader Filter */}
-          {isAiManager && onLeaderFilterChange && leaderAccounts.length > 0 && (
+          {/* Propietario / Distribuidor Filter */}
+          {showLeaderFilter && onLeaderFilterChange && (
             <div className="flex items-center gap-2 min-w-0 w-full xl:w-auto">
               <Crown className={`h-4 w-4 shrink-0 ${theme.textAccent}`} />
               <label

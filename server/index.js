@@ -35,6 +35,7 @@ const BUNDLED_DEFAULT_STORE = {
       giftRevealEnabled: true,
       clientGuardEnabled: true,
       authorizedLeaderCreatorIds: [],
+      authorizedCrossDistribuidorTransferIds: [],
     },
   },
   gifts: [
@@ -232,6 +233,7 @@ const DEFAULT_PROCESS_CONTROLS = {
   giftRevealEnabled: true,
   clientGuardEnabled: true,
   authorizedLeaderCreatorIds: [],
+  authorizedCrossDistribuidorTransferIds: [],
   demotedFromLiderIds: [],
 };
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
@@ -1705,6 +1707,19 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     )
   );
 
+  const rawAuthCrossDistIds = Array.isArray(input.authorizedCrossDistribuidorTransferIds)
+    ? input.authorizedCrossDistribuidorTransferIds
+    : Array.isArray(base.authorizedCrossDistribuidorTransferIds)
+      ? base.authorizedCrossDistribuidorTransferIds
+      : DEFAULT_PROCESS_CONTROLS.authorizedCrossDistribuidorTransferIds;
+  const authorizedCrossDistribuidorTransferIds = Array.from(
+    new Set(
+      (Array.isArray(rawAuthCrossDistIds) ? rawAuthCrossDistIds : [])
+        .filter((id) => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => id.trim().slice(0, 120))
+    )
+  );
+
   const rawDemotedIds = Array.isArray(input.demotedFromLiderIds)
     ? input.demotedFromLiderIds
     : Array.isArray(base.demotedFromLiderIds)
@@ -1728,6 +1743,7 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     giftRevealEnabled: pickBool('giftRevealEnabled'),
     clientGuardEnabled: pickBool('clientGuardEnabled'),
     authorizedLeaderCreatorIds,
+    authorizedCrossDistribuidorTransferIds,
     demotedFromLiderIds,
   };
 }
@@ -2567,11 +2583,20 @@ function getAuthorizedLeaderCreatorIds(store) {
   return controls.authorizedLeaderCreatorIds || [];
 }
 
+function getAuthorizedCrossDistribuidorTransferIds(store) {
+  const controls = sanitizeProcessControls(
+    store?.settings?.processControls,
+    DEFAULT_PROCESS_CONTROLS
+  );
+  return controls.authorizedCrossDistribuidorTransferIds || [];
+}
+
 function sanitizeAccountForClient(
   account,
   referrers = [],
   allAccounts = [],
-  authorizedLeaderCreatorIds = []
+  authorizedLeaderCreatorIds = [],
+  authorizedCrossDistribuidorTransferIds = []
 ) {
   const linkedRef = Array.isArray(referrers)
     ? referrers.find(
@@ -2595,6 +2620,11 @@ function sanitizeAccountForClient(
       Array.isArray(authorizedLeaderCreatorIds) &&
       authorizedLeaderCreatorIds.includes(account.id)
   );
+  const canTransferBetweenDistribuidores = Boolean(
+    account.role === 'lider' &&
+      Array.isArray(authorizedCrossDistribuidorTransferIds) &&
+      authorizedCrossDistribuidorTransferIds.includes(account.id)
+  );
   return {
     id: account.id,
     username: account.username,
@@ -2607,6 +2637,7 @@ function sanitizeAccountForClient(
     active: Boolean(account.active),
     hasPin: Boolean(account.pinHash),
     canCreateLeaders,
+    canTransferBetweenDistribuidores,
     tokenVersion: account.tokenVersion || 1,
     referrerId: linkedRef ? linkedRef.id : null,
     createdAt: account.createdAt,
@@ -5479,13 +5510,63 @@ function accountBelongsToLeader(targetAccount, leaderId, accounts = []) {
   return getEffectiveAccountLeaderId(targetAccount, accounts) === leaderStr;
 }
 
-function filterVisibleAccountsForAdmin(accounts, session) {
+function isDistribuidorSupervisedByPropietario(account, propietarioId) {
+  if (!account || !propietarioId) return false;
+  if (account.role !== 'admin') return false;
+  const propStr = String(propietarioId);
+  const rawLeaderId =
+    typeof account.leaderAccountId === 'string' && account.leaderAccountId.trim()
+      ? account.leaderAccountId.trim()
+      : null;
+  return !rawLeaderId || rawLeaderId === propStr;
+}
+
+function getPropietarioEligibleDistribuidorIds(propietarioId, accounts = []) {
+  if (!propietarioId || !Array.isArray(accounts)) return [];
+  return accounts
+    .filter(
+      (a) =>
+        a &&
+        a.active !== false &&
+        isDistribuidorSupervisedByPropietario(a, propietarioId)
+    )
+    .map((a) => a.id);
+}
+
+function filterVisibleAccountsForAdmin(
+  accounts,
+  session,
+  authorizedCrossDistribuidorTransferIds = []
+) {
   if (!Array.isArray(accounts)) return [];
   if (session?.role === 'ai_manager') {
     return accounts.filter(Boolean);
   }
   const selfUserId = session && session.userId ? String(session.userId) : '';
   if (!selfUserId) return [];
+  if (session?.role === 'lider') {
+    const canCrossDist =
+      Array.isArray(authorizedCrossDistribuidorTransferIds) &&
+      authorizedCrossDistribuidorTransferIds.includes(selfUserId);
+    const eligibleDistribuidorIds = canCrossDist
+      ? new Set(getPropietarioEligibleDistribuidorIds(selfUserId, accounts))
+      : null;
+    return accounts.filter((a) => {
+      if (!a) return false;
+      // Self + own vendedores/telemarketing
+      if (accountBelongsToLeader(a, selfUserId, accounts)) return true;
+      // Supervised Distribuidores (role === 'admin' with no leaderAccountId or leaderAccountId === selfUserId)
+      // NEVER another Propietario (role === 'lider'), NEVER ai_manager, NEVER another Propietario's Distribuidor
+      if (isDistribuidorSupervisedByPropietario(a, selfUserId)) return true;
+      // When authorized for cross-Distribuidor transfers, also expose vendedores/telemarketing under eligible Distribuidores
+      if (eligibleDistribuidorIds && (a.role === 'vendedor' || a.role === 'telemarketing')) {
+        for (const distId of eligibleDistribuidorIds) {
+          if (accountBelongsToLeader(a, distId, accounts)) return true;
+        }
+      }
+      return false;
+    });
+  }
   return accounts.filter((a) => a && accountBelongsToLeader(a, selfUserId, accounts));
 }
 
@@ -5776,6 +5857,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   const effectiveRole =
     role === 'ai_manager' ? 'ai_manager' : role === 'lider' ? 'lider' : 'admin';
   const authorizedLeaderCreatorIds = processControls.authorizedLeaderCreatorIds || [];
+  const authorizedCrossDistribuidorTransferIds =
+    processControls.authorizedCrossDistribuidorTransferIds || [];
   const rawSecurityAlerts = Array.isArray(store.securityAlerts)
     ? store.securityAlerts
         .map(normalizeSecurityAlertRecord)
@@ -5810,8 +5893,18 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       events: enrichedEvents,
       qrHistory: Array.isArray(store.qrHistory) ? store.qrHistory : [],
       referrers: enrichedReferrers,
-      accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
-        sanitizeAccountForClient(a, enrichedReferrers, accounts, authorizedLeaderCreatorIds)
+      accounts: filterVisibleAccountsForAdmin(
+        accounts,
+        session,
+        authorizedCrossDistribuidorTransferIds
+      ).map((a) =>
+        sanitizeAccountForClient(
+          a,
+          enrichedReferrers,
+          accounts,
+          authorizedLeaderCreatorIds,
+          authorizedCrossDistribuidorTransferIds
+        )
       ),
       visitLog: normalizedVisitLog,
       securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
@@ -5820,28 +5913,44 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     };
   }
 
-  // Strict Propietario/Distribuidor ('lider' / 'admin') isolation: scope ALL operational records to session.userId
+  // Strict Propietario/Distribuidor ('lider' / 'admin') isolation:
+  // - Default: scope ALL operational records to session.userId
+  // - When a Propietario ('lider') is explicitly authorized by AI Manager for cross-Distribuidor transfers:
+  //   scope to { session.userId, ...eligibleSupervisedDistribuidorIds } (NEVER other Propietarios or AI Manager!)
   const leaderId = session?.userId ? String(session.userId) : resolveDefaultLegacyLeaderId(accounts);
-  const leaderReferrers = leaderId
-    ? enrichedReferrers.filter((r) => getEffectiveReferrerLeaderId(r, accounts) === leaderId)
+  const canCrossDist =
+    effectiveRole === 'lider' &&
+    Boolean(leaderId) &&
+    authorizedCrossDistribuidorTransferIds.includes(leaderId);
+  const eligibleOrgIds =
+    canCrossDist && leaderId
+      ? new Set([leaderId, ...getPropietarioEligibleDistribuidorIds(leaderId, accounts)])
+      : leaderId
+        ? new Set([leaderId])
+        : null;
+
+  const leaderReferrers = eligibleOrgIds
+    ? enrichedReferrers.filter((r) => eligibleOrgIds.has(getEffectiveReferrerLeaderId(r, accounts)))
     : enrichedReferrers;
   const leaderReferrerIds = new Set(leaderReferrers.map((r) => r.id));
-  const leaderReferrerCodes = new Set(leaderReferrers.map((r) => normalizeReferralCode(r.code)).filter(Boolean));
+  const leaderReferrerCodes = new Set(
+    leaderReferrers.map((r) => normalizeReferralCode(r.code)).filter(Boolean)
+  );
 
-  const leaderLeads = leaderId
-    ? enrichedLeads.filter((l) => l.leaderAccountId === leaderId)
+  const leaderLeads = eligibleOrgIds
+    ? enrichedLeads.filter((l) => eligibleOrgIds.has(l.leaderAccountId))
     : enrichedLeads;
-  const leaderEvents = leaderId
-    ? enrichedEvents.filter((ev) => ev.leaderAccountId === leaderId)
+  const leaderEvents = eligibleOrgIds
+    ? enrichedEvents.filter((ev) => eligibleOrgIds.has(ev.leaderAccountId))
     : enrichedEvents;
-  const leaderQrs = leaderId
-    ? (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter(
-        (qr) => getEffectiveQrLeaderId(qr, accounts, enrichedReferrers) === leaderId
+  const leaderQrs = eligibleOrgIds
+    ? (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter((qr) =>
+        eligibleOrgIds.has(getEffectiveQrLeaderId(qr, accounts, enrichedReferrers))
       )
     : Array.isArray(store.qrHistory)
       ? store.qrHistory
       : [];
-  const leaderVisits = leaderId
+  const leaderVisits = eligibleOrgIds
     ? normalizedVisitLog.filter(
         (v) =>
           (v.referrerId && leaderReferrerIds.has(v.referrerId)) ||
@@ -5862,8 +5971,18 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     events: leaderEvents,
     qrHistory: leaderQrs,
     referrers: leaderReferrers,
-    accounts: filterVisibleAccountsForAdmin(accounts, session).map((a) =>
-      sanitizeAccountForClient(a, enrichedReferrers, accounts, authorizedLeaderCreatorIds)
+    accounts: filterVisibleAccountsForAdmin(
+      accounts,
+      session,
+      authorizedCrossDistribuidorTransferIds
+    ).map((a) =>
+      sanitizeAccountForClient(
+        a,
+        enrichedReferrers,
+        accounts,
+        authorizedLeaderCreatorIds,
+        authorizedCrossDistribuidorTransferIds
+      )
     ),
     visitLog: leaderVisits,
     securityAlerts: filterSecurityAlertsForRole(rawSecurityAlerts, session, accounts, store),
@@ -6494,12 +6613,17 @@ app.post('/api/auth/verify-pin', async (req, res) => {
   );
 
   let canCreateLeaders = false;
+  let canTransferBetweenDistribuidores = false;
   if (account.role === 'lider') {
     try {
       const store = await getActiveStore();
       canCreateLeaders = getAuthorizedLeaderCreatorIds(store).includes(account.id);
+      canTransferBetweenDistribuidores = getAuthorizedCrossDistribuidorTransferIds(store).includes(
+        account.id
+      );
     } catch {
       canCreateLeaders = false;
+      canTransferBetweenDistribuidores = false;
     }
   }
 
@@ -6514,6 +6638,7 @@ app.post('/api/auth/verify-pin', async (req, res) => {
     tag: account.tag,
     avatarUrl: account.avatarUrl ?? null,
     canCreateLeaders,
+    canTransferBetweenDistribuidores,
   });
 });
 
@@ -6685,12 +6810,17 @@ async function handleGetAuthSession(req, res) {
     return res.status(401).json({ ok: false, authenticated: false, valid: false });
   }
   let canCreateLeaders = false;
+  let canTransferBetweenDistribuidores = false;
   if (session.role === 'lider') {
     try {
       const store = await getActiveStore();
       canCreateLeaders = getAuthorizedLeaderCreatorIds(store).includes(session.userId);
+      canTransferBetweenDistribuidores = getAuthorizedCrossDistribuidorTransferIds(store).includes(
+        session.userId
+      );
     } catch {
       canCreateLeaders = false;
+      canTransferBetweenDistribuidores = false;
     }
   }
   return res.json({
@@ -6705,6 +6835,7 @@ async function handleGetAuthSession(req, res) {
     tag: session.tag,
     avatarUrl: session.avatarUrl ?? null,
     canCreateLeaders,
+    canTransferBetweenDistribuidores,
   });
 }
 
@@ -6792,7 +6923,8 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
         nextAccount,
         store.referrers || [],
         updatedAccounts,
-        getAuthorizedLeaderCreatorIds(store)
+        getAuthorizedLeaderCreatorIds(store),
+        getAuthorizedCrossDistribuidorTransferIds(store)
       );
 
       return res.json({
@@ -6967,12 +7099,17 @@ async function handleGetAccounts(req, res) {
   applyNoStoreHeaders(res);
   try {
     const [accounts, store] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
-    const visibleAccounts = filterVisibleAccountsForAdmin(accounts, req.dsbSession);
     const authCreatorIds = getAuthorizedLeaderCreatorIds(store);
+    const authCrossDistIds = getAuthorizedCrossDistribuidorTransferIds(store);
+    const visibleAccounts = filterVisibleAccountsForAdmin(
+      accounts,
+      req.dsbSession,
+      authCrossDistIds
+    );
     return res.json({
       ok: true,
       accounts: visibleAccounts.map((a) =>
-        sanitizeAccountForClient(a, store.referrers, accounts, authCreatorIds)
+        sanitizeAccountForClient(a, store.referrers, accounts, authCreatorIds, authCrossDistIds)
       ),
     });
   } catch (err) {
@@ -7329,6 +7466,7 @@ async function handleCreateAccount(req, res) {
         USE_SUPABASE ? getActiveStore() : Promise.resolve(store),
       ]);
       const authCreatorIds = getAuthorizedLeaderCreatorIds(updatedStore);
+      const authCrossDistIds = getAuthorizedCrossDistribuidorTransferIds(updatedStore);
       const sanitizedState = sanitizeStateForClient(
         updatedStore,
         req.dsbSession,
@@ -7342,7 +7480,8 @@ async function handleCreateAccount(req, res) {
           newAccount,
           updatedStore.referrers,
           updatedAccounts,
-          authCreatorIds
+          authCreatorIds,
+          authCrossDistIds
         ),
         referrer: syncedReferrer,
         accounts: sanitizedState.accounts,
@@ -7628,7 +7767,8 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
           nextAccount,
           updatedStore.referrers,
           updatedAccounts,
-          getAuthorizedLeaderCreatorIds(updatedStore)
+          getAuthorizedLeaderCreatorIds(updatedStore),
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
         ),
         accounts: sanitizedState.accounts,
         state: sanitizedState,
@@ -7800,16 +7940,16 @@ app.delete('/api/accounts/:id', requireAdminRole, async (req, res) => {
   });
 });
 
-// Change password for telemarketing / vendedor account (regular admin requires target's currentPassword; ai_manager bypasses currentPassword and can update any role)
+// Change password for telemarketing / vendedor account, or supervised Distribuidor when called by Propietario
+// - AI Manager: bypasses currentPassword and can update any role
+// - Propietario ('lider') targeting a supervised Distribuidor ('admin'): requires Propietario's own password (or AI Manager password) via adminPassword / x-admin-password / currentPassword
+// - Regular admin/lider targeting own vendedor/telemarketing: requires target's currentPassword
 app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
   applyNoStoreHeaders(res);
   const { id } = req.params;
-  const { currentPassword, newPassword, confirmNewPassword } = req.body || {};
+  const { currentPassword, adminPassword, newPassword, confirmNewPassword } = req.body || {};
   const isAiManager = req.dsbSession.role === 'ai_manager';
 
-  if (!isAiManager && (typeof currentPassword !== 'string' || !currentPassword)) {
-    return res.status(400).json({ error: 'Debes ingresar la contraseña actual de la cuenta.' });
-  }
   if (typeof newPassword !== 'string' || newPassword.length < 8) {
     return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' });
   }
@@ -7832,7 +7972,25 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
       if (!target) {
         return res.status(404).json({ error: 'Cuenta no encontrada.' });
       }
-      if (!isAiManager && (isElevatedAdminRole(target.role) || !accountBelongsToLeader(target, req.dsbSession.userId, accounts))) {
+
+      const isPropietarioEditingDistribuidor =
+        req.dsbSession.role === 'lider' &&
+        isDistribuidorSupervisedByPropietario(target, req.dsbSession.userId);
+
+      if (
+        !isAiManager &&
+        !isPropietarioEditingDistribuidor &&
+        !isElevatedAdminRole(target.role) &&
+        (typeof currentPassword !== 'string' || !currentPassword)
+      ) {
+        return res.status(400).json({ error: 'Debes ingresar la contraseña actual de la cuenta.' });
+      }
+
+      if (
+        !isAiManager &&
+        !isPropietarioEditingDistribuidor &&
+        (isElevatedAdminRole(target.role) || !accountBelongsToLeader(target, req.dsbSession.userId, accounts))
+      ) {
         const isElevated = isElevatedAdminRole(target.role);
         await recordSecurityAlert(
           {
@@ -7866,7 +8024,36 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
         });
       }
 
-      if (!isAiManager) {
+      if (isPropietarioEditingDistribuidor) {
+        const candidatePwd =
+          typeof adminPassword === 'string' && adminPassword.length > 0
+            ? adminPassword
+            : typeof req.headers['x-admin-password'] === 'string' && req.headers['x-admin-password'].length > 0
+              ? req.headers['x-admin-password']
+              : typeof currentPassword === 'string' && currentPassword.length > 0
+                ? currentPassword
+                : '';
+        if (!candidatePwd) {
+          return res.status(401).json({
+            error: 'Ingresa tu contraseña de Propietario para cambiar la clave de este Distribuidor.',
+            code: 'ADMIN_PASSWORD_REQUIRED',
+          });
+        }
+        const okPass = await verifyLeaderOrAiManagerPassword(
+          candidatePwd,
+          req.dsbSession.userId,
+          accounts
+        );
+        if (!okPass) {
+          return res.status(403).json({
+            error: 'Contraseña de Propietario incorrecta.',
+            code: 'INVALID_ADMIN_PASSWORD',
+          });
+        }
+      } else if (!isAiManager) {
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+          return res.status(400).json({ error: 'Debes ingresar la contraseña actual de la cuenta.' });
+        }
         const currentMatches = await verifyStoredSecret(
           currentPassword,
           target.passwordHash,
@@ -7897,7 +8084,10 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           action: 'password_changed',
           category: 'accounts',
           ...pwdActor,
-          summary: `${pwdActor.actorName} cambió la contraseña de la cuenta "${updatedAccount.displayName}" (@${updatedAccount.username}).`,
+          ...(isOrgLeaderRole(req.dsbSession.role) ? { leaderAccountId: req.dsbSession.userId } : {}),
+          summary: isPropietarioEditingDistribuidor
+            ? `${pwdActor.actorName} cambió la contraseña del Distribuidor "${updatedAccount.displayName}" (@${updatedAccount.username}).`
+            : `${pwdActor.actorName} cambió la contraseña de la cuenta "${updatedAccount.displayName}" (@${updatedAccount.username}).`,
           fromState: null,
           toState: 'Contraseña actualizada',
           targetType: 'account',
@@ -7906,6 +8096,7 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           metadata: {
             role: updatedAccount.role,
             username: updatedAccount.username,
+            ...(isPropietarioEditingDistribuidor ? { editedByPropietario: true } : {}),
           },
         },
         { store: USE_SUPABASE ? undefined : store }
@@ -7935,7 +8126,8 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           updatedAccount,
           store.referrers,
           accounts,
-          getAuthorizedLeaderCreatorIds(store)
+          getAuthorizedLeaderCreatorIds(store),
+          getAuthorizedCrossDistribuidorTransferIds(store)
         ),
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
         message: 'Contraseña actualizada correctamente.',
@@ -8068,7 +8260,8 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
           nextAccount,
           store.referrers,
           accounts,
-          getAuthorizedLeaderCreatorIds(store)
+          getAuthorizedLeaderCreatorIds(store),
+          getAuthorizedCrossDistribuidorTransferIds(store)
         ),
       });
     } catch (err) {
@@ -15205,7 +15398,8 @@ async function handleAiManagerUpdateAccountCredentials(req, res) {
           nextAccount,
           updatedStore.referrers,
           updatedAccounts,
-          getAuthorizedLeaderCreatorIds(updatedStore)
+          getAuthorizedLeaderCreatorIds(updatedStore),
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
         ),
         state: sanitizedState,
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
@@ -15326,7 +15520,8 @@ app.post('/api/ai-manager/accounts/:id/revoke-sessions', requireAiManagerRole, a
           nextAccount,
           updatedStore.referrers,
           updatedAccounts,
-          getAuthorizedLeaderCreatorIds(updatedStore)
+          getAuthorizedLeaderCreatorIds(updatedStore),
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
         ),
         state: sanitizedState,
         message: `Sesiones activas de @${nextAccount.username} revocadas inmediatamente.`,
@@ -15414,7 +15609,8 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
           a,
           normalizedReferrers,
           accounts,
-          processControls.authorizedLeaderCreatorIds
+          processControls.authorizedLeaderCreatorIds,
+          processControls.authorizedCrossDistribuidorTransferIds
         )
       ),
     });
@@ -16584,7 +16780,8 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
           updatedAccount,
           updatedStore.referrers,
           updatedAccounts,
-          getAuthorizedLeaderCreatorIds(updatedStore)
+          getAuthorizedLeaderCreatorIds(updatedStore),
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
         ),
         movedReferrersCount,
         movedLeadsCount,
@@ -16749,47 +16946,146 @@ app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
       let targetLeaderId = null;
       let targetVendedor = null;
       let targetRef = null;
+      let liderCanCrossDist = false;
+      let liderEligibleOrgIds = null;
 
       if (session.role === 'lider') {
-        if (currentLeadLeaderId && currentLeadLeaderId !== session.userId) {
-          return res.status(403).json({
-            error: 'Acceso denegado. Este prospecto pertenece a otra organización.',
-          });
-        }
-        if (cleanLeaderId && cleanLeaderId !== session.userId) {
-          return res.status(403).json({
-            error: 'Un Propietario solo puede reasignar prospectos dentro de su propia organización.',
-          });
-        }
-        targetLeaderId = session.userId;
-
-        if (cleanVendedorId) {
-          targetVendedor =
-            accounts.find((a) => a && a.id === cleanVendedorId && a.role === 'vendedor') || null;
-          if (!targetVendedor) {
-            return res.status(400).json({ error: 'El vendedor seleccionado no existe.' });
-          }
-          if (targetVendedor.active === false) {
-            return res.status(400).json({ error: 'El vendedor seleccionado está inactivo.' });
-          }
-          const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
-          if (vendLeaderId !== session.userId) {
+        liderCanCrossDist = getAuthorizedCrossDistribuidorTransferIds(store).includes(session.userId);
+        if (!liderCanCrossDist) {
+          if (currentLeadLeaderId && currentLeadLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+              error: 'No tienes habilitada la opción para traspasar prospectos entre Distribuidores. Solicita autorización al AI Manager.',
             });
           }
-        }
-
-        if (cleanReferrerId) {
-          targetRef = referrers.find((r) => r && r.id === cleanReferrerId) || null;
-          if (!targetRef) {
-            return res.status(400).json({ error: 'El embajador o referido seleccionado no existe.' });
-          }
-          const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
-          if (refLeaderId !== session.userId) {
+          if (cleanLeaderId && cleanLeaderId !== session.userId) {
             return res.status(403).json({
-              error: 'Acceso denegado. El embajador seleccionado pertenece a otra organización.',
+              error: 'No tienes habilitada la opción para traspasar prospectos entre Distribuidores. Solicita autorización al AI Manager.',
             });
+          }
+          targetLeaderId = session.userId;
+
+          if (cleanVendedorId) {
+            targetVendedor =
+              accounts.find((a) => a && a.id === cleanVendedorId && a.role === 'vendedor') || null;
+            if (!targetVendedor) {
+              return res.status(400).json({ error: 'El vendedor seleccionado no existe.' });
+            }
+            if (targetVendedor.active === false) {
+              return res.status(400).json({ error: 'El vendedor seleccionado está inactivo.' });
+            }
+            const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+            if (vendLeaderId !== session.userId) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+              });
+            }
+          }
+
+          if (cleanReferrerId) {
+            targetRef = referrers.find((r) => r && r.id === cleanReferrerId) || null;
+            if (!targetRef) {
+              return res.status(400).json({ error: 'El embajador o referido seleccionado no existe.' });
+            }
+            const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+            if (refLeaderId !== session.userId) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El embajador seleccionado pertenece a otra organización.',
+              });
+            }
+          }
+        } else {
+          // Propietario authorized by AI Manager for cross-Distribuidor transfers:
+          // Scope strictly to { self, ...eligibleActiveSupervisedDistribuidorIds } (NEVER another Propietario!)
+          liderEligibleOrgIds = new Set([
+            session.userId,
+            ...getPropietarioEligibleDistribuidorIds(session.userId, accounts),
+          ]);
+
+          if (currentLeadLeaderId && !liderEligibleOrgIds.has(currentLeadLeaderId)) {
+            return res.status(403).json({
+              error: 'Acceso denegado. Este prospecto pertenece a otro Propietario o a una organización fuera de tu alcance.',
+            });
+          }
+
+          if (cleanVendedorId) {
+            targetVendedor =
+              accounts.find((a) => a && a.id === cleanVendedorId && a.role === 'vendedor') || null;
+            if (!targetVendedor) {
+              return res.status(400).json({ error: 'El vendedor seleccionado no existe.' });
+            }
+            if (targetVendedor.active === false) {
+              return res.status(400).json({ error: 'El vendedor seleccionado está inactivo.' });
+            }
+          }
+
+          if (cleanReferrerId) {
+            targetRef = referrers.find((r) => r && r.id === cleanReferrerId) || null;
+            if (!targetRef) {
+              return res.status(400).json({ error: 'El embajador o referido seleccionado no existe.' });
+            }
+          }
+
+          if (cleanLeaderId) {
+            if (!liderEligibleOrgIds.has(cleanLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. Solo puedes traspasar prospectos entre tu organización y tus Distribuidores supervisados.',
+              });
+            }
+            const targetLeaderAcc =
+              accounts.find(
+                (a) => a && a.id === cleanLeaderId && isOrgLeaderRole(a.role) && a.active !== false
+              ) || null;
+            if (!targetLeaderAcc) {
+              return res.status(400).json({
+                error: 'El Propietario o Distribuidor destino no existe o está inactivo.',
+              });
+            }
+            targetLeaderId = targetLeaderAcc.id;
+          } else if (targetVendedor) {
+            const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+            if (!vendLeaderId || !liderEligibleOrgIds.has(vendLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+              });
+            }
+            targetLeaderId = vendLeaderId;
+          } else if (targetRef) {
+            const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+            if (!refLeaderId || !liderEligibleOrgIds.has(refLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El embajador seleccionado pertenece a otra organización.',
+              });
+            }
+            targetLeaderId = refLeaderId;
+          } else {
+            targetLeaderId = currentLeadLeaderId || session.userId;
+          }
+
+          if (targetVendedor) {
+            const vendLeaderId = getEffectiveAccountLeaderId(targetVendedor, accounts);
+            if (!vendLeaderId || !liderEligibleOrgIds.has(vendLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+              });
+            }
+            if (vendLeaderId !== targetLeaderId) {
+              return res.status(400).json({
+                error: 'El vendedor seleccionado no pertenece al Propietario o Distribuidor destino.',
+              });
+            }
+          }
+          if (targetRef) {
+            const refLeaderId = getEffectiveReferrerLeaderId(targetRef, accounts);
+            if (!refLeaderId || !liderEligibleOrgIds.has(refLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El embajador seleccionado pertenece a otra organización.',
+              });
+            }
+            if (refLeaderId !== targetLeaderId) {
+              return res.status(400).json({
+                error: 'El embajador seleccionado no pertenece al Propietario o Distribuidor destino.',
+              });
+            }
           }
         }
 
@@ -16931,10 +17227,25 @@ app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
             return res.status(400).json({ error: 'El evento seleccionado no existe.' });
           }
           const evLeaderId = getEffectiveEventLeaderId(targetEvent, accounts);
-          if (session.role === 'lider' && evLeaderId && evLeaderId !== session.userId) {
-            return res.status(403).json({
-              error: 'Acceso denegado. Solo puedes asignar eventos de tu propia organización.',
-            });
+          if (session.role === 'lider') {
+            if (!liderCanCrossDist) {
+              if (evLeaderId && evLeaderId !== session.userId) {
+                return res.status(403).json({
+                  error: 'Acceso denegado. Solo puedes asignar eventos de tu propia organización.',
+                });
+              }
+            } else {
+              if (evLeaderId && (!liderEligibleOrgIds || !liderEligibleOrgIds.has(evLeaderId))) {
+                return res.status(403).json({
+                  error: 'Acceso denegado. El evento seleccionado pertenece a otra organización.',
+                });
+              }
+              if (targetLeaderId && evLeaderId && evLeaderId !== targetLeaderId) {
+                return res.status(400).json({
+                  error: 'El evento seleccionado pertenece a otro Propietario o Distribuidor.',
+                });
+              }
+            }
           }
           if (
             session.role === 'ai_manager' &&
@@ -17175,7 +17486,8 @@ app.patch(
             target,
             updatedStore.referrers || [],
             accounts,
-            nextControls.authorizedLeaderCreatorIds
+            nextControls.authorizedLeaderCreatorIds,
+            nextControls.authorizedCrossDistribuidorTransferIds
           );
           return res.json({
             ok: true,
@@ -17196,7 +17508,8 @@ app.patch(
           target,
           store.referrers || [],
           accounts,
-          nextControls.authorizedLeaderCreatorIds
+          nextControls.authorizedLeaderCreatorIds,
+          nextControls.authorizedCrossDistribuidorTransferIds
         );
         return res.json({
           ok: true,
@@ -17208,6 +17521,148 @@ app.patch(
         logServerError('PATCH /api/ai-manager/accounts/:id/leader-creation-auth', err);
         return res.status(503).json({
           error: 'No se pudo actualizar la autorización para crear Propietarios.',
+        });
+      }
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// AI Manager Authorization for Propietarios to Transfer Leads Between Distribuidores
+// ----------------------------------------------------------------------------
+
+app.patch(
+  '/api/ai-manager/accounts/:id/cross-distribuidor-transfer-auth',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const { authorized } = req.body || {};
+
+    if (typeof authorized !== 'boolean') {
+      return res.status(400).json({
+        error: 'Debes indicar "authorized" como booleano (true o false).',
+      });
+    }
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (target.role !== 'lider') {
+          return res.status(400).json({
+            error: 'Solo se puede habilitar el traspaso entre Distribuidores a cuentas con rango Propietario.',
+          });
+        }
+
+        const prevControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const prevIds = prevControls.authorizedCrossDistribuidorTransferIds || [];
+        const wasAuthorized = prevIds.includes(target.id);
+        const nextIds = authorized
+          ? Array.from(new Set([...prevIds, target.id]))
+          : prevIds.filter((cid) => cid !== target.id);
+        const nextControls = sanitizeProcessControls(
+          { ...prevControls, authorizedCrossDistribuidorTransferIds: nextIds },
+          prevControls
+        );
+        const nowIso = new Date().toISOString();
+
+        const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+        const authActivity = {
+          action: 'leader_creation_auth_updated',
+          category: 'security',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: target.id,
+          summary: `${actor.actorName} ${authorized ? 'habilitó' : 'deshabilitó'} a "${target.displayName}" (@${target.username}) para traspasar prospectos entre Distribuidores.`,
+          fromState: wasAuthorized ? 'Habilitado' : 'Bloqueado',
+          toState: authorized ? 'Habilitado' : 'Bloqueado',
+          targetType: 'account',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (@${target.username})`,
+          metadata: {
+            authorized,
+            capability: 'cross_distribuidor_transfer',
+            role: target.role,
+          },
+        };
+
+        if (USE_SUPABASE) {
+          memoryProcessControls = nextControls;
+          memorySettingsFallback.processControls = nextControls;
+          saveSupabaseOverlay();
+          await supabaseWriteWithOptionalColumns(
+            'app_settings?id=eq.default',
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              process_controls: nextControls,
+              updated_at: nowIso,
+            },
+            [
+              'gift_theme',
+              'custom_box_color',
+              'showcase_style',
+              'randomize_gifts',
+              'referral_prize_rule',
+              'process_controls',
+            ]
+          );
+          await recordActivityLog(authActivity);
+          const updatedStore = await getActiveStore();
+          const sanitizedState = sanitizeStateForClient(
+            updatedStore,
+            req.dsbSession,
+            'ai_manager',
+            accounts
+          );
+          const updatedSanitizedAccount = sanitizeAccountForClient(
+            target,
+            updatedStore.referrers || [],
+            accounts,
+            nextControls.authorizedLeaderCreatorIds,
+            nextControls.authorizedCrossDistribuidorTransferIds
+          );
+          return res.json({
+            ok: true,
+            account: updatedSanitizedAccount,
+            authorizedCrossDistribuidorTransferIds:
+              nextControls.authorizedCrossDistribuidorTransferIds,
+            state: sanitizedState,
+          });
+        }
+
+        store.settings = {
+          ...store.settings,
+          processControls: nextControls,
+        };
+        await recordActivityLog(authActivity, { store });
+        writeStore(store);
+        const sanitizedState = sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts);
+        const updatedSanitizedAccount = sanitizeAccountForClient(
+          target,
+          store.referrers || [],
+          accounts,
+          nextControls.authorizedLeaderCreatorIds,
+          nextControls.authorizedCrossDistribuidorTransferIds
+        );
+        return res.json({
+          ok: true,
+          account: updatedSanitizedAccount,
+          authorizedCrossDistribuidorTransferIds:
+            nextControls.authorizedCrossDistribuidorTransferIds,
+          state: sanitizedState,
+        });
+      } catch (err) {
+        logServerError('PATCH /api/ai-manager/accounts/:id/cross-distribuidor-transfer-auth', err);
+        return res.status(503).json({
+          error: 'No se pudo actualizar la autorización de traspaso entre Distribuidores.',
         });
       }
     });
@@ -17254,7 +17709,8 @@ app.patch(
             target,
             store.referrers || [],
             accounts,
-            prevControls.authorizedLeaderCreatorIds
+            prevControls.authorizedLeaderCreatorIds,
+            prevControls.authorizedCrossDistribuidorTransferIds
           );
           return res.json({
             ok: true,
@@ -17269,17 +17725,22 @@ app.patch(
         const nextRoleLabel = rawRole === 'lider' ? 'Propietario' : 'Distribuidor';
         const isPromotion = target.role === 'admin' && rawRole === 'lider';
 
-        // If demoting from Propietario -> Distribuidor, revoke creator auth AND mark demotedFromLiderIds
+        // If demoting from Propietario -> Distribuidor, revoke creator auth AND cross-distribuidor transfer auth AND mark demotedFromLiderIds
         // so AdminCiprian/KevinyKaren are NEVER auto-re-promoted back to Propietario unless AI Manager promotes them.
         const prevControls = sanitizeProcessControls(
           store.settings?.processControls,
           DEFAULT_PROCESS_CONTROLS
         );
         const prevAuthIds = prevControls.authorizedLeaderCreatorIds || [];
+        const prevCrossDistIds = prevControls.authorizedCrossDistribuidorTransferIds || [];
         const prevDemotedIds = prevControls.demotedFromLiderIds || [];
         const targetUserLower = String(target.username || '').trim().toLowerCase();
         const nextAuthIds =
           rawRole === 'admin' ? prevAuthIds.filter((cid) => cid !== target.id) : prevAuthIds;
+        const nextCrossDistIds =
+          rawRole === 'admin'
+            ? prevCrossDistIds.filter((cid) => cid !== target.id)
+            : prevCrossDistIds;
         const nextDemotedIds =
           rawRole === 'admin'
             ? Array.from(new Set([...prevDemotedIds, target.id, ...(targetUserLower ? [targetUserLower] : [])]))
@@ -17295,6 +17756,7 @@ app.patch(
 
         const controlsChanged =
           nextAuthIds.length !== prevAuthIds.length ||
+          nextCrossDistIds.length !== prevCrossDistIds.length ||
           nextDemotedIds.length !== prevDemotedIds.length ||
           nextDemotedIds.some((v, idx) => prevDemotedIds[idx] !== v);
 
@@ -17302,6 +17764,7 @@ app.patch(
           {
             ...prevControls,
             authorizedLeaderCreatorIds: nextAuthIds,
+            authorizedCrossDistribuidorTransferIds: nextCrossDistIds,
             demotedFromLiderIds: nextDemotedIds,
           },
           prevControls
@@ -17377,7 +17840,8 @@ app.patch(
             updatedTarget,
             updatedStore.referrers || [],
             updatedAccounts,
-            nextControls.authorizedLeaderCreatorIds
+            nextControls.authorizedLeaderCreatorIds,
+            nextControls.authorizedCrossDistribuidorTransferIds
           );
           return res.json({
             ok: true,
@@ -17417,7 +17881,8 @@ app.patch(
           updatedTarget,
           store.referrers || [],
           updatedAccounts,
-          nextControls.authorizedLeaderCreatorIds
+          nextControls.authorizedLeaderCreatorIds,
+          nextControls.authorizedCrossDistribuidorTransferIds
         );
         return res.json({
           ok: true,
@@ -17492,6 +17957,9 @@ export {
   getEffectiveAccountLeaderId,
   getEffectiveLeadLeaderId,
   getEffectiveReferrerLeaderId,
+  getAuthorizedCrossDistribuidorTransferIds,
+  getPropietarioEligibleDistribuidorIds,
+  filterVisibleAccountsForAdmin,
   normalizeEventRecord,
   enforceRefParamOnUrl,
   pickWeightedGift,

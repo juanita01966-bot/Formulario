@@ -231,6 +231,41 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     accounts,
   ]);
 
+  const authorizedCrossDistribuidorTransferIds = useMemo(
+    () => appState.settings.processControls?.authorizedCrossDistribuidorTransferIds ?? [],
+    [appState.settings.processControls?.authorizedCrossDistribuidorTransferIds]
+  );
+
+  const currentAccountCanTransferCrossDist = useMemo(() => {
+    if (userRole !== 'lider') return false;
+    const sessionUserId = currentUser?.userId;
+    if (!sessionUserId) return false;
+    if (authorizedCrossDistribuidorTransferIds.includes(sessionUserId)) return true;
+    return Boolean(
+      appState.accounts?.some(
+        (a) => a.id === sessionUserId && a.canTransferBetweenDistribuidores
+      ) || accounts.some((a) => a.id === sessionUserId && a.canTransferBetweenDistribuidores)
+    );
+  }, [
+    userRole,
+    currentUser?.userId,
+    authorizedCrossDistribuidorTransferIds,
+    appState.accounts,
+    accounts,
+  ]);
+
+  const canFilterByLeaderOrg = useMemo(() => {
+    if (userRole === 'ai_manager') return true;
+    if (userRole !== 'lider' || !currentAccountCanTransferCrossDist) return false;
+    return accounts.filter((a) => a.role === 'lider' || a.role === 'admin').length > 1;
+  }, [userRole, currentAccountCanTransferCrossDist, accounts]);
+
+  useEffect(() => {
+    if (!canFilterByLeaderOrg && leaderFilter !== 'all') {
+      setLeaderFilter('all');
+    }
+  }, [canFilterByLeaderOrg, leaderFilter]);
+
   const securityAlerts = useMemo(
     () => (isElevated && Array.isArray(appState.securityAlerts) ? appState.securityAlerts : []),
     [isElevated, appState.securityAlerts]
@@ -792,12 +827,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     currentUser?.userId,
   ]);
 
-  // AI Manager Leader Filter Scoping
+  // AI Manager / Authorized Propietario Org Leader Filter Scoping
   const { leaderScopedAccounts, leaderScopedReferrers, leaderScopedLeads, leaderScopedEvents } =
     useMemo(() => {
       const allReferrers = appState.referrers ?? [];
       const allEvents = appState.events ?? [];
-      if (userRole !== 'ai_manager' || leaderFilter === 'all') {
+      if (!canFilterByLeaderOrg || leaderFilter === 'all') {
         return {
           leaderScopedAccounts: accounts,
           leaderScopedReferrers: allReferrers,
@@ -852,7 +887,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         leaderScopedLeads: scopedLeads,
         leaderScopedEvents: scopedEvents,
       };
-    }, [userRole, leaderFilter, accounts, appState.referrers, appState.leads, appState.events]);
+    }, [canFilterByLeaderOrg, leaderFilter, accounts, appState.referrers, appState.leads, appState.events]);
 
   const leadsBeforeCalendarFilter = useMemo(() => {
     return leaderScopedLeads.filter((lead) => {
@@ -2280,7 +2315,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onSourceFilterChange={setSourceFilter}
                     leaderFilter={leaderFilter}
                     onLeaderFilterChange={
-                      userRole === 'ai_manager' ? handleLeaderFilterChange : undefined
+                      canFilterByLeaderOrg ? handleLeaderFilterChange : undefined
                     }
                     appointmentDateFilter={appointmentDateFilter}
                     onAppointmentDateFilterChange={setAppointmentDateFilter}
@@ -2323,6 +2358,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     selectedLeaderFilter={leaderFilter}
                     userRole={userRole}
                     currentUser={currentUser}
+                    canTransferCrossDistribuidores={currentAccountCanTransferCrossDist}
                     hideOriginFilter
                     defaultTicketAmount={appState.settings.defaultTicketAmount}
                     activeFilter={kpiFilter}
@@ -2461,6 +2497,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     authorizedLeaderCreatorIds={
                       appState.settings.processControls?.authorizedLeaderCreatorIds ?? []
                     }
+                    authorizedCrossDistribuidorTransferIds={authorizedCrossDistribuidorTransferIds}
                     openCreateAdminSignal={createAdminSignal}
                     onGoToAiControl={
                       userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined

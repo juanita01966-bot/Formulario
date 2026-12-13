@@ -111,6 +111,7 @@ export interface UserAccount {
   leaderAccountId?: string | null;
   leaderName?: string | null;
   canCreateLeaders?: boolean;
+  canTransferBetweenDistribuidores?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -127,6 +128,7 @@ export interface AuthSessionInfo {
   avatarUrl?: string | null;
   leaderAccountId?: string | null;
   canCreateLeaders?: boolean;
+  canTransferBetweenDistribuidores?: boolean;
 }
 
 export type DsbSessionUser = AuthSessionInfo;
@@ -258,6 +260,7 @@ export interface ProcessControls {
   giftRevealEnabled: boolean;
   clientGuardEnabled: boolean;
   authorizedLeaderCreatorIds?: string[];
+  authorizedCrossDistribuidorTransferIds?: string[];
   demotedFromLiderIds?: string[];
 }
 
