@@ -5536,7 +5536,8 @@ function getPropietarioEligibleDistribuidorIds(propietarioId, accounts = []) {
 function filterVisibleAccountsForAdmin(
   accounts,
   session,
-  authorizedCrossDistribuidorTransferIds = []
+  authorizedCrossDistribuidorTransferIds = [],
+  authorizedLeaderCreatorIds = []
 ) {
   if (!Array.isArray(accounts)) return [];
   if (session?.role === 'ai_manager') {
@@ -5545,6 +5546,9 @@ function filterVisibleAccountsForAdmin(
   const selfUserId = session && session.userId ? String(session.userId) : '';
   if (!selfUserId) return [];
   if (session?.role === 'lider') {
+    const canManageDistribuidores =
+      Array.isArray(authorizedLeaderCreatorIds) &&
+      authorizedLeaderCreatorIds.includes(selfUserId);
     const canCrossDist =
       Array.isArray(authorizedCrossDistribuidorTransferIds) &&
       authorizedCrossDistribuidorTransferIds.includes(selfUserId);
@@ -5555,9 +5559,14 @@ function filterVisibleAccountsForAdmin(
       if (!a) return false;
       // Self + own vendedores/telemarketing
       if (accountBelongsToLeader(a, selfUserId, accounts)) return true;
-      // Supervised Distribuidores (role === 'admin' with no leaderAccountId or leaderAccountId === selfUserId)
+      // Supervised Distribuidores are exposed ONLY when Propietario has Distribuidor creation/management OR cross-Distribuidor lead transfer enabled
       // NEVER another Propietario (role === 'lider'), NEVER ai_manager, NEVER another Propietario's Distribuidor
-      if (isDistribuidorSupervisedByPropietario(a, selfUserId)) return true;
+      if (
+        (canManageDistribuidores || canCrossDist) &&
+        isDistribuidorSupervisedByPropietario(a, selfUserId)
+      ) {
+        return true;
+      }
       // When authorized for cross-Distribuidor transfers, also expose vendedores/telemarketing under eligible Distribuidores
       if (eligibleDistribuidorIds && (a.role === 'vendedor' || a.role === 'telemarketing')) {
         for (const distId of eligibleDistribuidorIds) {
@@ -5896,7 +5905,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       accounts: filterVisibleAccountsForAdmin(
         accounts,
         session,
-        authorizedCrossDistribuidorTransferIds
+        authorizedCrossDistribuidorTransferIds,
+        authorizedLeaderCreatorIds
       ).map((a) =>
         sanitizeAccountForClient(
           a,
@@ -5974,7 +5984,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
     accounts: filterVisibleAccountsForAdmin(
       accounts,
       session,
-      authorizedCrossDistribuidorTransferIds
+      authorizedCrossDistribuidorTransferIds,
+      authorizedLeaderCreatorIds
     ).map((a) =>
       sanitizeAccountForClient(
         a,
@@ -7104,7 +7115,8 @@ async function handleGetAccounts(req, res) {
     const visibleAccounts = filterVisibleAccountsForAdmin(
       accounts,
       req.dsbSession,
-      authCrossDistIds
+      authCrossDistIds,
+      authCreatorIds
     );
     return res.json({
       ok: true,
@@ -7973,8 +7985,12 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
         return res.status(404).json({ error: 'Cuenta no encontrada.' });
       }
 
-      const isPropietarioEditingDistribuidor =
+      const authorizedLeaderCreatorIds = getAuthorizedLeaderCreatorIds(store);
+      const propietarioCanManageDistribuidores =
         req.dsbSession.role === 'lider' &&
+        authorizedLeaderCreatorIds.includes(req.dsbSession.userId);
+      const isPropietarioEditingDistribuidor =
+        propietarioCanManageDistribuidores &&
         isDistribuidorSupervisedByPropietario(target, req.dsbSession.userId);
 
       if (

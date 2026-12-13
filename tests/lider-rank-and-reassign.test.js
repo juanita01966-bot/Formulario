@@ -1388,7 +1388,58 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
       const distDeKevin = (await createKevDist.json()).account;
       assert.strictEqual(distDeKevin.leaderAccountId, 'adm-kevin-legacy');
 
-      // 1) Visibility check in GET /api/accounts & GET /api/state for AdminCiprian (Propietario)
+      // 0) When Distribuidor creation is DISABLED for AdminCiprian (default):
+      //    - Supervised Distribuidores are HIDDEN from GET /api/accounts & GET /api/state (clean section removal)
+      //    - Attempting to change a supervised Distribuidor's password returns 403 + critical security alert!
+      const [cipAccDisabledRes, cipStateDisabledRes] = await Promise.all([
+        fetch(`${baseUrl}/api/accounts`, { headers: cipHeaders }),
+        fetch(`${baseUrl}/api/state`, { headers: cipHeaders }),
+      ]);
+      assert.strictEqual(cipAccDisabledRes.status, 200);
+      assert.strictEqual(cipStateDisabledRes.status, 200);
+      const cipAccsDisabled = (await cipAccDisabledRes.json()).accounts;
+      const cipStateAccsDisabled = (await cipStateDisabledRes.json()).accounts;
+      for (const [label, list] of [
+        ['GET /api/accounts (disabled)', cipAccsDisabled],
+        ['GET /api/state (disabled)', cipStateAccsDisabled],
+      ]) {
+        assert.strictEqual(
+          list.some((a) => a.role === 'admin'),
+          false,
+          `${label}: Propietario must NOT see Distribuidores when Distribuidor creation is disabled`
+        );
+      }
+
+      const pwdBlockedWhileDisabled = await fetch(
+        `${baseUrl}/api/accounts/${encodeURIComponent(distUno.id)}/password`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            newPassword: 'BlockedWhileDisabled1!',
+            confirmNewPassword: 'BlockedWhileDisabled1!',
+          }),
+        }
+      );
+      assert.strictEqual(
+        pwdBlockedWhileDisabled.status,
+        403,
+        'Propietario MUST get 403 trying to edit Distribuidor password when Distribuidor creation is disabled'
+      );
+
+      // Enable leader-creation-auth for AdminCiprian -> unlocks Distribuidor visibility & password editing
+      const grantCipCreate = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/default/leader-creation-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: true }),
+        }
+      );
+      assert.strictEqual(grantCipCreate.status, 200);
+
+      // 1) Visibility check in GET /api/accounts & GET /api/state for AdminCiprian (Propietario) once enabled
       const [cipAccRes, cipStateRes] = await Promise.all([
         fetch(`${baseUrl}/api/accounts`, { headers: cipHeaders }),
         fetch(`${baseUrl}/api/state`, { headers: cipHeaders }),
@@ -1610,6 +1661,44 @@ describe('Propietario Rank, Prospect Reassignment & Leader Creation Authorizatio
             a.metadata?.targetAccountId === distDos.id
         ),
         'Expected critical security alert when Distribuidor attempts to change another Distribuidor password'
+      );
+
+      // 7) Revoking leader-creation-auth immediately revokes Distribuidor password editing & hides Distribuidores again
+      const revokeCipCreate = await fetch(
+        `${baseUrl}/api/ai-manager/accounts/default/leader-creation-auth`,
+        {
+          method: 'PATCH',
+          headers: aiHeaders,
+          body: JSON.stringify({ authorized: false }),
+        }
+      );
+      assert.strictEqual(revokeCipCreate.status, 200);
+
+      const postRevokeAccs = (
+        await (await fetch(`${baseUrl}/api/accounts`, { headers: cipHeaders })).json()
+      ).accounts;
+      assert.strictEqual(
+        postRevokeAccs.some((a) => a.role === 'admin'),
+        false,
+        'Distribuidores must be hidden again after revoking Distribuidor creation permission'
+      );
+
+      const postRevokePwd = await fetch(
+        `${baseUrl}/api/accounts/${encodeURIComponent(distUno.id)}/password`,
+        {
+          method: 'POST',
+          headers: cipHeaders,
+          body: JSON.stringify({
+            adminPassword: CIPRIAN_PASS,
+            newPassword: 'PostRevokeBlocked1!',
+            confirmNewPassword: 'PostRevokeBlocked1!',
+          }),
+        }
+      );
+      assert.strictEqual(
+        postRevokePwd.status,
+        403,
+        'Propietario must get 403 editing Distribuidor password after revoking permission'
       );
     });
   });

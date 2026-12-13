@@ -179,7 +179,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
   const [sSubmitting, setSSubmitting] = useState(false);
   const [sError, setSError] = useState<string | null>(null);
 
-  // AI Manager sees ALL accounts; Propietario sees self + supervised Distribuidores + own team (never other Propietarios, other org teams, or AI Manager); Distribuidor sees self + own team
+  // AI Manager sees ALL accounts; Propietario sees self + own team + supervised Distribuidores (ONLY when canCreateLeaders is enabled; never other Propietarios, other org teams, or AI Manager); Distribuidor sees self + own team
   const scopedAccounts = useMemo(
     () =>
       isAiManager
@@ -187,6 +187,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
         : accounts.filter((acc) => {
             if (acc.role === 'ai_manager') return false;
             if (isLiderRank && acc.role === 'admin') {
+              if (!canCreateLeaders) return false;
               return !acc.leaderAccountId || !currentUserId || acc.leaderAccountId === currentUserId;
             }
             if (acc.role !== 'admin' && acc.role !== 'lider') {
@@ -201,8 +202,14 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             }
             return false;
           }),
-    [accounts, isAiManager, isLiderRank, currentUserId, currentUsername]
+    [accounts, isAiManager, isLiderRank, canCreateLeaders, currentUserId, currentUsername]
   );
+
+  useEffect(() => {
+    if (isLiderRank && !canCreateLeaders && roleFilter === 'admin') {
+      setRoleFilter('all');
+    }
+  }, [isLiderRank, canCreateLeaders, roleFilter]);
 
   const activeLeaderAccounts = useMemo(
     () =>
@@ -286,8 +293,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
       setBanner({
         type: 'success',
         text: nextAuthorized
-          ? `${acc.displayName} ahora está autorizado para crear nuevas cuentas de Distribuidor.`
-          : `Se revocó el permiso de ${acc.displayName} para crear cuentas de Distribuidor.`,
+          ? `${acc.displayName} ahora está autorizado para crear Distribuidores y editar sus contraseñas.`
+          : `Se deshabilitó el permiso de ${acc.displayName} para crear Distribuidores y editar sus contraseñas.`,
       });
     } catch (err) {
       setBanner({
@@ -878,7 +885,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                   : isLiderRank
                     ? `Cada Vendedor / Embajador tiene su Tag único sincronizado con Estudio QR y Métricas. ${
                         canCreateLeaders
-                          ? 'Además, cuentas con autorización activa del AI Manager para crear nuevos Distribuidores.'
+                          ? 'Además, puedes crear Distribuidores y gestionar sus contraseñas con tu clave de Propietario.'
                           : 'Crear, editar o eliminar cuentas de equipo se autoriza con tu contraseña de Propietario.'
                       } (${adminLabel}).`
                     : `Cada Vendedor / Embajador tiene su Tag único sincronizado con Estudio QR y Métricas. Crear, editar o eliminar cuentas de equipo se autoriza con tu contraseña (${adminLabel}).`}
@@ -1261,6 +1268,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           )}
                         </>
                       ) : isLiderRank &&
+                        canCreateLeaders &&
                         isAdminAcc &&
                         !isSelf &&
                         (!acc.leaderAccountId ||
@@ -1290,13 +1298,13 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                           {isLiderAcc && canCreateLeaders && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-0.5 text-[10.5px] font-bold text-[#6D28D9]">
                               <ShieldCheck className="h-3 w-3 shrink-0" />
-                              Autorizado para crear Distribuidores
+                              Distribuidores y claves habilitados
                             </span>
                           )}
                           {isLiderAcc && liderCrossTransferAuthorized && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/45 bg-gradient-to-r from-violet-500/15 to-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-700">
                               <ArrowRightLeft className="h-3 w-3 shrink-0 text-[#7C3AED]" />
-                              Autorizado para pasar leads entre Distribuidores
+                              Traspaso entre Distribuidores habilitado
                             </span>
                           )}
                         </div>
@@ -1311,7 +1319,7 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B21B6]">
                             <Crown className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
-                            <span>Autorizar crear Distribuidores</span>
+                            <span>Crear Distribuidores y editar sus claves</span>
                           </span>
                           <span
                             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
@@ -1326,8 +1334,8 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                               }`}
                             />
                             {liderAuthorized
-                              ? 'Autorizado para crear Distribuidores'
-                              : 'Creación de Distribuidores bloqueada'}
+                              ? 'Habilitado (crear y cambiar claves)'
+                              : 'Deshabilitado'}
                           </span>
                         </div>
 
@@ -1484,10 +1492,12 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
             </p>
             <p className="text-[11px] sm:text-xs text-[#6E5341] mt-0.5">
               {isAiManager
-                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA, autorizar creación de Distribuidores, traspaso entre Distribuidores y revocar sesiones activas en 1 clic.'
-                : isLiderRank
-                  ? 'Puedes cambiar la contraseña de tus Distribuidores y equipo confirmando con tu propia contraseña de Propietario; tu propia clave y PIN 2FA solo los gestiona el AI Manager.'
-                  : `Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de ${currentRoleLabel}.`}
+                ? 'Usa Centro AI para rotar contraseñas, PINs 2FA, habilitar gestión de Distribuidores, traspaso entre Distribuidores y revocar sesiones activas en 1 clic.'
+                : isLiderRank && canCreateLeaders
+                  ? 'Puedes cambiar la contraseña de tus Distribuidores confirmando con tu contraseña de Propietario; tu propia clave y PIN 2FA solo los gestiona el AI Manager.'
+                  : isLiderRank
+                    ? 'Por política de seguridad institucional, tu propia contraseña y PIN 2FA solo los gestiona el AI Manager.'
+                    : `Por política de seguridad institucional, solo el AI Manager puede modificar credenciales de ${currentRoleLabel}.`}
             </p>
           </div>
         </div>
@@ -1558,31 +1568,26 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
 
               <div
                 className={`grid grid-cols-1 ${
-                  isAiManager ? 'sm:grid-cols-2' : isLiderRank ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                  isAiManager
+                    ? 'sm:grid-cols-2'
+                    : isLiderRank && canCreateLeaders
+                      ? 'sm:grid-cols-3'
+                      : 'sm:grid-cols-2'
                 } gap-2`}
               >
                 {(isAiManager
                   ? (['lider', 'admin', 'vendedor', 'telemarketing'] as const)
-                  : isLiderRank
+                  : isLiderRank && canCreateLeaders
                     ? (['vendedor', 'telemarketing', 'admin'] as const)
                     : (['vendedor', 'telemarketing'] as const)
                 ).map((roleOption) => {
                   const optTheme = getRoleTheme(roleOption);
                   const selected = cRole === roleOption;
-                  const isLockedLiderOption =
-                    roleOption === 'admin' && isLiderRank && !canCreateLeaders;
                   return (
                     <button
                       key={roleOption}
                       type="button"
-                      disabled={isLockedLiderOption}
-                      title={
-                        isLockedLiderOption
-                          ? 'Requiere autorización previa del AI Manager'
-                          : undefined
-                      }
                       onClick={() => {
-                        if (isLockedLiderOption) return;
                         setCRole(roleOption);
                         setCError(null);
                         if (isAiManager) {
@@ -1594,30 +1599,21 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                         }
                       }}
                       style={{
-                        borderColor: isLockedLiderOption
-                          ? undefined
-                          : selected
-                            ? optTheme.primary
-                            : optTheme.borderTint,
-                        boxShadow:
-                          selected && !isLockedLiderOption
-                            ? `0 8px 22px -10px ${optTheme.glowRgba}`
-                            : undefined,
+                        borderColor: selected ? optTheme.primary : optTheme.borderTint,
+                        boxShadow: selected
+                          ? `0 8px 22px -10px ${optTheme.glowRgba}`
+                          : undefined,
                       }}
-                      className={`flex items-center gap-2 rounded-2xl border p-2.5 text-left transition-all min-w-0 ${
-                        isLockedLiderOption
-                          ? 'border-violet-300/60 bg-slate-100/75 opacity-70 cursor-not-allowed'
-                          : selected
-                            ? 'bg-white ring-1 cursor-pointer'
-                            : 'bg-white/60 hover:bg-white/85 opacity-85 hover:opacity-100 cursor-pointer'
+                      className={`flex items-center gap-2 rounded-2xl border p-2.5 text-left transition-all min-w-0 cursor-pointer ${
+                        selected
+                          ? 'bg-white ring-1'
+                          : 'bg-white/60 hover:bg-white/85 opacity-85 hover:opacity-100'
                       }`}
                     >
                       <RoleSymbolSvg
                         role={roleOption}
-                        className={`h-8 w-8 sm:h-9 sm:w-9 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)] ${
-                          isLockedLiderOption ? 'grayscale-[35%]' : ''
-                        }`}
-                        animated={selected && !isLockedLiderOption}
+                        className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)]"
+                        animated={selected}
                       />
                       <div className="min-w-0 flex-1">
                         <span
@@ -1634,36 +1630,21 @@ export const AccountsManagerPanel: React.FC<AccountsManagerPanelProps> = ({
                                 : 'Telemarketing'}
                         </span>
                         <span className="block text-[10px] font-medium text-[#6E5341] truncate mt-0.5">
-                          {isLockedLiderOption ? 'Bloqueado por AI Manager' : optTheme.codename}
+                          {optTheme.codename}
                         </span>
                       </div>
-                      {isLockedLiderOption ? (
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 border border-violet-300 text-[#6D28D9]">
-                          <Lock className="h-3 w-3" />
+                      {selected && (
+                        <span
+                          className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full text-white"
+                          style={{ backgroundColor: optTheme.primary }}
+                        >
+                          <Check className="h-3 w-3" />
                         </span>
-                      ) : (
-                        selected && (
-                          <span
-                            className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full text-white"
-                            style={{ backgroundColor: optTheme.primary }}
-                          >
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )
                       )}
                     </button>
                   );
                 })}
               </div>
-
-              {isLiderRank && !canCreateLeaders && (
-                <div className="flex items-start gap-2 rounded-xl border border-violet-300/70 bg-violet-50/75 px-3 py-2 text-[11px] font-semibold text-[#5B21B6]">
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#7C3AED] mt-0.5" />
-                  <span>
-                    La opción <strong>Distribuidor</strong> está bloqueada: <strong>Requiere autorización previa del AI Manager</strong>.
-                  </span>
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

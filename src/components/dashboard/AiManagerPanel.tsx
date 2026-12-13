@@ -1062,8 +1062,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       showToast(
         'success',
         nextAuthorized
-          ? `${acc.displayName} autorizado para crear nuevas cuentas de Distribuidor.`
-          : `Permiso de creación de Distribuidores bloqueado para ${acc.displayName}.`
+          ? `${acc.displayName} autorizado para crear Distribuidores y editar sus contraseñas.`
+          : `Permiso de crear Distribuidores y editar sus contraseñas deshabilitado para ${acc.displayName}.`
       );
     } catch (err) {
       showToast(
@@ -1880,7 +1880,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <Crown className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
                                     <span className="text-[11.5px] font-bold text-[#22150E]">
-                                      Autorizar crear Distribuidores
+                                      Crear Distribuidores y editar sus claves
                                     </span>
                                   </div>
                                   <span
@@ -1896,8 +1896,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                       }`}
                                     />
                                     {isAuthorizedCreator
-                                      ? 'Autorizado para crear Distribuidores'
-                                      : 'Creación de Distribuidores bloqueada'}
+                                      ? 'Habilitado (crear y cambiar claves)'
+                                      : 'Deshabilitado'}
                                   </span>
                                 </div>
 

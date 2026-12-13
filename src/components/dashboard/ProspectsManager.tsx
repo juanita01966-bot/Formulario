@@ -5915,21 +5915,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         </>
                       ) : (
                         <>
-                          <div className="space-y-2 pb-2 border-b border-violet-300/45">
-                            <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
-                              <span className="font-semibold text-violet-800 shrink-0">
-                                Organización asignada:
-                              </span>
-                              <span className="font-bold text-violet-900 truncate min-w-0">
-                                {currentUser?.displayName || currentUser?.username || 'Tu equipo'}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 rounded-xl border border-[#DFCBB3]/85 bg-[#FAF3E8]/75 px-2.5 py-1.5 text-[11px] font-medium text-[#6E5341]">
-                              <Lock className="h-3.5 w-3.5 shrink-0 text-[#7B5D4A]" />
-                              <span className="min-w-0 break-words">
-                                Traspaso entre Distribuidores deshabilitado por AI Manager
-                              </span>
-                            </div>
+                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-violet-300/45 text-[11px] min-w-0">
+                            <span className="font-semibold text-violet-800 shrink-0">
+                              Organización asignada:
+                            </span>
+                            <span className="font-bold text-violet-900 truncate min-w-0">
+                              {currentUser?.displayName || currentUser?.username || 'Tu equipo'}
+                            </span>
                           </div>
 
                           <div className="space-y-1 min-w-0">
