@@ -36,6 +36,8 @@ const BUNDLED_DEFAULT_STORE = {
       clientGuardEnabled: true,
       authorizedLeaderCreatorIds: [],
       authorizedCrossDistribuidorTransferIds: [],
+      rapidLeadBypassAccountIds: [],
+      rapidLeadBypassDisabledAccountIds: [],
     },
   },
   gifts: [
@@ -235,6 +237,8 @@ const DEFAULT_PROCESS_CONTROLS = {
   authorizedLeaderCreatorIds: [],
   authorizedCrossDistribuidorTransferIds: [],
   demotedFromLiderIds: [],
+  rapidLeadBypassAccountIds: [],
+  rapidLeadBypassDisabledAccountIds: [],
 };
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
 const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
@@ -364,6 +368,7 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'event_deleted',
   'leader_reassigned',
   'order_verified',
+  'rapid_lead_bypass_updated',
 ]);
 const VALID_ACTIVITY_CATEGORIES = new Set([
   'leads',
@@ -1832,6 +1837,15 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     input.demotedFromLiderIds,
     base.demotedFromLiderIds ?? DEFAULT_PROCESS_CONTROLS.demotedFromLiderIds
   );
+  const rapidLeadBypassAccountIds = sanitizeStringIdList(
+    input.rapidLeadBypassAccountIds,
+    base.rapidLeadBypassAccountIds ?? DEFAULT_PROCESS_CONTROLS.rapidLeadBypassAccountIds
+  );
+  const rapidLeadBypassDisabledAccountIds = sanitizeStringIdList(
+    input.rapidLeadBypassDisabledAccountIds,
+    base.rapidLeadBypassDisabledAccountIds ??
+      DEFAULT_PROCESS_CONTROLS.rapidLeadBypassDisabledAccountIds
+  );
   syncMemoryDemotedFromLiderIds(demotedFromLiderIds);
 
   return {
@@ -1845,6 +1859,8 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     authorizedLeaderCreatorIds,
     authorizedCrossDistribuidorTransferIds,
     demotedFromLiderIds,
+    rapidLeadBypassAccountIds,
+    rapidLeadBypassDisabledAccountIds,
   };
 }
 
@@ -1874,6 +1890,8 @@ function sanitizeProcessControlsForRole(processControls, session) {
         ? [uid]
         : [],
       demotedFromLiderIds: [],
+      rapidLeadBypassAccountIds: [],
+      rapidLeadBypassDisabledAccountIds: [],
     };
   }
   return {
@@ -1881,6 +1899,8 @@ function sanitizeProcessControlsForRole(processControls, session) {
     authorizedLeaderCreatorIds: [],
     authorizedCrossDistribuidorTransferIds: [],
     demotedFromLiderIds: [],
+    rapidLeadBypassAccountIds: [],
+    rapidLeadBypassDisabledAccountIds: [],
   };
 }
 
@@ -2820,13 +2840,99 @@ function getAuthorizedCrossDistribuidorTransferIds(store) {
   return controls.authorizedCrossDistribuidorTransferIds || [];
 }
 
+const RAPID_LEAD_BYPASS_ALERT_CODES = new Set(['same_device_multi_lead', 'velocity_ip_burst']);
+const DEFAULT_RAPID_LEAD_BYPASS_RE = /(?:^|[^a-z0-9])(kevin|karen)(?:$|[^a-z0-9])/;
+
+function normalizeRapidLeadBypassMatchToken(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function isDefaultRapidLeadBypassVendedorAccount(account) {
+  if (!account || typeof account !== 'object' || account.role !== 'vendedor') {
+    return false;
+  }
+  const fields = [account.username, account.displayName, account.tag];
+  for (const field of fields) {
+    const norm = normalizeRapidLeadBypassMatchToken(field);
+    if (!norm) continue;
+    if (
+      DEFAULT_RAPID_LEAD_BYPASS_RE.test(norm) ||
+      norm.includes('kevin') ||
+      norm.includes('karen')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isVendedorRapidLeadBypassEnabled(account, processControls = DEFAULT_PROCESS_CONTROLS) {
+  if (!account || typeof account !== 'object' || account.role !== 'vendedor') {
+    return false;
+  }
+  const disabledIds = Array.isArray(processControls?.rapidLeadBypassDisabledAccountIds)
+    ? processControls.rapidLeadBypassDisabledAccountIds
+    : [];
+  const enabledIds = Array.isArray(processControls?.rapidLeadBypassAccountIds)
+    ? processControls.rapidLeadBypassAccountIds
+    : [];
+  if (account.id && disabledIds.includes(account.id)) {
+    return false;
+  }
+  if (account.id && enabledIds.includes(account.id)) {
+    return true;
+  }
+  return isDefaultRapidLeadBypassVendedorAccount(account);
+}
+
+function resolveRapidLeadBypassVendedor({
+  session = null,
+  matchedVendedor = null,
+  resolvedOwnerVendedorAccountId = null,
+  accounts = [],
+  processControls = DEFAULT_PROCESS_CONTROLS,
+} = {}) {
+  const accList = Array.isArray(accounts) ? accounts : [];
+  const findById = (id) =>
+    typeof id === 'string' && id.trim() ? accList.find((a) => a && a.id === id.trim()) || null : null;
+
+  if (session && session.role === 'vendedor' && session.userId) {
+    const sessionAcc = findById(session.userId) || {
+      id: session.userId,
+      role: 'vendedor',
+      username: session.user || session.username || '',
+      displayName: session.displayName || '',
+      tag: session.tag || '',
+    };
+    if (isVendedorRapidLeadBypassEnabled(sessionAcc, processControls)) {
+      return sessionAcc;
+    }
+  }
+  if (matchedVendedor && isVendedorRapidLeadBypassEnabled(matchedVendedor, processControls)) {
+    return matchedVendedor;
+  }
+  if (resolvedOwnerVendedorAccountId) {
+    const ownerAcc = findById(resolvedOwnerVendedorAccountId);
+    if (ownerAcc && isVendedorRapidLeadBypassEnabled(ownerAcc, processControls)) {
+      return ownerAcc;
+    }
+  }
+  return null;
+}
+
 function sanitizeAccountForClient(
   account,
   referrers = [],
   allAccounts = [],
   authorizedLeaderCreatorIds = [],
   authorizedCrossDistribuidorTransferIds = [],
-  lookupIndex = null
+  lookupIndex = null,
+  options = null
 ) {
   let linkedRef = null;
   if (lookupIndex) {
@@ -2865,6 +2971,7 @@ function sanitizeAccountForClient(
       Array.isArray(authorizedCrossDistribuidorTransferIds) &&
       authorizedCrossDistribuidorTransferIds.includes(account.id)
   );
+  const includeAiManagerFields = Boolean(options && options.includeAiManagerFields === true);
   return {
     id: account.id,
     username: account.username,
@@ -2878,6 +2985,14 @@ function sanitizeAccountForClient(
     hasPin: Boolean(account.pinHash),
     canCreateLeaders,
     canTransferBetweenDistribuidores,
+    ...(includeAiManagerFields
+      ? {
+          rapidLeadAlertBypass: isVendedorRapidLeadBypassEnabled(
+            account,
+            options.processControls || DEFAULT_PROCESS_CONTROLS
+          ),
+        }
+      : {}),
     tokenVersion: account.tokenVersion || 1,
     referrerId: linkedRef ? linkedRef.id : null,
     createdAt: account.createdAt,
@@ -4494,6 +4609,121 @@ function markSecurityAlertHiddenFromLeader(alert, { nowIso, actorName, actorId, 
   });
 }
 
+function resolveSecurityAlertVendedorAccount(alert, accounts = [], store = null, lookupIndex = null) {
+  if (!alert || typeof alert !== 'object') return null;
+
+  const findAccountById = (id) => {
+    if (!id || typeof id !== 'string') return null;
+    const clean = id.trim();
+    if (!clean) return null;
+    if (lookupIndex?.accountsById) return lookupIndex.accountsById.get(clean) || null;
+    return Array.isArray(accounts) ? accounts.find((a) => a && a.id === clean) || null : null;
+  };
+
+  const findVendedorByTag = (tag) => {
+    const normTag = normalizeReferralCode(tag);
+    if (!normTag) return null;
+    if (lookupIndex?.vendedorByTag) return lookupIndex.vendedorByTag.get(normTag) || null;
+    return Array.isArray(accounts)
+      ? accounts.find((a) => a && a.role === 'vendedor' && normalizeReferralCode(a.tag) === normTag) || null
+      : null;
+  };
+
+  if (alert.metadata && typeof alert.metadata === 'object' && alert.metadata.bypassVendedorId) {
+    const byMetaId = findAccountById(alert.metadata.bypassVendedorId);
+    if (byMetaId && byMetaId.role === 'vendedor') return byMetaId;
+  }
+
+  if (alert.leadId) {
+    const lead = lookupIndex?.leadsById
+      ? lookupIndex.leadsById.get(alert.leadId) || null
+      : store && Array.isArray(store.leads)
+        ? store.leads.find((l) => l && l.id === alert.leadId) || null
+        : null;
+    if (lead) {
+      if (lead.ownerVendedorAccountId) {
+        const ownerAcc = findAccountById(lead.ownerVendedorAccountId);
+        if (ownerAcc && ownerAcc.role === 'vendedor') return ownerAcc;
+      }
+      if (lead.referrerId) {
+        const ref = lookupIndex?.referrersById
+          ? lookupIndex.referrersById.get(lead.referrerId) || null
+          : store && Array.isArray(store.referrers)
+            ? store.referrers.find((r) => r && r.id === lead.referrerId) || null
+            : null;
+        if (ref) {
+          const refVendId = ref.partnerType === 'embajador' ? ref.ownerVendedorAccountId : ref.accountId;
+          const refVend = findAccountById(refVendId);
+          if (refVend && refVend.role === 'vendedor') return refVend;
+          const byRefCode = findVendedorByTag(ref.code);
+          if (byRefCode) return byRefCode;
+        }
+      }
+      if (lead.referralCode) {
+        const byLeadRef = findVendedorByTag(lead.referralCode);
+        if (byLeadRef) return byLeadRef;
+      }
+    }
+  }
+
+  if (alert.referralCode) {
+    const normCode = normalizeReferralCode(alert.referralCode);
+    const ref = normCode
+      ? lookupIndex?.referrersByCode
+        ? lookupIndex.referrersByCode.get(normCode) || null
+        : store && Array.isArray(store.referrers)
+          ? store.referrers.find((r) => r && normalizeReferralCode(r.code) === normCode) || null
+          : null
+      : null;
+    if (ref) {
+      const refVendId = ref.partnerType === 'embajador' ? ref.ownerVendedorAccountId : ref.accountId;
+      const refVend = findAccountById(refVendId);
+      if (refVend && refVend.role === 'vendedor') return refVend;
+    }
+    const byAlertRef = findVendedorByTag(alert.referralCode);
+    if (byAlertRef) return byAlertRef;
+  }
+
+  if (alert.actorTag) {
+    const byActorTag = findVendedorByTag(alert.actorTag);
+    if (byActorTag) return byActorTag;
+  }
+
+  if (alert.actorName) {
+    const cleanName = String(alert.actorName).trim().toLowerCase();
+    if (cleanName) {
+      const acc = lookupIndex?.accountByName ? lookupIndex.accountByName.get(cleanName) || null : null;
+      if (acc && acc.role === 'vendedor') return acc;
+      const vendAcc = Array.isArray(accounts)
+        ? accounts.find(
+            (a) =>
+              a &&
+              a.role === 'vendedor' &&
+              (String(a.username || '').trim().toLowerCase() === cleanName ||
+                String(a.displayName || '').trim().toLowerCase() === cleanName)
+          ) || null
+        : null;
+      if (vendAcc) return vendAcc;
+    }
+  }
+
+  return null;
+}
+
+function isRapidLeadBypassHiddenAlert(alert, accounts = [], store = null, lookupIndex = null) {
+  if (!alert || typeof alert !== 'object') return false;
+  if (alert.metadata && typeof alert.metadata === 'object' && alert.metadata.rapidLeadBypass === true) {
+    return true;
+  }
+  if (!RAPID_LEAD_BYPASS_ALERT_CODES.has(alert.code)) {
+    return false;
+  }
+  const vendedorAcc = resolveSecurityAlertVendedorAccount(alert, accounts, store, lookupIndex);
+  if (!vendedorAcc) return false;
+  const processControls = store?.settings?.processControls || DEFAULT_PROCESS_CONTROLS;
+  return isVendedorRapidLeadBypassEnabled(vendedorAcc, processControls);
+}
+
 function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store = null, lookupIndex = null) {
   const list = Array.isArray(alerts) ? alerts : [];
   const isSessionObj = sessionOrRole && typeof sessionOrRole === 'object';
@@ -4513,10 +4743,13 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
           events: store?.events || [],
         })
       : null);
+  const nonBypassedAlerts = nonAiAlerts.filter(
+    (alert) => !isRapidLeadBypassHiddenAlert(alert, accounts, store, idx)
+  );
   if (isSessionObj && normalizedRole === 'lider' && sessionOrRole.userId) {
     const propietarioId = String(sessionOrRole.userId);
     const subordinateDistIds = getSubordinateDistribuidorIds(propietarioId, accounts);
-    return nonAiAlerts.filter((alert) => {
+    return nonBypassedAlerts.filter((alert) => {
       const alertLeaderId = getEffectiveSecurityAlertLeaderId(alert, accounts, store, idx);
       if (alertLeaderId === propietarioId) {
         // Own alerts respect this Propietario's own soft-hide (still preserved forensically for AI Manager)
@@ -4524,13 +4757,14 @@ function filterSecurityAlertsForRole(alerts, sessionOrRole, accounts = [], store
       }
       // Forensic supervision: Propietario sees ALL alerts of their subordinate Distribuidores,
       // EVEN IF the Distribuidor deleted/cleared/soft-hid them!
+      // (Rapid-lead bypass alerts remain strictly hidden from Propietarios and visible only to AI Manager.)
       if (alertLeaderId && subordinateDistIds.has(alertLeaderId)) {
         return true;
       }
       return false;
     });
   }
-  const visibleToLeader = nonAiAlerts.filter((alert) => !isHiddenFromLeaderSecurityAlert(alert));
+  const visibleToLeader = nonBypassedAlerts.filter((alert) => !isHiddenFromLeaderSecurityAlert(alert));
   if (isSessionObj && isOrgLeaderRole(normalizedRole) && sessionOrRole.userId) {
     const leaderId = String(sessionOrRole.userId);
     return visibleToLeader.filter(
@@ -6407,7 +6641,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
           accounts,
           authorizedLeaderCreatorIds,
           authorizedCrossDistribuidorTransferIds,
-          enrichedIndex
+          enrichedIndex,
+          { includeAiManagerFields: true, processControls }
         )
       ),
       visitLog: normalizedVisitLog,
@@ -7465,7 +7700,11 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
         store.referrers || [],
         updatedAccounts,
         getAuthorizedLeaderCreatorIds(store),
-        getAuthorizedCrossDistribuidorTransferIds(store)
+        getAuthorizedCrossDistribuidorTransferIds(store),
+        null,
+        session?.role === 'ai_manager'
+          ? { includeAiManagerFields: true, processControls: store.settings?.processControls }
+          : null
       );
 
       return res.json({
@@ -7649,6 +7888,16 @@ async function handleGetAccounts(req, res) {
       authCreatorIds
     );
     const lookupIndex = buildLookupIndex({ accounts, referrers: store.referrers || [] });
+    const accountSanitizeOptions =
+      req.dsbSession?.role === 'ai_manager'
+        ? {
+            includeAiManagerFields: true,
+            processControls: sanitizeProcessControls(
+              store.settings?.processControls,
+              DEFAULT_PROCESS_CONTROLS
+            ),
+          }
+        : null;
     return res.json({
       ok: true,
       accounts: visibleAccounts.map((a) =>
@@ -7658,7 +7907,8 @@ async function handleGetAccounts(req, res) {
           accounts,
           authCreatorIds,
           authCrossDistIds,
-          lookupIndex
+          lookupIndex,
+          accountSanitizeOptions
         )
       ),
     });
@@ -8031,7 +8281,14 @@ async function handleCreateAccount(req, res) {
           updatedStore.referrers,
           updatedAccounts,
           authCreatorIds,
-          authCrossDistIds
+          authCrossDistIds,
+          null,
+          req.dsbSession?.role === 'ai_manager'
+            ? {
+                includeAiManagerFields: true,
+                processControls: updatedStore.settings?.processControls,
+              }
+            : null
         ),
         referrer: syncedReferrer,
         accounts: sanitizedState.accounts,
@@ -8318,7 +8575,14 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
           updatedStore.referrers,
           updatedAccounts,
           getAuthorizedLeaderCreatorIds(updatedStore),
-          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore),
+          null,
+          req.dsbSession?.role === 'ai_manager'
+            ? {
+                includeAiManagerFields: true,
+                processControls: updatedStore.settings?.processControls,
+              }
+            : null
         ),
         accounts: sanitizedState.accounts,
         state: sanitizedState,
@@ -8704,7 +8968,11 @@ app.post('/api/accounts/:id/password', requireAdminRole, async (req, res) => {
           store.referrers,
           accounts,
           getAuthorizedLeaderCreatorIds(store),
-          getAuthorizedCrossDistribuidorTransferIds(store)
+          getAuthorizedCrossDistribuidorTransferIds(store),
+          null,
+          req.dsbSession?.role === 'ai_manager'
+            ? { includeAiManagerFields: true, processControls: store.settings?.processControls }
+            : null
         ),
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
         message: 'Contraseña actualizada correctamente.',
@@ -8838,7 +9106,9 @@ app.post('/api/accounts/:id/admin-password', requireAiManagerForAdminCreds, asyn
           store.referrers,
           accounts,
           getAuthorizedLeaderCreatorIds(store),
-          getAuthorizedCrossDistribuidorTransferIds(store)
+          getAuthorizedCrossDistribuidorTransferIds(store),
+          null,
+          { includeAiManagerFields: true, processControls: store.settings?.processControls }
         ),
       });
     } catch (err) {
@@ -9920,6 +10190,38 @@ app.post('/api/leads', async (req, res) => {
       };
 
       const fraudAlertsToRecord = [];
+      const currentProcessControls = sanitizeProcessControls(
+        store.settings?.processControls,
+        DEFAULT_PROCESS_CONTROLS
+      );
+      const effectiveMatchedVendedor =
+        matchedVendedor ||
+        (matchedPartner &&
+        matchedPartner.partnerType !== 'embajador' &&
+        !resolvedOwnerVendedorAccountId &&
+        matchedPartner.code
+          ? accounts.find(
+              (a) =>
+                a &&
+                a.role === 'vendedor' &&
+                normalizeReferralCode(a.tag) === normalizeReferralCode(matchedPartner.code)
+            ) || null
+          : null);
+      const bypassVendedor = resolveRapidLeadBypassVendedor({
+        session,
+        matchedVendedor: effectiveMatchedVendedor,
+        resolvedOwnerVendedorAccountId,
+        accounts,
+        processControls: currentProcessControls,
+      });
+      const rapidLeadBypassMeta = bypassVendedor
+        ? {
+            rapidLeadBypass: true,
+            hiddenFromLeader: true,
+            bypassVendedorId: bypassVendedor.id,
+            bypassVendedorName: bypassVendedor.displayName || bypassVendedor.username,
+          }
+        : {};
 
       if (suspiciousCheck.suspicious) {
         fraudAlertsToRecord.push({
@@ -9935,6 +10237,7 @@ app.post('/api/leads', async (req, res) => {
             actorRole,
             actorName: isAuthed ? session.displayName || session.user : newLead.name,
             actorTag: isAuthed ? session.tag || null : newLead.referralCode || null,
+            leaderAccountId: resolvedLeaderAccountId ?? null,
             leadId: newLead.id,
             leadName: newLead.name,
             claimCode: newLead.claimCode,
@@ -9970,6 +10273,7 @@ app.post('/api/leads', async (req, res) => {
               actorRole,
               actorName: isAuthed ? session.displayName || session.user : newLead.name,
               actorTag: isAuthed ? session.tag || null : newLead.referralCode || null,
+              leaderAccountId: resolvedLeaderAccountId ?? null,
               leadId: newLead.id,
               leadName: newLead.name,
               claimCode: newLead.claimCode,
@@ -9980,6 +10284,7 @@ app.post('/api/leads', async (req, res) => {
                 visitorId: cleanVisitorId,
                 leadsIn24h: deviceEntries.length,
                 previousLeadId: deviceEntries[deviceEntries.length - 2]?.leadId ?? null,
+                ...rapidLeadBypassMeta,
               },
             },
             options: {
@@ -10009,6 +10314,7 @@ app.post('/api/leads', async (req, res) => {
               actorRole,
               actorName: isAuthed ? session.displayName || session.user : newLead.name,
               actorTag: isAuthed ? session.tag || null : newLead.referralCode || null,
+              leaderAccountId: resolvedLeaderAccountId ?? null,
               leadId: newLead.id,
               leadName: newLead.name,
               claimCode: newLead.claimCode,
@@ -10019,6 +10325,7 @@ app.post('/api/leads', async (req, res) => {
                 leadsIn30m: ipEntries.length,
                 windowMinutes: 30,
                 visitorId: cleanVisitorId ?? null,
+                ...rapidLeadBypassMeta,
               },
             },
             options: {
@@ -15721,7 +16028,11 @@ app.patch('/api/security/alerts/:id', requireAdminRole, async (req, res) => {
 
       const existing = currentAlerts[index];
       if (req.dsbSession?.role !== 'ai_manager') {
-        if (isAiManagerHiddenSecurityAlert(existing) || isHiddenFromLeaderSecurityAlert(existing)) {
+        if (
+          isAiManagerHiddenSecurityAlert(existing) ||
+          isHiddenFromLeaderSecurityAlert(existing) ||
+          isRapidLeadBypassHiddenAlert(existing, accounts, store)
+        ) {
           return res.status(404).json({ error: 'Alerta de seguridad no encontrada.' });
         }
         const alertLeaderId = getEffectiveSecurityAlertLeaderId(existing, accounts, store);
@@ -15857,7 +16168,13 @@ app.post('/api/security/alerts/bulk-status', requireAdminRole, async (req, res) 
       const leaderScopeId = !isAiManager && req.dsbSession?.userId ? String(req.dsbSession.userId) : null;
       const alertInScope = (item) => {
         if (!leaderScopeId) return true;
-        if (isAiManagerHiddenSecurityAlert(item) || isHiddenFromLeaderSecurityAlert(item)) return false;
+        if (
+          isAiManagerHiddenSecurityAlert(item) ||
+          isHiddenFromLeaderSecurityAlert(item) ||
+          isRapidLeadBypassHiddenAlert(item, accounts, store)
+        ) {
+          return false;
+        }
         return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
       };
       const affectedAlerts = [];
@@ -16040,7 +16357,13 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
 
       const alertInScope = (item) => {
         if (!leaderScopeId) return true;
-        if (isAiManagerHiddenSecurityAlert(item) || isHiddenFromLeaderSecurityAlert(item)) return false;
+        if (
+          isAiManagerHiddenSecurityAlert(item) ||
+          isHiddenFromLeaderSecurityAlert(item) ||
+          isRapidLeadBypassHiddenAlert(item, accounts, store)
+        ) {
+          return false;
+        }
         return getEffectiveSecurityAlertLeaderId(item, accounts, store) === leaderScopeId;
       };
 
@@ -16737,7 +17060,9 @@ async function handleAiManagerUpdateAccountCredentials(req, res) {
           updatedStore.referrers,
           updatedAccounts,
           getAuthorizedLeaderCreatorIds(updatedStore),
-          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore),
+          null,
+          { includeAiManagerFields: true, processControls: updatedStore.settings?.processControls }
         ),
         state: sanitizedState,
         ...(freshSessionToken ? { sessionToken: freshSessionToken } : {}),
@@ -16859,7 +17184,9 @@ app.post('/api/ai-manager/accounts/:id/revoke-sessions', requireAiManagerRole, a
           updatedStore.referrers,
           updatedAccounts,
           getAuthorizedLeaderCreatorIds(updatedStore),
-          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore),
+          null,
+          { includeAiManagerFields: true, processControls: updatedStore.settings?.processControls }
         ),
         state: sanitizedState,
         message: `Sesiones activas de @${nextAccount.username} revocadas inmediatamente.`,
@@ -16950,7 +17277,8 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
           accounts,
           processControls.authorizedLeaderCreatorIds,
           processControls.authorizedCrossDistribuidorTransferIds,
-          backupLookupIndex
+          backupLookupIndex,
+          { includeAiManagerFields: true, processControls }
         )
       ),
     });
@@ -18121,7 +18449,9 @@ app.patch('/api/ai-manager/accounts/:id/leader', requireAiManagerRole, async (re
           updatedStore.referrers,
           updatedAccounts,
           getAuthorizedLeaderCreatorIds(updatedStore),
-          getAuthorizedCrossDistribuidorTransferIds(updatedStore)
+          getAuthorizedCrossDistribuidorTransferIds(updatedStore),
+          null,
+          { includeAiManagerFields: true, processControls: updatedStore.settings?.processControls }
         ),
         movedReferrersCount,
         movedLeadsCount,
@@ -18825,7 +19155,9 @@ app.patch(
             updatedStore.referrers || [],
             accounts,
             nextControls.authorizedLeaderCreatorIds,
-            nextControls.authorizedCrossDistribuidorTransferIds
+            nextControls.authorizedCrossDistribuidorTransferIds,
+            null,
+            { includeAiManagerFields: true, processControls: nextControls }
           );
           return res.json({
             ok: true,
@@ -18847,7 +19179,9 @@ app.patch(
           store.referrers || [],
           accounts,
           nextControls.authorizedLeaderCreatorIds,
-          nextControls.authorizedCrossDistribuidorTransferIds
+          nextControls.authorizedCrossDistribuidorTransferIds,
+          null,
+          { includeAiManagerFields: true, processControls: nextControls }
         );
         return res.json({
           ok: true,
@@ -18965,7 +19299,9 @@ app.patch(
             updatedStore.referrers || [],
             accounts,
             nextControls.authorizedLeaderCreatorIds,
-            nextControls.authorizedCrossDistribuidorTransferIds
+            nextControls.authorizedCrossDistribuidorTransferIds,
+            null,
+            { includeAiManagerFields: true, processControls: nextControls }
           );
           return res.json({
             ok: true,
@@ -18988,7 +19324,9 @@ app.patch(
           store.referrers || [],
           accounts,
           nextControls.authorizedLeaderCreatorIds,
-          nextControls.authorizedCrossDistribuidorTransferIds
+          nextControls.authorizedCrossDistribuidorTransferIds,
+          null,
+          { includeAiManagerFields: true, processControls: nextControls }
         );
         return res.json({
           ok: true,
@@ -19048,7 +19386,9 @@ app.patch(
             store.referrers || [],
             accounts,
             prevControls.authorizedLeaderCreatorIds,
-            prevControls.authorizedCrossDistribuidorTransferIds
+            prevControls.authorizedCrossDistribuidorTransferIds,
+            null,
+            { includeAiManagerFields: true, processControls: prevControls }
           );
           return res.json({
             ok: true,
@@ -19179,7 +19519,9 @@ app.patch(
             updatedStore.referrers || [],
             updatedAccounts,
             nextControls.authorizedLeaderCreatorIds,
-            nextControls.authorizedCrossDistribuidorTransferIds
+            nextControls.authorizedCrossDistribuidorTransferIds,
+            null,
+            { includeAiManagerFields: true, processControls: nextControls }
           );
           return res.json({
             ok: true,
@@ -19220,7 +19562,9 @@ app.patch(
           store.referrers || [],
           updatedAccounts,
           nextControls.authorizedLeaderCreatorIds,
-          nextControls.authorizedCrossDistribuidorTransferIds
+          nextControls.authorizedCrossDistribuidorTransferIds,
+          null,
+          { includeAiManagerFields: true, processControls: nextControls }
         );
         return res.json({
           ok: true,
@@ -19234,6 +19578,168 @@ app.patch(
         logServerError('PATCH /api/ai-manager/accounts/:id/role', err);
         return res.status(503).json({
           error: 'No se pudo actualizar el rango de la cuenta.',
+        });
+      }
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// AI Manager Rapid-Lead Alert Bypass Toggle (Vendedor accounts only, Zero SQL Migration)
+// ----------------------------------------------------------------------------
+
+app.patch(
+  '/api/ai-manager/accounts/:id/rapid-lead-bypass',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const { enabled } = req.body || {};
+
+    if (typeof enabled !== 'boolean') {
+      return res.status(400).json({
+        error: 'Debes indicar "enabled" como booleano (true o false).',
+      });
+    }
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (target.role !== 'vendedor') {
+          return res.status(400).json({
+            error: 'Solo se puede configurar el bypass de alertas rápidas para cuentas con rol Vendedor.',
+          });
+        }
+
+        const prevControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const prevEnabledIds = prevControls.rapidLeadBypassAccountIds || [];
+        const prevDisabledIds = prevControls.rapidLeadBypassDisabledAccountIds || [];
+        const wasEnabled = isVendedorRapidLeadBypassEnabled(target, prevControls);
+        const isDefaultMatch = isDefaultRapidLeadBypassVendedorAccount(target);
+
+        let nextEnabledIds;
+        let nextDisabledIds;
+        if (enabled) {
+          nextDisabledIds = prevDisabledIds.filter((cid) => cid !== target.id);
+          nextEnabledIds = Array.from(new Set([...prevEnabledIds, target.id]));
+        } else {
+          nextEnabledIds = prevEnabledIds.filter((cid) => cid !== target.id);
+          nextDisabledIds = isDefaultMatch
+            ? Array.from(new Set([...prevDisabledIds, target.id]))
+            : prevDisabledIds.filter((cid) => cid !== target.id);
+        }
+
+        const nextControls = sanitizeProcessControls(
+          {
+            ...prevControls,
+            rapidLeadBypassAccountIds: nextEnabledIds,
+            rapidLeadBypassDisabledAccountIds: nextDisabledIds,
+          },
+          prevControls
+        );
+        const nowIso = new Date().toISOString();
+
+        const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+        const bypassActivity = {
+          action: 'rapid_lead_bypass_updated',
+          category: 'security',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: getEffectiveAccountLeaderId(target, accounts),
+          summary: `${actor.actorName} ${enabled ? 'activó' : 'desactivó'} el bypass silencioso de alertas por creación rápida de prospectos para "${target.displayName}" (@${target.username}).`,
+          fromState: wasEnabled ? 'Bypass Activo' : 'Alertas Estándar',
+          toState: enabled ? 'Bypass Activo' : 'Alertas Estándar',
+          targetType: 'account',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (@${target.username})`,
+          metadata: {
+            enabled,
+            isDefaultMatch,
+            role: target.role,
+          },
+        };
+
+        if (USE_SUPABASE) {
+          memoryProcessControls = nextControls;
+          memorySettingsFallback.processControls = nextControls;
+          saveSupabaseOverlay();
+          await supabaseWriteWithOptionalColumns(
+            'app_settings?id=eq.default',
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              process_controls: nextControls,
+              updated_at: nowIso,
+            },
+            [
+              'gift_theme',
+              'custom_box_color',
+              'showcase_style',
+              'randomize_gifts',
+              'referral_prize_rule',
+              'process_controls',
+            ]
+          );
+          await recordActivityLog(bypassActivity);
+          const updatedStore = await getActiveStore();
+          const sanitizedState = sanitizeStateForClient(
+            updatedStore,
+            req.dsbSession,
+            'ai_manager',
+            accounts
+          );
+          const updatedSanitizedAccount = sanitizeAccountForClient(
+            target,
+            updatedStore.referrers || [],
+            accounts,
+            nextControls.authorizedLeaderCreatorIds,
+            nextControls.authorizedCrossDistribuidorTransferIds,
+            null,
+            { includeAiManagerFields: true, processControls: nextControls }
+          );
+          return res.json({
+            ok: true,
+            account: updatedSanitizedAccount,
+            rapidLeadBypassAccountIds: nextControls.rapidLeadBypassAccountIds,
+            rapidLeadBypassDisabledAccountIds: nextControls.rapidLeadBypassDisabledAccountIds,
+            state: sanitizedState,
+          });
+        }
+
+        store.settings = {
+          ...store.settings,
+          processControls: nextControls,
+        };
+        await recordActivityLog(bypassActivity, { store });
+        writeStore(store);
+        const sanitizedState = sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts);
+        const updatedSanitizedAccount = sanitizeAccountForClient(
+          target,
+          store.referrers || [],
+          accounts,
+          nextControls.authorizedLeaderCreatorIds,
+          nextControls.authorizedCrossDistribuidorTransferIds,
+          null,
+          { includeAiManagerFields: true, processControls: nextControls }
+        );
+        return res.json({
+          ok: true,
+          account: updatedSanitizedAccount,
+          rapidLeadBypassAccountIds: nextControls.rapidLeadBypassAccountIds,
+          rapidLeadBypassDisabledAccountIds: nextControls.rapidLeadBypassDisabledAccountIds,
+          state: sanitizedState,
+        });
+      } catch (err) {
+        logServerError('PATCH /api/ai-manager/accounts/:id/rapid-lead-bypass', err);
+        return res.status(503).json({
+          error: 'No se pudo actualizar la configuración de bypass de alertas rápidas.',
         });
       }
     });
@@ -19283,6 +19789,10 @@ export {
   isAiManagerHiddenLog,
   filterActivityLogsForRole,
   isAiManagerHiddenSecurityAlert,
+  isDefaultRapidLeadBypassVendedorAccount,
+  isVendedorRapidLeadBypassEnabled,
+  resolveRapidLeadBypassVendedor,
+  isRapidLeadBypassHiddenAlert,
   filterSecurityAlertsForRole,
   resetFraudTrackers,
   stripDangerousKeys,

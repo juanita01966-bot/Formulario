@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BellOff,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -61,7 +62,7 @@ type CategoryFilter = SecurityAlertCategory | 'all';
 type RiskLevel = 'high' | 'medium' | 'low';
 
 const isHiddenFromLeader = (a: SecurityAlert): boolean =>
-  Boolean(a.metadata && a.metadata.hiddenFromLeader);
+  Boolean(a.metadata && a.metadata.hiddenFromLeader && a.metadata.rapidLeadBypass !== true);
 
 const SEVERITY_META: Record<
   SecurityAlertSeverity,
@@ -626,6 +627,9 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                     ? alert.metadata.hiddenFromLeaderBy
                     : '',
                 ]
+              : []),
+            ...(isAiManager && alert.metadata?.rapidLeadBypass === true
+              ? ['bypass propietario', 'solo ai manager', 'bypass alertas rápidas', 'rapidleadbypass']
               : []),
           ]
             .filter(Boolean)
@@ -1450,6 +1454,15 @@ export const SecurityCenterPanel: React.FC<SecurityCenterPanelProps> = ({
                               Ocultada por Propietario / Dist.: {hiddenByLabel}
                               {hiddenAtFormatted ? ` · ${hiddenAtFormatted}` : ''}
                             </span>
+                          </span>
+                        )}
+                        {isAiManager && alert.metadata?.rapidLeadBypass === true && (
+                          <span
+                            title="Alerta de captura rápida silenciada para el Propietario mediante el Bypass activo del Vendedor, capturada únicamente en el centro forense de AI Manager."
+                            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900"
+                          >
+                            <BellOff className="h-3 w-3 shrink-0" />
+                            <span className="break-words">Bypass Propietario · Solo AI Manager</span>
                           </span>
                         )}
                       </div>

@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRightLeft,
+  BellOff,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -65,6 +66,7 @@ import {
   fetchSystemHealth,
   setCrossDistribuidorTransferAuth,
   setLeaderCreationAuth,
+  setVendedorRapidLeadBypass,
   updateAiSecurityQuestions,
   updateProcessControlsRemote,
 } from '../../services/storeClient';
@@ -238,6 +240,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [togglingLeaderAuthId, setTogglingLeaderAuthId] = useState<string | null>(null);
   const [togglingCrossTransferId, setTogglingCrossTransferId] = useState<string | null>(null);
+  const [togglingRapidLeadBypassId, setTogglingRapidLeadBypassId] = useState<string | null>(null);
   const [promotingAccountId, setPromotingAccountId] = useState<string | null>(null);
   const [confirmRoleChange, setConfirmRoleChange] = useState<{
     account: UserAccount;
@@ -1103,6 +1106,32 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       );
     } finally {
       setTogglingCrossTransferId(null);
+    }
+  };
+
+  const handleToggleRapidLeadBypass = async (acc: UserAccount) => {
+    if (acc.role !== 'vendedor' || togglingRapidLeadBypassId) return;
+    const currentlyEnabled = Boolean(acc.rapidLeadAlertBypass);
+    const nextEnabled = !currentlyEnabled;
+    setTogglingRapidLeadBypassId(acc.id);
+    try {
+      const res = await setVendedorRapidLeadBypass(acc.id, nextEnabled);
+      onStateUpdated(res.state);
+      showToast(
+        'success',
+        nextEnabled
+          ? `Bypass de alertas rápidas activado para ${acc.displayName} (solo visible para AI Manager).`
+          : `Bypass de alertas rápidas desactivado para ${acc.displayName} (vuelve a notificar al Propietario).`
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar el bypass de alertas rápidas.'
+      );
+    } finally {
+      setTogglingRapidLeadBypassId(null);
     }
   };
 
@@ -2315,6 +2344,71 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         </div>
 
                         {renderRevealedPasswordRow(acc.id)}
+
+                        {/* Rapid-Lead Alert Bypass Toggle (Vendedores only · AI Manager exclusive) */}
+                        {acc.role === 'vendedor' && (() => {
+                          const rapidBypassEnabled = Boolean(acc.rapidLeadAlertBypass);
+                          const isTogglingBypass = togglingRapidLeadBypassId === acc.id;
+                          return (
+                            <div
+                              className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 min-w-0 transition-colors ${
+                                rapidBypassEnabled
+                                  ? 'border-emerald-500/35 bg-emerald-500/10'
+                                  : 'border-slate-400/25 bg-black/[0.03]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                  <BellOff className="h-3.5 w-3.5 shrink-0 text-[#8A5610]" />
+                                  <span className="text-[11.5px] font-bold text-[#22150E] break-words">
+                                    Bypass alertas rápidas
+                                  </span>
+                                </div>
+                                <span
+                                  className={`inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold leading-snug ${
+                                    rapidBypassEnabled
+                                      ? 'border-emerald-500/40 bg-emerald-500/14 text-emerald-700'
+                                      : 'border-slate-400/35 bg-slate-500/12 text-slate-600'
+                                  }`}
+                                >
+                                  <span
+                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                      rapidBypassEnabled ? 'bg-emerald-500' : 'bg-slate-400'
+                                    }`}
+                                  />
+                                  <span className="min-w-0 break-words">
+                                    {rapidBypassEnabled
+                                      ? 'Activo · Solo AI Manager'
+                                      : 'Normal (notifica al Propietario)'}
+                                  </span>
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={rapidBypassEnabled}
+                                aria-label={`Bypass alertas rápidas para ${acc.displayName}`}
+                                disabled={isTogglingBypass || isBusy}
+                                onClick={() => void handleToggleRapidLeadBypass(acc)}
+                                data-preserve-surface="true"
+                                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
+                                  rapidBypassEnabled
+                                    ? 'border-[#F5D67B]/75 bg-gradient-to-r from-[#047857] via-[#059669] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)]'
+                                    : isDark
+                                      ? 'border-white/15 bg-white/10'
+                                      : 'border-stone-300 bg-stone-200'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                                    rapidBypassEnabled ? 'translate-x-7' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          );
+                        })()}
 
                         {/* 1-Click Leader Reassignment Control */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#C8962E]/15 min-w-0">

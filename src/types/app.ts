@@ -112,6 +112,7 @@ export interface UserAccount {
   leaderName?: string | null;
   canCreateLeaders?: boolean;
   canTransferBetweenDistribuidores?: boolean;
+  rapidLeadAlertBypass?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -262,6 +263,8 @@ export interface ProcessControls {
   authorizedLeaderCreatorIds?: string[];
   authorizedCrossDistribuidorTransferIds?: string[];
   demotedFromLiderIds?: string[];
+  rapidLeadBypassAccountIds?: string[];
+  rapidLeadBypassDisabledAccountIds?: string[];
 }
 
 export interface SystemHealthReport {
@@ -393,6 +396,7 @@ export type ActivityLogAction =
   | 'password_changed'
   | 'admin_password_change'
   | 'ai_manager_credentials_updated'
+  | 'rapid_lead_bypass_updated'
   | 'gift_changed'
   | 'master_reset'
   | (string & {});

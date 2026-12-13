@@ -292,6 +292,8 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   authorizedLeaderCreatorIds: [],
   authorizedCrossDistribuidorTransferIds: [],
   demotedFromLiderIds: [],
+  rapidLeadBypassAccountIds: [],
+  rapidLeadBypassDisabledAccountIds: [],
 };
 
 export function normalizeProcessControls(
@@ -328,6 +330,26 @@ export function normalizeProcessControls(
         )
       )
     : [];
+  const rapidLeadBypassAccountIds = Array.isArray(src.rapidLeadBypassAccountIds)
+    ? Array.from(
+        new Set(
+          src.rapidLeadBypassAccountIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const rapidLeadBypassDisabledAccountIds = Array.isArray(src.rapidLeadBypassDisabledAccountIds)
+    ? Array.from(
+        new Set(
+          src.rapidLeadBypassDisabledAccountIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'
@@ -353,6 +375,8 @@ export function normalizeProcessControls(
         : DEFAULT_PROCESS_CONTROLS.clientGuardEnabled,
     authorizedLeaderCreatorIds,
     authorizedCrossDistribuidorTransferIds,
+    rapidLeadBypassAccountIds,
+    rapidLeadBypassDisabledAccountIds,
   };
 }
 
@@ -3921,6 +3945,47 @@ export async function setCrossDistribuidorTransferAuth(
     return {
       account: res.account,
       authorizedCrossDistribuidorTransferIds,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function setVendedorRapidLeadBypass(
+  accountId: string,
+  enabled: boolean
+): Promise<{
+  ok: true;
+  account: UserAccount;
+  rapidLeadBypassAccountIds: string[];
+  rapidLeadBypassDisabledAccountIds: string[];
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      account: UserAccount;
+      rapidLeadBypassAccountIds?: string[];
+      rapidLeadBypassDisabledAccountIds?: string[];
+      state: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/rapid-lead-bypass`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const rapidLeadBypassAccountIds = Array.isArray(res.rapidLeadBypassAccountIds)
+      ? res.rapidLeadBypassAccountIds
+      : normalizedState.settings?.processControls?.rapidLeadBypassAccountIds ?? [];
+    const rapidLeadBypassDisabledAccountIds = Array.isArray(res.rapidLeadBypassDisabledAccountIds)
+      ? res.rapidLeadBypassDisabledAccountIds
+      : normalizedState.settings?.processControls?.rapidLeadBypassDisabledAccountIds ?? [];
+    return {
+      ok: true,
+      account: res.account,
+      rapidLeadBypassAccountIds,
+      rapidLeadBypassDisabledAccountIds,
       state: normalizedState,
     };
   } finally {

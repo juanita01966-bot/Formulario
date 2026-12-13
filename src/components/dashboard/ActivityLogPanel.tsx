@@ -62,6 +62,7 @@ const CATEGORY_LABELS: Record<ActivityLogCategory, string> = {
 const ACTION_LABELS: Partial<Record<ActivityLogAction, string>> = {
   lead_edited: 'Prospecto editado',
   lead_reset: 'Prospecto reseteado',
+  rapid_lead_bypass_updated: 'Bypass de alertas rápidas',
 };
 
 const CATEGORY_BADGE_CLASSES: Record<ActivityLogCategory, string> = {
@@ -861,6 +862,12 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                               <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                 <RotateCcw className="h-2.5 w-2.5 shrink-0" />
                                 <span>{ACTION_LABELS.lead_reset}</span>
+                              </span>
+                            )}
+                            {entry.action === 'rapid_lead_bypass_updated' && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                                <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                                <span>{ACTION_LABELS.rapid_lead_bypass_updated}</span>
                               </span>
                             )}
                           </div>
