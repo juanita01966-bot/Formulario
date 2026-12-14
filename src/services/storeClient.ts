@@ -124,6 +124,8 @@ export function getStoredSessionUser(): StoredSessionUser | null {
 }
 
 function saveSessionStorage(sessionToken: string, user: StoredSessionUser): void {
+  lastStateEtag = null;
+  lastStateEtagTokenKey = '';
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.setItem(DSB_SESSION_TOKEN_KEY, sessionToken);
@@ -135,6 +137,8 @@ function saveSessionStorage(sessionToken: string, user: StoredSessionUser): void
 }
 
 function clearSessionStorage(): void {
+  lastStateEtag = null;
+  lastStateEtagTokenKey = '';
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(DSB_SESSION_TOKEN_KEY);
@@ -149,6 +153,8 @@ function clearSessionStorage(): void {
 function notifySessionRevoked(message?: string): void {
   clearSessionStorage();
   latestCommittedState = null;
+  lastStateEtag = null;
+  lastStateEtagTokenKey = '';
   stateMutationEpoch += 1;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -975,6 +981,7 @@ function commitMutatedState(state: AppState, broadcast = true): AppState {
   const normalized = normalizeAppState(state);
   stateMutationEpoch += 1;
   latestCommittedState = normalized;
+  lastStateEtag = null;
   writeLocalState(normalized, broadcast);
   return normalized;
 }
@@ -1373,10 +1380,14 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+let lastStateEtag: string | null = null;
+let lastStateEtagTokenKey = '';
+
 export async function fetchAppState(): Promise<{
   state: AppState;
   mode: 'api' | 'local';
   stale?: boolean;
+  unchanged?: boolean;
 }> {
   const startEpoch = stateMutationEpoch;
   const mySeq = ++latestFetchSeq;
@@ -1386,9 +1397,56 @@ export async function fetchAppState(): Promise<{
   }
 
   try {
-    const state = normalizeAppState(
-      await requestJson<AppState>('/api/state', { cache: 'no-store' })
-    );
+    const token = getDsbSessionToken();
+    const tokenKey = token || '__public__';
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (lastStateEtag && lastStateEtagTokenKey === tokenKey && latestCommittedState) {
+      headers['If-None-Match'] = lastStateEtag;
+    }
+
+    const res = await fetch('/api/state?compactAvatars=1', {
+      cache: 'no-store',
+      headers,
+    });
+
+    if (res.status === 304 && latestCommittedState) {
+      if (activeMutationCount > 0 || stateMutationEpoch !== startEpoch || mySeq !== latestFetchSeq) {
+        return {
+          state: latestCommittedState,
+          mode: 'api',
+          stale: true,
+        };
+      }
+      return { state: latestCommittedState, mode: 'api', stale: false, unchanged: true };
+    }
+
+    const text = await res.text();
+    let data: any = {};
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = {};
+      }
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        if (data?.code === 'SESSION_REVOKED' || Boolean(token)) {
+          notifySessionRevoked(data?.error);
+        }
+        throw new DsbAuthError({
+          ...data,
+          error: data.error || 'Tu sesión expiró o fue cerrada por seguridad. Inicia sesión nuevamente.',
+        });
+      }
+      throw new Error(data.error || `Error del servidor (HTTP ${res.status}). Intenta de nuevo.`);
+    }
+
+    const state = normalizeAppState(data as AppState);
     if (activeMutationCount > 0 || stateMutationEpoch !== startEpoch || mySeq !== latestFetchSeq) {
       return {
         state: latestCommittedState ?? readLocalState(),
@@ -1396,6 +1454,9 @@ export async function fetchAppState(): Promise<{
         stale: true,
       };
     }
+    const nextEtag = res.headers.get('etag');
+    lastStateEtag = nextEtag && nextEtag.trim() ? nextEtag.trim() : null;
+    lastStateEtagTokenKey = tokenKey;
     latestCommittedState = state;
     writeLocalState(state, false);
     return { state, mode: 'api', stale: false };

@@ -3,6 +3,7 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const BUNDLED_DEFAULT_STORE = {
@@ -2742,6 +2743,9 @@ const autoPromotedSupabaseAccountIds = new Set();
 
 async function fetchAllAuthAccounts() {
   if (USE_SUPABASE) {
+    if (!IS_TESTING && cachedSupabaseAccounts && Date.now() < cachedSupabaseAccountsExpiresAt) {
+      return cachedSupabaseAccounts;
+    }
     try {
       let rows;
       if (dsbAuthUsesStarSelect) {
@@ -2789,6 +2793,10 @@ async function fetchAllAuthAccounts() {
           if (diff !== 0) return diff;
           return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
         });
+        if (!IS_TESTING) {
+          cachedSupabaseAccounts = mapped;
+          cachedSupabaseAccountsExpiresAt = Date.now() + SUPABASE_READ_CACHE_TTL_MS;
+        }
         return mapped;
       }
     } catch (err) {
@@ -3334,9 +3342,31 @@ function pickWeightedGift(gifts) {
   return gifts[0];
 }
 
+// Short-TTL in-memory read cache (Supabase production only; invalidated on EVERY mutation)
+// Eliminates redundant per-request Supabase round-trips and concurrent poll storms
+const SUPABASE_READ_CACHE_TTL_MS = 3000;
+let cachedSupabaseStore = null;
+let cachedSupabaseStoreExpiresAt = 0;
+let cachedSupabaseAccounts = null;
+let cachedSupabaseAccountsExpiresAt = 0;
+
+function invalidateSupabaseReadCache() {
+  cachedSupabaseStore = null;
+  cachedSupabaseStoreExpiresAt = 0;
+  cachedSupabaseAccounts = null;
+  cachedSupabaseAccountsExpiresAt = 0;
+}
+
 let storeMutationQueue = Promise.resolve();
 function withStoreMutationLock(fn) {
-  const run = storeMutationQueue.then(fn, fn);
+  const run = storeMutationQueue.then(async () => {
+    invalidateSupabaseReadCache();
+    try {
+      return await fn();
+    } finally {
+      invalidateSupabaseReadCache();
+    }
+  });
   storeMutationQueue = run.catch(() => {});
   return run;
 }
@@ -5344,7 +5374,15 @@ async function fetchSupabaseStore() {
 
 async function getActiveStore() {
   if (USE_SUPABASE) {
-    return fetchSupabaseStore();
+    if (!IS_TESTING && cachedSupabaseStore && Date.now() < cachedSupabaseStoreExpiresAt) {
+      return cachedSupabaseStore;
+    }
+    const freshStore = await fetchSupabaseStore();
+    if (!IS_TESTING && freshStore) {
+      cachedSupabaseStore = freshStore;
+      cachedSupabaseStoreExpiresAt = Date.now() + SUPABASE_READ_CACHE_TTL_MS;
+    }
+    return freshStore;
   }
   return ensureStore();
 }
@@ -5362,6 +5400,9 @@ async function getAuthenticatedSession(req) {
   if (!payload) return null;
 
   const accounts = await fetchAllAuthAccounts();
+  if (req && typeof req === 'object') {
+    req._resolvedAuthAccounts = accounts;
+  }
   const account =
     (payload.userId && accounts.find((a) => a.id === payload.userId)) ||
     (payload.user && accounts.find((a) => a.username.toLowerCase() === String(payload.user).toLowerCase())) ||
@@ -7653,7 +7694,8 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
     });
   }
 
-  const avatarCheck = sanitizeAvatarUrl(avatarUrl);
+  const preserveProxyAvatar = isAvatarProxyUrl(avatarUrl);
+  const avatarCheck = preserveProxyAvatar ? { ok: true, value: null } : sanitizeAvatarUrl(avatarUrl);
   if (!avatarCheck.ok) {
     return res.status(400).json({ error: avatarCheck.error });
   }
@@ -7666,9 +7708,10 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
         return res.status(404).json({ error: 'Cuenta no encontrada o inactiva.' });
       }
 
+      const resolvedAvatarValue = preserveProxyAvatar ? current.avatarUrl ?? null : avatarCheck.value;
       const nextAccount = {
         ...current,
-        avatarUrl: avatarCheck.value,
+        avatarUrl: resolvedAvatarValue,
         updatedAt: new Date().toISOString(),
       };
       await persistUpdatedAuthAccount(nextAccount);
@@ -7681,7 +7724,7 @@ app.patch('/api/auth/me/avatar', requireDsbAuth, async (req, res) => {
           ...actor,
           leaderAccountId: isOrgLeaderRole(session.role) ? session.userId : null,
           summary: `${actor.actorName} ${
-            avatarCheck.value ? 'actualizó su foto o avatar de perfil' : 'eliminó su foto de perfil'
+            resolvedAvatarValue ? 'actualizó su foto o avatar de perfil' : 'eliminó su foto de perfil'
           }.`,
           targetType: 'account',
           targetId: nextAccount.id,
@@ -8413,7 +8456,7 @@ app.patch('/api/accounts/:id', requireAdminRole, async (req, res) => {
       const nextAccount = { ...current };
       const previousTag = current.tag;
 
-      if (avatarUrl !== undefined) {
+      if (avatarUrl !== undefined && !isAvatarProxyUrl(avatarUrl)) {
         const avatarCheck = sanitizeAvatarUrl(avatarUrl);
         nextAccount.avatarUrl = avatarCheck.value;
       }
@@ -9539,6 +9582,178 @@ app.post('/api/admin/reset-all', requireDsbAuth, requireAdminRole, handleMasterR
 app.post('/api/admin/master-reset', requireDsbAuth, requireAdminRole, handleMasterReset);
 
 // State read: NEVER exposes leads or PIN without valid DSB session token
+const COMPACT_AVATAR_INLINE_THRESHOLD = 2048;
+
+function isAvatarProxyUrl(url) {
+  return (
+    typeof url === 'string' &&
+    /^\/api\/avatars\/(account|referrer|gift)\/[^/?#]+(?:\?v=[a-zA-Z0-9_-]+)?$/.test(url.trim())
+  );
+}
+
+function shortContentHash(raw) {
+  return crypto.createHash('sha1').update(String(raw)).digest('base64url').slice(0, 12);
+}
+
+function compactStateAvatarsForTransfer(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  const out = { ...payload };
+  if (Array.isArray(out.accounts) && out.accounts.length > 0) {
+    out.accounts = out.accounts.map((acc) => {
+      if (
+        acc &&
+        typeof acc.avatarUrl === 'string' &&
+        acc.avatarUrl.length > COMPACT_AVATAR_INLINE_THRESHOLD &&
+        acc.avatarUrl.startsWith('data:image/')
+      ) {
+        return {
+          ...acc,
+          avatarUrl: `/api/avatars/account/${encodeURIComponent(acc.id)}?v=${shortContentHash(acc.avatarUrl)}`,
+        };
+      }
+      return acc;
+    });
+  }
+  if (Array.isArray(out.referrers) && out.referrers.length > 0) {
+    out.referrers = out.referrers.map((ref) => {
+      if (
+        ref &&
+        typeof ref.avatarUrl === 'string' &&
+        ref.avatarUrl.length > COMPACT_AVATAR_INLINE_THRESHOLD &&
+        ref.avatarUrl.startsWith('data:image/')
+      ) {
+        return {
+          ...ref,
+          avatarUrl: `/api/avatars/referrer/${encodeURIComponent(ref.id)}?v=${shortContentHash(ref.avatarUrl)}`,
+        };
+      }
+      return ref;
+    });
+  }
+  if (Array.isArray(out.gifts) && out.gifts.length > 0) {
+    out.gifts = out.gifts.map((gift) => {
+      if (
+        gift &&
+        typeof gift.customImageUrl === 'string' &&
+        gift.customImageUrl.length > COMPACT_AVATAR_INLINE_THRESHOLD &&
+        gift.customImageUrl.startsWith('data:image/')
+      ) {
+        return {
+          ...gift,
+          customImageUrl: `/api/avatars/gift/${encodeURIComponent(gift.id)}?v=${shortContentHash(gift.customImageUrl)}`,
+        };
+      }
+      return gift;
+    });
+  }
+  return out;
+}
+
+function decodeDataImageUri(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const base64Match = trimmed.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (base64Match) {
+    const mime = base64Match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : base64Match[1].toLowerCase();
+    const buf = Buffer.from(base64Match[2].replace(/\s+/g, ''), 'base64');
+    if (buf.length === 0) return null;
+    return { mime, buffer: buf };
+  }
+  const utf8SvgMatch = trimmed.match(/^data:image\/svg\+xml(?:;charset=utf-8)?,(.+)$/i);
+  if (utf8SvgMatch) {
+    try {
+      const decoded = decodeURIComponent(utf8SvgMatch[1]);
+      const buf = Buffer.from(decoded, 'utf8');
+      if (buf.length === 0) return null;
+      return { mime: 'image/svg+xml', buffer: buf };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function matchesIfNoneMatch(headerValue, etag) {
+  if (typeof headerValue !== 'string' || !headerValue.trim() || !etag) return false;
+  const cleanTarget = etag.replace(/^W\//, '').trim();
+  const parts = headerValue.split(',');
+  for (const part of parts) {
+    const token = part.trim();
+    if (token === '*') return true;
+    if (token.replace(/^W\//, '') === cleanTarget) return true;
+  }
+  return false;
+}
+
+// Permanently cacheable binary image proxy for uploaded base64 avatars & gift images
+// Keeps GET /api/state?compactAvatars=1 tiny (~10-20 KB instead of 1+ MB of repeated base64)
+app.get('/api/avatars/:kind/:id', async (req, res) => {
+  const { kind, id } = req.params;
+  if (kind !== 'account' && kind !== 'referrer' && kind !== 'gift') {
+    return res.status(404).end();
+  }
+  try {
+    let rawUrl = null;
+    if (kind === 'account') {
+      const [accounts, store] = await Promise.all([fetchAllAuthAccounts(), getActiveStore()]);
+      const acc = accounts.find((a) => a && a.id === id) || null;
+      if (acc) {
+        const linkedRef = (store.referrers || []).find(
+          (r) => r && r.partnerType !== 'embajador' && (r.accountId === acc.id || r.code === acc.tag)
+        );
+        rawUrl = acc.avatarUrl ?? linkedRef?.avatarUrl ?? null;
+      }
+    } else if (kind === 'referrer') {
+      const store = await getActiveStore();
+      const ref = (store.referrers || []).find((r) => r && r.id === id) || null;
+      rawUrl = ref?.avatarUrl ?? null;
+      if (!rawUrl && ref?.accountId) {
+        const accounts = await fetchAllAuthAccounts();
+        const acc = accounts.find((a) => a && a.id === ref.accountId) || null;
+        rawUrl = acc?.avatarUrl ?? null;
+      }
+    } else if (kind === 'gift') {
+      const store = await getActiveStore();
+      const gift = (store.gifts || []).find((g) => g && g.id === id) || null;
+      rawUrl = gift?.customImageUrl ?? null;
+    }
+
+    if (!rawUrl || typeof rawUrl !== 'string') {
+      return res.status(404).end();
+    }
+
+    if (rawUrl.startsWith('data:image/')) {
+      const decoded = decodeDataImageUri(rawUrl);
+      if (!decoded) return res.status(404).end();
+      const etag = `"av-${shortContentHash(rawUrl)}"`;
+      const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
+      res.setHeader(
+        'Cache-Control',
+        hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300'
+      );
+      res.setHeader('ETag', etag);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (decoded.mime === 'image/svg+xml') {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
+      if (matchesIfNoneMatch(req.headers['if-none-match'], etag)) {
+        return res.status(304).end();
+      }
+      res.setHeader('Content-Type', decoded.mime);
+      res.setHeader('Content-Length', String(decoded.buffer.length));
+      return res.status(200).send(decoded.buffer);
+    }
+
+    if (rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/')) {
+      return res.redirect(302, rawUrl);
+    }
+    return res.status(404).end();
+  } catch (err) {
+    logServerError('GET /api/avatars/:kind/:id', err);
+    return res.status(503).end();
+  }
+});
+
 app.get('/api/state', async (req, res) => {
   applyNoStoreHeaders(res);
   try {
@@ -9550,11 +9765,37 @@ app.get('/api/state', async (req, res) => {
         code: 'SESSION_REVOKED',
       });
     }
-    const [store, accounts] = await Promise.all([
-      getActiveStore(),
-      session ? fetchAllAuthAccounts() : Promise.resolve([]),
-    ]);
-    return res.json(sanitizeStateForClient(store, session, session?.role ?? null, accounts));
+    const resolvedAccounts =
+      session && Array.isArray(req._resolvedAuthAccounts)
+        ? req._resolvedAuthAccounts
+        : session
+          ? await fetchAllAuthAccounts()
+          : [];
+    const store = await getActiveStore();
+    const rawPayload = sanitizeStateForClient(store, session, session?.role ?? null, resolvedAccounts);
+    const payload =
+      req.query.compactAvatars === '1' ? compactStateAvatarsForTransfer(rawPayload) : rawPayload;
+    const jsonStr = JSON.stringify(payload);
+    const etag = `"st-${crypto.createHash('sha1').update(jsonStr).digest('base64url')}"`;
+
+    res.setHeader('ETag', etag);
+    res.setHeader('Vary', 'Authorization, Accept-Encoding');
+
+    if (matchesIfNoneMatch(req.headers['if-none-match'], etag)) {
+      return res.status(304).end();
+    }
+
+    const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+    if (acceptsGzip && jsonStr.length >= 1024) {
+      const gz = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 6 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', String(gz.length));
+      return res.status(200).send(gz);
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    return res.status(200).send(jsonStr);
   } catch (err) {
     logServerError('GET /api/state', err);
     return res.status(503).json({ error: 'No se pudo consultar el estado actual.' });
@@ -13513,7 +13754,7 @@ app.patch('/api/gifts/:id', requireAdminRole, async (req, res) => {
           : currentProbability;
 
       let nextCustomImageUrl = current.customImageUrl;
-      if (updates.customImageUrl !== undefined) {
+      if (updates.customImageUrl !== undefined && !isAvatarProxyUrl(updates.customImageUrl)) {
         const giftImageCheck = sanitizeGiftImageUrl(updates.customImageUrl);
         if (!giftImageCheck.ok) {
           return res.status(400).json({ error: giftImageCheck.error });
@@ -14808,7 +15049,7 @@ app.patch('/api/referrals/:id', requireAdminRole, async (req, res) => {
       }
 
       let nextAvatarUrl = current.avatarUrl ?? null;
-      if (updates.avatarUrl !== undefined) {
+      if (updates.avatarUrl !== undefined && !isAvatarProxyUrl(updates.avatarUrl)) {
         const avatarCheck = sanitizeAvatarUrl(updates.avatarUrl);
         if (!avatarCheck.ok) {
           return res.status(400).json({ error: avatarCheck.error });
@@ -15564,7 +15805,7 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
       }
 
       let nextAvatarUrl = current.avatarUrl ?? null;
-      if (updates.avatarUrl !== undefined) {
+      if (updates.avatarUrl !== undefined && !isAvatarProxyUrl(updates.avatarUrl)) {
         const avatarCheck = sanitizeAvatarUrl(updates.avatarUrl);
         if (!avatarCheck.ok) {
           return res.status(400).json({ error: avatarCheck.error });

@@ -102,9 +102,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    let lastFetchAt = 0;
 
     const load = async (force = false) => {
       if (!active || inFlight) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (!force && (document.visibilityState === 'hidden' || syncPausedRef.current)) {
         return;
       }
@@ -112,8 +114,10 @@ export const App: React.FC = () => {
       const revBefore = stateRevisionRef.current;
       try {
         const res = await fetchAppState();
+        lastFetchAt = Date.now();
         if (!active) return;
         setSyncMode((prev) => (prev === res.mode ? prev : res.mode));
+        if (res.unchanged) return;
         if (revBefore !== stateRevisionRef.current || (!force && syncPausedRef.current)) {
           return;
         }
@@ -132,28 +136,42 @@ export const App: React.FC = () => {
       applyState(synced, false);
     });
 
+    const minRefocusCooldownMs = isDashboard ? 5000 : 60000;
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastFetchAt >= minRefocusCooldownMs
+      ) {
         void load(false);
       }
     };
     const onWindowFocus = () => {
-      void load(false);
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastFetchAt >= minRefocusCooldownMs
+      ) {
+        void load(false);
+      }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowFocus);
 
-    const intervalMs = isDashboard ? 3500 : 12000;
-    const timer = window.setInterval(() => {
-      void load(false);
-    }, intervalMs);
+    // Dashboard polls every 30s ONLY while tab is visible (with ETag/304 = 0 bytes when unchanged).
+    // Public QR capture form loads once on mount — ZERO continuous background polling.
+    const timer = isDashboard
+      ? window.setInterval(() => {
+          void load(false);
+        }, 30000)
+      : null;
 
     return () => {
       active = false;
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowFocus);
-      window.clearInterval(timer);
+      if (timer !== null) {
+        window.clearInterval(timer);
+      }
     };
   }, [isDashboard, applyState]);
 
