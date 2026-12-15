@@ -903,6 +903,41 @@ function normalizeLead(lead: Lead): Lead {
   };
 }
 
+const LEGACY_APP_QR_HOSTS = new Set(['formulario-pi-eight.vercel.app']);
+
+export function rewriteLegacyQrOrigin(rawUrl: string, referralCode?: string | null): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || typeof window === 'undefined' || !window.location?.origin) return trimmed;
+  const currentOrigin = window.location.origin;
+  if (!/^https?:\/\//i.test(currentOrigin)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const isLegacyHost = LEGACY_APP_QR_HOSTS.has(host);
+    const isMigratedVercelReferral =
+      host.endsWith('.vercel.app') &&
+      parsed.origin !== currentOrigin &&
+      (Boolean(referralCode && String(referralCode).trim()) || parsed.searchParams.has('ref'));
+    if (isLegacyHost || isMigratedVercelReferral) {
+      return `${currentOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch {
+    // Keep non-URL values untouched
+  }
+  return trimmed;
+}
+
+function normalizeQrCodeRecord(qr: QrCodeRecord): QrCodeRecord {
+  if (!qr || typeof qr !== 'object') return qr;
+  const rewrittenUrl = rewriteLegacyQrOrigin(qr.targetUrl, qr.referralCode);
+  if (rewrittenUrl === qr.targetUrl) return qr;
+  return {
+    ...qr,
+    targetUrl: rewrittenUrl,
+  };
+}
+
 function normalizeAppState(state: AppState): AppState {
   const hasDsbSession = Boolean(getDsbSessionToken());
   const role = state.role;
@@ -947,7 +982,7 @@ function normalizeAppState(state: AppState): AppState {
     gifts: Array.isArray(state.gifts) ? state.gifts.map(normalizeGift) : [],
     leads: Array.isArray(state.leads) ? state.leads.map(normalizeLead) : [],
     events: Array.isArray(state.events) ? state.events.map(normalizeEventItem) : [],
-    qrHistory: Array.isArray(state.qrHistory) ? state.qrHistory : [],
+    qrHistory: Array.isArray(state.qrHistory) ? state.qrHistory.map(normalizeQrCodeRecord) : [],
     referrers: Array.isArray(state.referrers)
       ? state.referrers.map(normalizeReferralPartner)
       : [],
@@ -2006,7 +2041,7 @@ export async function createQrCode(
     });
     const normalizedState = commitMutatedState(res.state, true);
     return {
-      qr: res.qr,
+      qr: normalizeQrCodeRecord(res.qr),
       referrer: res.referrer ? normalizeReferralPartner(res.referrer) : null,
       state: normalizedState,
     };
