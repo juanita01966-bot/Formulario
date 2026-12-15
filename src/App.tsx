@@ -136,7 +136,7 @@ export const App: React.FC = () => {
       applyState(synced, false);
     });
 
-    const minRefocusCooldownMs = isDashboard ? 5000 : 60000;
+    const minRefocusCooldownMs = isDashboard ? 2500 : 60000;
     const onVisibilityChange = () => {
       if (
         document.visibilityState === 'visible' &&
@@ -156,12 +156,12 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowFocus);
 
-    // Dashboard polls every 30s ONLY while tab is visible (with ETag/304 = 0 bytes when unchanged).
+    // Dashboard polls every 12s ONLY while tab is visible (with ETag/304 = 0 bytes when unchanged).
     // Public QR capture form loads once on mount — ZERO continuous background polling.
     const timer = isDashboard
       ? window.setInterval(() => {
           void load(false);
-        }, 30000)
+        }, 12000)
       : null;
 
     return () => {

@@ -1322,6 +1322,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-cache',
         Pragma: 'no-cache',
+        'X-Compact-Avatars': '1',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(init?.headers || {}),
       },

@@ -3361,14 +3361,39 @@ let storeMutationQueue = Promise.resolve();
 function withStoreMutationLock(fn) {
   const run = storeMutationQueue.then(async () => {
     invalidateSupabaseReadCache();
-    try {
-      return await fn();
-    } finally {
-      invalidateSupabaseReadCache();
-    }
+    return fn();
   });
   storeMutationQueue = run.catch(() => {});
   return run;
+}
+
+function primeSupabaseStoreCache(store) {
+  if (!USE_SUPABASE || IS_TESTING || !store) return;
+  cachedSupabaseStore = store;
+  cachedSupabaseStoreExpiresAt = Date.now() + SUPABASE_READ_CACHE_TTL_MS;
+}
+
+function applyPostMutationLogsToStore(store, { alerts = [], activities = [] } = {}) {
+  if (!store || typeof store !== 'object') return store;
+  const validAlerts = (Array.isArray(alerts) ? alerts : []).filter(Boolean);
+  if (validAlerts.length > 0) {
+    const existing = Array.isArray(store.securityAlerts) ? store.securityAlerts : [];
+    const existingIds = new Set(existing.map((a) => a && a.id).filter(Boolean));
+    const fresh = validAlerts.filter((a) => a && a.id && !existingIds.has(a.id));
+    if (fresh.length > 0) {
+      store.securityAlerts = [...fresh, ...existing].slice(0, MAX_SECURITY_ALERTS);
+    }
+  }
+  const validActs = (Array.isArray(activities) ? activities : []).filter(Boolean);
+  if (validActs.length > 0) {
+    const existing = Array.isArray(store.activityLogs) ? store.activityLogs : [];
+    const existingIds = new Set(existing.map((a) => a && a.id).filter(Boolean));
+    const fresh = validActs.filter((a) => a && a.id && !existingIds.has(a.id));
+    if (fresh.length > 0) {
+      store.activityLogs = [...fresh, ...existing].slice(0, MAX_ACTIVITY_LOGS);
+    }
+  }
+  return store;
 }
 
 function readDefaultStore() {
@@ -6850,8 +6875,39 @@ app.use((err, _req, res, next) => {
   return next(err);
 });
 
-app.use('/api', (_req, res, next) => {
+app.use('/api', (req, res, next) => {
   applyNoStoreHeaders(res);
+
+  // Automatic compact avatar proxy rewriting (opt-in via X-Compact-Avatars: 1) + fast gzip
+  // Cuts mutation & read payloads from ~1+ MB of repeated base64 down to ~5-15 KB
+  const originalJson = res.json.bind(res);
+  res.json = function optimizedJson(body) {
+    let payload = body;
+    if (req.headers['x-compact-avatars'] === '1' && payload && typeof payload === 'object') {
+      payload = compactApiBodyAvatars(payload);
+    }
+    const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+    if (acceptsGzip && !res.headersSent) {
+      try {
+        const jsonStr = JSON.stringify(payload);
+        if (jsonStr && jsonStr.length >= 1024) {
+          const gz = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 4 });
+          const existingVary = String(res.getHeader('Vary') || '');
+          if (!/accept-encoding/i.test(existingVary)) {
+            res.setHeader('Vary', existingVary ? `${existingVary}, Accept-Encoding` : 'Accept-Encoding');
+          }
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Content-Length', String(gz.length));
+          return res.send(gz);
+        }
+      } catch {
+        // Fallback to default res.json
+      }
+    }
+    return originalJson(payload);
+  };
+
   next();
 });
 
@@ -9649,6 +9705,40 @@ function compactStateAvatarsForTransfer(payload) {
   return out;
 }
 
+function compactSingleAvatarObject(obj, kind) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (
+    typeof obj.avatarUrl === 'string' &&
+    obj.avatarUrl.length > COMPACT_AVATAR_INLINE_THRESHOLD &&
+    obj.avatarUrl.startsWith('data:image/') &&
+    obj.id
+  ) {
+    return {
+      ...obj,
+      avatarUrl: `/api/avatars/${kind}/${encodeURIComponent(obj.id)}?v=${shortContentHash(obj.avatarUrl)}`,
+    };
+  }
+  return obj;
+}
+
+function compactApiBodyAvatars(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const out = compactStateAvatarsForTransfer(body);
+  if (out.state && typeof out.state === 'object') {
+    out.state = compactStateAvatarsForTransfer(out.state);
+  }
+  if (out.account && typeof out.account === 'object') {
+    out.account = compactSingleAvatarObject(out.account, 'account');
+  }
+  if (out.user && typeof out.user === 'object') {
+    out.user = compactSingleAvatarObject(out.user, 'account');
+  }
+  if (out.referrer && typeof out.referrer === 'object') {
+    out.referrer = compactSingleAvatarObject(out.referrer, 'referrer');
+  }
+  return out;
+}
+
 function decodeDataImageUri(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -9727,6 +9817,8 @@ app.get('/api/avatars/:kind/:id', async (req, res) => {
       if (!decoded) return res.status(404).end();
       const etag = `"av-${shortContentHash(rawUrl)}"`;
       const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
       res.setHeader(
         'Cache-Control',
         hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300'
@@ -10721,19 +10813,28 @@ app.post('/api/leads', async (req, res) => {
             'order_verified_by',
           ]
         );
-        for (const item of fraudAlertsToRecord) {
-          await recordSecurityAlert(
-            { ...item.alert, leaderAccountId: newLead.leaderAccountId ?? null },
-            item.options || {}
-          );
-        }
-        await recordActivityLog(leadCreatedActivity);
-        const updatedStore = await getActiveStore();
+        const [recordedAlerts, recordedActivity] = await Promise.all([
+          Promise.all(
+            fraudAlertsToRecord.map((item) =>
+              recordSecurityAlert(
+                { ...item.alert, leaderAccountId: newLead.leaderAccountId ?? null },
+                item.options || {}
+              )
+            )
+          ),
+          recordActivityLog(leadCreatedActivity),
+        ]);
+        store.leads.unshift(newLead);
+        applyPostMutationLogsToStore(store, {
+          alerts: recordedAlerts,
+          activities: [recordedActivity],
+        });
+        primeSupabaseStoreCache(store);
         return res.status(201).json({
           lead: newLead,
           state: isAuthed
-            ? sanitizeStateForClient(updatedStore, session, session.role, accounts)
-            : { ...sanitizeStateForClient(updatedStore, null, null), leads: [newLead] },
+            ? sanitizeStateForClient(store, session, session.role, accounts)
+            : { ...sanitizeStateForClient(store, null, null), leads: [newLead] },
         });
       }
 
@@ -12652,18 +12753,21 @@ app.patch('/api/leads/:id', async (req, res) => {
             'order_verified_by',
           ]
         );
-        for (const item of postMutationAlerts) {
-          await recordSecurityAlert(item.alert, item.options || {});
-        }
-        if (postMutationActivity) {
-          await recordActivityLog(postMutationActivity);
-        }
-        const updatedStore = await getActiveStore();
+        const [recordedAlerts, recordedActivity] = await Promise.all([
+          Promise.all(postMutationAlerts.map((item) => recordSecurityAlert(item.alert, item.options || {}))),
+          postMutationActivity ? recordActivityLog(postMutationActivity) : Promise.resolve(null),
+        ]);
+        store.leads[index] = next;
+        applyPostMutationLogsToStore(store, {
+          alerts: recordedAlerts,
+          activities: [recordedActivity],
+        });
+        primeSupabaseStoreCache(store);
         return res.json({
           lead: responseLead,
           state: isAuthed
-            ? sanitizeStateForClient(updatedStore, session, role, accounts)
-            : { ...sanitizeStateForClient(updatedStore, null, null), leads: [responseLead] },
+            ? sanitizeStateForClient(store, session, role, accounts)
+            : { ...sanitizeStateForClient(store, null, null), leads: [responseLead] },
         });
       }
 
@@ -13209,12 +13313,14 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
           },
           ['lead_source_type', 'event_id', 'event_name']
         );
-        await recordActivityLog(editActivity);
-        const updatedStore = await getActiveStore();
+        const recordedEditAct = await recordActivityLog(editActivity);
+        store.leads[index] = updatedLead;
+        applyPostMutationLogsToStore(store, { activities: [recordedEditAct] });
+        primeSupabaseStoreCache(store);
         return res.json({
           ok: true,
           lead: enrichedUpdatedLead,
-          state: sanitizeStateForClient(updatedStore, session, session.role, accounts),
+          state: sanitizeStateForClient(store, session, session.role, accounts),
         });
       }
 
@@ -13402,12 +13508,14 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
             'order_verified_by',
           ]
         );
-        await recordActivityLog(resetActivity);
-        const updatedStore = await getActiveStore();
+        const recordedResetAct = await recordActivityLog(resetActivity);
+        store.leads[index] = resetLead;
+        applyPostMutationLogsToStore(store, { activities: [recordedResetAct] });
+        primeSupabaseStoreCache(store);
         return res.json({
           ok: true,
           lead: enrichedResetLead,
-          state: sanitizeStateForClient(updatedStore, session, session.role, accounts),
+          state: sanitizeStateForClient(store, session, session.role, accounts),
         });
       }
 
@@ -13513,11 +13621,18 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         memoryLeadPromoStates.delete(id);
         memoryLeadWorkflowStates.delete(id);
         saveSupabaseOverlay();
-        await recordSecurityAlert(deleteAuditAlert);
-        await recordActivityLog(deleteActivity);
-        const updatedStore = await getActiveStore();
+        const [recordedDelAlert, recordedDelAct] = await Promise.all([
+          recordSecurityAlert(deleteAuditAlert),
+          recordActivityLog(deleteActivity),
+        ]);
+        store.leads = store.leads.filter((item) => item.id !== id);
+        applyPostMutationLogsToStore(store, {
+          alerts: [recordedDelAlert],
+          activities: [recordedDelAct],
+        });
+        primeSupabaseStoreCache(store);
         return res.json({
-          state: sanitizeStateForClient(updatedStore, req.dsbSession, req.dsbSession.role, accounts),
+          state: sanitizeStateForClient(store, req.dsbSession, req.dsbSession.role, accounts),
         });
       }
 

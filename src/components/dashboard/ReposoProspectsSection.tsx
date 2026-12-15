@@ -77,9 +77,7 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   onUpdateLead,
   onBusyChange,
 }) => {
-  const [expanded, setExpanded] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 640 : false
-  );
+  const [expanded, setExpanded] = useState<boolean>(false);
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
