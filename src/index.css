@@ -253,16 +253,80 @@ a {
   }
 }
 
+@keyframes dsbCircuitFlow {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0.15;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    stroke-dashoffset: -320;
+    opacity: 0.15;
+  }
+}
+
+@keyframes dsbCircuitFlowReverse {
+  0% {
+    stroke-dashoffset: -320;
+    opacity: 0.15;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  80% {
+    opacity: 0.8;
+  }
+  100% {
+    stroke-dashoffset: 320;
+    opacity: 0.15;
+  }
+}
+
+@keyframes dsbEmberBreathe {
+  0%,
+  100% {
+    transform: scale(0.96) translateZ(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.06) translateZ(0);
+    opacity: 0.92;
+  }
+}
+
+@keyframes dsbScanSweep {
+  0%,
+  72% {
+    transform: translate3d(0, -115%, 0);
+    opacity: 0;
+  }
+  78% {
+    opacity: 0.72;
+  }
+  92% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(0, 125%, 0);
+    opacity: 0;
+  }
+}
+
 .dsb-orbit-slow {
-  animation: dsbOrbitSlow 60s linear infinite;
+  animation: dsbOrbitSlow 68s linear infinite;
 }
 
 .dsb-orbit-reverse {
-  animation: dsbOrbitReverse 90s linear infinite;
+  animation: dsbOrbitReverse 96s linear infinite;
 }
 
 .dsb-pulse-ring {
-  animation: dsbPulseRing 2.8s ease-in-out infinite;
+  animation: dsbPulseRing 3.6s ease-in-out infinite;
 }
 
 .dsb-float-aura {
@@ -273,13 +337,33 @@ a {
   animation: dsbFloatAura 28s ease-in-out -10s infinite;
 }
 
+.dsb-circuit-pulse {
+  animation: dsbCircuitFlow 9.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dsb-circuit-pulse-alt {
+  animation: dsbCircuitFlowReverse 12.5s cubic-bezier(0.4, 0, 0.2, 1) -4.2s infinite;
+}
+
+.dsb-ember-breathe {
+  animation: dsbEmberBreathe 7.5s ease-in-out infinite;
+}
+
+.dsb-scan-sweep {
+  animation: dsbScanSweep 11s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-shimmer,
   .dsb-orbit-slow,
   .dsb-orbit-reverse,
   .dsb-pulse-ring,
   .dsb-float-aura,
-  .dsb-float-aura-delayed {
+  .dsb-float-aura-delayed,
+  .dsb-circuit-pulse,
+  .dsb-circuit-pulse-alt,
+  .dsb-ember-breathe,
+  .dsb-scan-sweep {
     animation: none !important;
   }
 }
