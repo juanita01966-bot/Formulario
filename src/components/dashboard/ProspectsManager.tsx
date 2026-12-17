@@ -12,12 +12,14 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChefHat,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Crown,
   Download,
+  Droplets,
   Edit3,
   Eye,
   EyeOff,
@@ -56,14 +58,17 @@ import type {
   EventItem,
   GiftItem,
   HouseholdRoleOption,
+  HouseholdWorkStatus,
   Lead,
   LeadCategory,
   LeadQualification,
   LeadSourceType,
   ReferralPartner,
+  TelemarketingRating,
   TimeSlot,
   UserAccount,
   UserRole,
+  WaterSourceOption,
 } from '../../types/app';
 import {
   aiManagerResetLead,
@@ -74,7 +79,6 @@ import {
   type UpdateLeadPayload,
 } from '../../services/storeClient';
 import {
-  HOUSEHOLD_ROLE_OPTIONS,
   TIME_SLOT_OPTIONS,
   formatAppointmentDate,
   formatAppointmentTime,
@@ -157,6 +161,55 @@ export interface ManualLeadCreatePayload {
   appointmentDate?: string | null;
   appointmentSlot?: TimeSlot | null;
   appointmentTime?: string | null;
+}
+
+const WHO_COOKS_PILL_OPTIONS: ReadonlyArray<{ value: HouseholdRoleOption; label: string }> = [
+  { value: 'usted', label: 'Usted' },
+  { value: 'pareja', label: 'Su esposo/a' },
+  { value: 'ambos', label: 'Ambos' },
+];
+
+const HOUSEHOLD_WORK_PILL_OPTIONS: ReadonlyArray<{ value: HouseholdWorkStatus; label: string }> = [
+  { value: 'ambos', label: 'Trabajan los dos' },
+  { value: 'uno_solo', label: 'Trabaja uno solo' },
+];
+
+const WATER_SOURCE_PILL_OPTIONS: ReadonlyArray<{ value: WaterSourceOption; label: string }> = [
+  { value: 'compran', label: 'Compran agua' },
+  { value: 'llave', label: 'De la llave / grifo / sink / plumilla' },
+];
+
+const TELEMARKETING_RATING_CSV_LABELS: Record<TelemarketingRating, string> = {
+  1: '1/5 · Muy frío',
+  2: '2/5 · Tibio',
+  3: '3/5 · Buen potencial',
+  4: '4/5 · Muy calificado',
+  5: '5/5 · Caliente / VIP',
+};
+
+function formatWhoCooksCsv(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'usted') return 'Usted';
+  if (clean === 'pareja') return 'Su esposo/a';
+  if (clean === 'ambos') return 'Ambos';
+  return formatHouseholdRole(val);
+}
+
+function formatHouseholdWorkCsv(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'ambos') return 'Trabajan los dos';
+  if (clean === 'uno_solo') return 'Trabaja uno solo';
+  return '';
+}
+
+function formatWaterSourceCsv(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'compran') return 'Compran agua';
+  if (clean === 'llave') return 'Llave / grifo / sink / plumilla';
+  return '';
 }
 
 interface ProspectsManagerProps {
@@ -549,8 +602,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualUsCreditScore, setManualUsCreditScore] = useState('');
   const [manualUsCreditPickedManually, setManualUsCreditPickedManually] = useState(false);
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
+  const [manualHouseholdWorkStatus, setManualHouseholdWorkStatus] =
+    useState<HouseholdWorkStatus | null>(null);
+  const [manualWaterSource, setManualWaterSource] = useState<WaterSourceOption | null>(null);
   const [manualPreferredSlot, setManualPreferredSlot] = useState<TimeSlot | null>(null);
-  const [manualDecisionMaker, setManualDecisionMaker] = useState<HouseholdRoleOption | null>(null);
   const [manualUsesGoldenTicket, setManualUsesGoldenTicket] = useState<boolean | null>(null);
   const [manualGoldenArticles, setManualGoldenArticles] = useState<string[]>([]);
   const [manualGoldenMaxHint, setManualGoldenMaxHint] = useState(false);
@@ -643,8 +698,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [editUsCreditScore, setEditUsCreditScore] = useState('');
   const [editUsCreditPickedManually, setEditUsCreditPickedManually] = useState(false);
   const [editWhoCooks, setEditWhoCooks] = useState<HouseholdRoleOption | null>(null);
+  const [editHouseholdWorkStatus, setEditHouseholdWorkStatus] =
+    useState<HouseholdWorkStatus | null>(null);
+  const [editWaterSource, setEditWaterSource] = useState<WaterSourceOption | null>(null);
   const [editPreferredSlot, setEditPreferredSlot] = useState<TimeSlot | null>(null);
-  const [editDecisionMaker, setEditDecisionMaker] = useState<HouseholdRoleOption | null>(null);
   const [editUsesGoldenTicket, setEditUsesGoldenTicket] = useState<boolean | null>(null);
   const [editGoldenArticles, setEditGoldenArticles] = useState<string[]>([]);
   const [editGoldenMaxHint, setEditGoldenMaxHint] = useState(false);
@@ -1636,16 +1693,18 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     let count = 0;
     if (editUsCredit || editUsCreditScore.trim()) count += 1;
     if (editWhoCooks) count += 1;
+    if (editHouseholdWorkStatus) count += 1;
+    if (editWaterSource) count += 1;
     if (editPreferredSlot) count += 1;
-    if (editDecisionMaker) count += 1;
     if (editUsesGoldenTicket !== null) count += 1;
     return count;
   }, [
     editUsCredit,
     editUsCreditScore,
     editWhoCooks,
+    editHouseholdWorkStatus,
+    editWaterSource,
     editPreferredSlot,
-    editDecisionMaker,
     editUsesGoldenTicket,
   ]);
 
@@ -1702,8 +1761,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setEditUsCreditScore(rawScore);
     setEditUsCreditPickedManually(Boolean(initialCredit));
     setEditWhoCooks(q?.whoCooks ?? null);
+    setEditHouseholdWorkStatus(
+      q?.householdWorkStatus === 'ambos' || q?.householdWorkStatus === 'uno_solo'
+        ? q.householdWorkStatus
+        : null
+    );
+    setEditWaterSource(
+      q?.waterSource === 'compran' || q?.waterSource === 'llave' ? q.waterSource : null
+    );
     setEditPreferredSlot(q?.preferredTimeSlot ?? null);
-    setEditDecisionMaker(q?.decisionMaker ?? null);
     setEditUsesGoldenTicket(initialUsesGolden);
     setEditGoldenArticles(initialUsesGolden === true ? initialGoldenArticles : []);
     setEditGoldenMaxHint(false);
@@ -1771,8 +1837,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       eventId: editSourceType === 'event' ? editEventId || null : null,
       qualification: {
         whoCooks: editWhoCooks,
+        householdWorkStatus: editHouseholdWorkStatus,
+        waterSource: editWaterSource,
         preferredTimeSlot: editPreferredSlot,
-        decisionMaker: editDecisionMaker,
         usCreditEstablished: effectiveUsCredit,
         usCreditScore: parsedUsCreditScore,
         usesGoldenTicket: editUsesGoldenTicket,
@@ -2413,8 +2480,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'Regalo',
       'Codigo',
       'Calificacion',
+      'CalificacionTM',
       'Puntaje',
       'QuienCocina',
+      'TrabajoEnCasa',
+      'ConsumoDeAgua',
       'HorarioDisponible',
       'TomaDecisiones',
       'BoletoDorado',
@@ -2459,6 +2529,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 ? 'Por QR'
                 : '';
       const tmNoteExport = (l.telemarketingNote || l.qualification?.telemarketingNote || '').trim();
+      const rawTmRating = l.telemarketingRating ?? l.qualification?.telemarketingRating ?? null;
+      const tmRatingExport =
+        typeof rawTmRating === 'number' &&
+        Number.isInteger(rawTmRating) &&
+        rawTmRating >= 1 &&
+        rawTmRating <= 5
+          ? TELEMARKETING_RATING_CSV_LABELS[rawTmRating as TelemarketingRating]
+          : '';
       const cells: Array<unknown> = [
         l.name || '',
         l.phone || '',
@@ -2474,10 +2552,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         l.giftName || '',
         l.claimCode || '',
         l.qualification?.tier || '',
+        tmRatingExport,
         l.qualification?.score ?? '',
-        formatHouseholdRole(l.qualification?.whoCooks),
+        formatWhoCooksCsv(l.qualification?.whoCooks),
+        formatHouseholdWorkCsv(l.qualification?.householdWorkStatus),
+        formatWaterSourceCsv(l.qualification?.waterSource),
         formatTimeSlot(l.qualification?.preferredTimeSlot),
-        formatHouseholdRole(l.qualification?.decisionMaker),
+        formatWhoCooksCsv(l.qualification?.decisionMaker),
         l.qualification?.usesGoldenTicket === true
           ? 'Sí'
           : l.qualification?.usesGoldenTicket === false
@@ -2615,8 +2696,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualUsCreditScore('');
     setManualUsCreditPickedManually(false);
     setManualWhoCooks(null);
+    setManualHouseholdWorkStatus(null);
+    setManualWaterSource(null);
     setManualPreferredSlot(null);
-    setManualDecisionMaker(null);
     setManualUsesGoldenTicket(null);
     setManualGoldenArticles([]);
     setManualGoldenMaxHint(false);
@@ -2766,8 +2848,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
     const hasAnyQualField =
       manualWhoCooks !== null ||
+      manualHouseholdWorkStatus !== null ||
+      manualWaterSource !== null ||
       manualPreferredSlot !== null ||
-      manualDecisionMaker !== null ||
       manualUsesGoldenTicket !== null ||
       resolvedGoldenArticles.length > 0 ||
       parsedUsCreditScore !== null ||
@@ -2777,8 +2860,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const qualificationPayload: Partial<LeadQualification> | null = hasAnyQualField
       ? {
           whoCooks: manualWhoCooks,
+          householdWorkStatus: manualHouseholdWorkStatus,
+          waterSource: manualWaterSource,
           preferredTimeSlot: manualPreferredSlot,
-          decisionMaker: manualDecisionMaker,
           usesGoldenTicket: manualUsesGoldenTicket,
           goldenTicketArticles: resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles : null,
           goldenTicketArticle: resolvedGoldenArticle,
@@ -5600,21 +5684,81 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
                 </div>
 
-                {/* ¿Quién cocina en la casa? */}
+                {/* 1. ¿Quién cocina en su casa: usted, su esposo/a o ambos? */}
                 <div className="space-y-1.5">
-                  <span className="block text-[11px] font-semibold text-[#594133]">
-                    ¿Quién cocina en la casa?
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <ChefHat className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                    <span>¿Quién cocina en su casa: usted, su esposo/a o ambos?</span>
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
+                    {WHO_COOKS_PILL_OPTIONS.map((opt) => {
                       const active = manualWhoCooks === opt.value;
                       return (
                         <button
                           key={opt.value}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setManualWhoCooks(active ? null : opt.value)}
                           data-preserve-surface={active ? 'true' : undefined}
                           className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                            active
+                              ? roleTheme.activePillClass
+                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. ¿Trabaja uno solo o los dos? */}
+                <div className="space-y-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <Briefcase className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                    <span>¿Trabaja uno solo o los dos?</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {HOUSEHOLD_WORK_PILL_OPTIONS.map((opt) => {
+                      const active = manualHouseholdWorkStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setManualHouseholdWorkStatus(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                            active
+                              ? roleTheme.activePillClass
+                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. ¿Compran agua o la beben de la llave, grifo, sink o plumilla? */}
+                <div className="space-y-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <Droplets className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                    <span>¿Compran agua o la beben de la llave, grifo, sink o plumilla?</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WATER_SOURCE_PILL_OPTIONS.map((opt) => {
+                      const active = manualWaterSource === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setManualWaterSource(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[34px] max-w-full rounded-full border px-3 py-1 text-xs font-semibold text-left leading-snug transition-all cursor-pointer ${
                             active
                               ? roleTheme.activePillClass
                               : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
@@ -5653,33 +5797,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         >
                           <TimeSlotSmallIcon slot={opt.value} />
                           <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Toma de decisiones */}
-                <div className="space-y-1.5">
-                  <span className="block text-[11px] font-semibold text-[#594133]">
-                    Toma de decisiones
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
-                      const active = manualDecisionMaker === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setManualDecisionMaker(active ? null : opt.value)}
-                          data-preserve-surface={active ? 'true' : undefined}
-                          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                            active
-                              ? roleTheme.activePillClass
-                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
-                          }`}
-                        >
-                          {opt.label}
                         </button>
                       );
                     })}
@@ -7115,13 +7232,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             className="overflow-hidden"
                           >
                             <div className="space-y-3 pt-1">
-                              {/* Quién cocina */}
+                              {/* 1. ¿Quién cocina en su casa: usted, su esposo/a o ambos? */}
                               <div className="space-y-1.5">
-                                <span className="block text-[11px] font-semibold text-[#594133]">
-                                  ¿Quién cocina en la casa?
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                                  <ChefHat className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                                  <span>¿Quién cocina en su casa: usted, su esposo/a o ambos?</span>
                                 </span>
                                 <div className="flex flex-wrap gap-1.5">
-                                  {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
+                                  {WHO_COOKS_PILL_OPTIONS.map((opt) => {
                                     const active = editWhoCooks === opt.value;
                                     return (
                                       <button
@@ -7132,6 +7250,72 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                         onClick={() => setEditWhoCooks(active ? null : opt.value)}
                                         data-preserve-surface={active ? 'true' : undefined}
                                         className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? roleTheme.activePillClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* 2. ¿Trabaja uno solo o los dos? */}
+                              <div className="space-y-1.5">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                                  <Briefcase className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                                  <span>¿Trabaja uno solo o los dos?</span>
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {HOUSEHOLD_WORK_PILL_OPTIONS.map((opt) => {
+                                    const active = editHouseholdWorkStatus === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          setEditHouseholdWorkStatus(active ? null : opt.value)
+                                        }
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? roleTheme.activePillClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* 3. ¿Compran agua o la beben de la llave, grifo, sink o plumilla? */}
+                              <div className="space-y-1.5">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                                  <Droplets className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                                  <span>
+                                    ¿Compran agua o la beben de la llave, grifo, sink o plumilla?
+                                  </span>
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {WATER_SOURCE_PILL_OPTIONS.map((opt) => {
+                                    const active = editWaterSource === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() =>
+                                          setEditWaterSource(active ? null : opt.value)
+                                        }
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] max-w-full rounded-full border px-3 py-1 text-xs font-semibold text-left leading-snug transition-all cursor-pointer disabled:opacity-60 ${
                                           active
                                             ? roleTheme.activePillClass
                                             : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
@@ -7174,37 +7358,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       >
                                         <TimeSlotSmallIcon slot={opt.value} />
                                         <span className="truncate">{opt.label}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {/* Toma de decisiones */}
-                              <div className="space-y-1.5">
-                                <span className="block text-[11px] font-semibold text-[#594133]">
-                                  Toma de decisiones
-                                </span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {HOUSEHOLD_ROLE_OPTIONS.map((opt) => {
-                                    const active = editDecisionMaker === opt.value;
-                                    return (
-                                      <button
-                                        key={opt.value}
-                                        type="button"
-                                        disabled={editSubmitting}
-                                        aria-pressed={active}
-                                        onClick={() =>
-                                          setEditDecisionMaker(active ? null : opt.value)
-                                        }
-                                        data-preserve-surface={active ? 'true' : undefined}
-                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
-                                          active
-                                            ? roleTheme.activePillClass
-                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
-                                        }`}
-                                      >
-                                        {opt.label}
                                       </button>
                                     );
                                   })}

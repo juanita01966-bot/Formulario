@@ -15,6 +15,7 @@ import {
   Phone,
   QrCode,
   RotateCcw,
+  Star,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import type {
   Lead,
   ReferralPartner,
   ReposoHistoryEntry,
+  TelemarketingRating,
   TimeSlot,
   UserAccount,
   UserRole,
@@ -57,6 +59,20 @@ function formatDateTime(iso?: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
+}
+
+const TELEMARKETING_RATING_LABELS: Record<TelemarketingRating, string> = {
+  1: 'Muy frío',
+  2: 'Tibio',
+  3: 'Buen potencial',
+  4: 'Muy calificado',
+  5: 'Caliente / VIP',
+};
+
+function resolveLeadTmRating(lead: Lead): TelemarketingRating | null {
+  const raw: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
+  const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : NaN;
+  return Number.isInteger(num) && num >= 1 && num <= 5 ? (num as TelemarketingRating) : null;
 }
 
 function getReposoHistoryEntries(lead: Lead): ReposoHistoryEntry[] {
@@ -682,6 +698,30 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                   >
                     Agendar cita · {scheduleLead.name}
                   </h3>
+                  {(() => {
+                    const modalRating = resolveLeadTmRating(scheduleLead);
+                    if (!modalRating) return null;
+                    const ratedBy = (
+                      scheduleLead.telemarketingRatedBy ||
+                      scheduleLead.qualification?.telemarketingRatedBy ||
+                      ''
+                    ).trim();
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-preserve-surface="true"
+                          title={`Calificación de Telemarketing: ${modalRating}/5 · ${TELEMARKETING_RATING_LABELS[modalRating]}${ratedBy ? ` · por ${ratedBy}` : ''}`}
+                          className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-2xs"
+                        >
+                          <Star className="h-3 w-3 shrink-0 fill-[#FDE68A] text-[#FDE68A]" />
+                          <span className="tabular-nums">
+                            {modalRating}/5 · {TELEMARKETING_RATING_LABELS[modalRating]}
+                            {ratedBy ? ` · ${ratedBy}` : ''}
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
                 <button
                   type="button"

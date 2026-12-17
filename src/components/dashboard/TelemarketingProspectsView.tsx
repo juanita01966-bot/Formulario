@@ -5,11 +5,15 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Briefcase,
   Calendar,
   CalendarCheck2,
   Check,
+  ChefHat,
   ChevronDown,
+  ClipboardList,
   Clock,
+  Droplets,
   Flag,
   Flame,
   Gift,
@@ -23,6 +27,7 @@ import {
   PhoneCall,
   QrCode,
   Search,
+  Star,
   StickyNote,
   Sun,
   Sunrise,
@@ -30,11 +35,15 @@ import {
 } from 'lucide-react';
 import type {
   CallOutcome,
+  HouseholdRoleOption,
+  HouseholdWorkStatus,
   Lead,
   LeadPriorityLevel,
   ReferralPartner,
   ReposoHistoryEntry,
+  TelemarketingRating,
   TimeSlot,
+  WaterSourceOption,
 } from '../../types/app';
 import type { UpdateLeadPayload } from '../../services/storeClient';
 import {
@@ -67,6 +76,308 @@ const REPOSO_QUICK_CHIPS = [
   'Buzón de voz',
   'Ocupado en este momento',
 ] as const;
+
+const TELEMARKETING_RATING_VALUES: readonly TelemarketingRating[] = [1, 2, 3, 4, 5] as const;
+
+const TELEMARKETING_RATING_LABELS: Record<TelemarketingRating, string> = {
+  1: 'Muy frío',
+  2: 'Tibio',
+  3: 'Buen potencial',
+  4: 'Muy calificado',
+  5: 'Caliente / VIP',
+};
+
+const TM_WHO_COOKS_OPTIONS: ReadonlyArray<{ value: HouseholdRoleOption; label: string }> = [
+  { value: 'usted', label: 'Usted' },
+  { value: 'pareja', label: 'Su esposo/a' },
+  { value: 'ambos', label: 'Ambos' },
+];
+
+const TM_HOUSEHOLD_WORK_OPTIONS: ReadonlyArray<{ value: HouseholdWorkStatus; label: string }> = [
+  { value: 'ambos', label: 'Trabajan los dos' },
+  { value: 'uno_solo', label: 'Trabaja uno solo' },
+];
+
+const TM_WATER_SOURCE_OPTIONS: ReadonlyArray<{ value: WaterSourceOption; label: string }> = [
+  { value: 'compran', label: 'Compran agua' },
+  { value: 'llave', label: 'De la llave / grifo / sink / plumilla' },
+];
+
+function resolveLeadTmRating(lead: Lead): TelemarketingRating | null {
+  const raw: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim()
+        ? Number(raw.trim())
+        : NaN;
+  return Number.isInteger(num) && num >= 1 && num <= 5 ? (num as TelemarketingRating) : null;
+}
+
+function resolveLeadWhoCooks(lead: Lead): HouseholdRoleOption | null {
+  const val = lead.qualification?.whoCooks;
+  return val === 'usted' || val === 'pareja' || val === 'ambos' ? val : null;
+}
+
+function resolveLeadHouseholdWork(lead: Lead): HouseholdWorkStatus | null {
+  const val = lead.qualification?.householdWorkStatus;
+  return val === 'ambos' || val === 'uno_solo' ? val : null;
+}
+
+function resolveLeadWaterSource(lead: Lead): WaterSourceOption | null {
+  const val = lead.qualification?.waterSource;
+  return val === 'compran' || val === 'llave' ? val : null;
+}
+
+interface TelemarketingRatingAndQualSectionProps {
+  rating: TelemarketingRating | null;
+  onChangeRating: (next: TelemarketingRating | null) => void;
+  whoCooks: HouseholdRoleOption | null;
+  onChangeWhoCooks: (next: HouseholdRoleOption | null) => void;
+  householdWorkStatus: HouseholdWorkStatus | null;
+  onChangeHouseholdWorkStatus: (next: HouseholdWorkStatus | null) => void;
+  waterSource: WaterSourceOption | null;
+  onChangeWaterSource: (next: WaterSourceOption | null) => void;
+  qualDrawerOpen: boolean;
+  onToggleQualDrawer: () => void;
+  disabled?: boolean;
+  compact?: boolean;
+}
+
+const TelemarketingRatingAndQualSection: React.FC<TelemarketingRatingAndQualSectionProps> = ({
+  rating,
+  onChangeRating,
+  whoCooks,
+  onChangeWhoCooks,
+  householdWorkStatus,
+  onChangeHouseholdWorkStatus,
+  waterSource,
+  onChangeWaterSource,
+  qualDrawerOpen,
+  onToggleQualDrawer,
+  disabled = false,
+  compact = false,
+}) => {
+  const filledQualCount =
+    (whoCooks ? 1 : 0) + (householdWorkStatus ? 1 : 0) + (waterSource ? 1 : 0);
+
+  return (
+    <div
+      className={`rounded-2xl border border-amber-300/80 bg-amber-50/75 min-w-0 max-w-full ${
+        compact ? 'p-2.5 space-y-2' : 'p-3 space-y-2.5'
+      }`}
+    >
+      {/* Header + Selected Spanish Rating Label */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-950">
+          <Star className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-600" />
+          <span>Calificar prospecto (Opcional)</span>
+        </span>
+        {rating ? (
+          <span
+            data-preserve-surface="true"
+            className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-2xs tabular-nums"
+          >
+            <span>
+              {rating} ★ · {TELEMARKETING_RATING_LABELS[rating]}
+            </span>
+          </span>
+        ) : (
+          <span className="text-[10.5px] font-medium text-amber-800">
+            Sin calificar (opcional)
+          </span>
+        )}
+      </div>
+
+      {/* 1 ★ to 5 ★ Star Selector + "Sin calificar" button */}
+      <div
+        role="group"
+        aria-label="Calificar prospecto de 1 a 5 estrellas (opcional)"
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        {TELEMARKETING_RATING_VALUES.map((starVal) => {
+          const isFilled = rating !== null && starVal <= rating;
+          const isExact = rating === starVal;
+          return (
+            <button
+              key={starVal}
+              type="button"
+              disabled={disabled}
+              aria-pressed={isExact}
+              aria-label={`${starVal} ${starVal === 1 ? 'estrella' : 'estrellas'} · ${TELEMARKETING_RATING_LABELS[starVal]}`}
+              title={`${starVal} ★ · ${TELEMARKETING_RATING_LABELS[starVal]}${
+                isExact ? ' (clic para limpiar)' : ''
+              }`}
+              onClick={() => onChangeRating(isExact ? null : starVal)}
+              data-preserve-surface={isFilled ? 'true' : undefined}
+              className={`inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center gap-0.5 rounded-xl border px-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                isFilled
+                  ? 'border-[#F5D67B]/85 bg-gradient-to-br from-[#B45309] via-[#D97706] to-[#F59E0B] text-white shadow-xs'
+                  : 'border-amber-300/80 bg-white/85 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              <Star
+                className={`h-4 w-4 shrink-0 ${
+                  isFilled ? 'fill-[#FEF08A] text-[#FEF08A]' : 'text-amber-500/75'
+                }`}
+              />
+              <span className="text-[11px] tabular-nums">{starVal}</span>
+            </button>
+          );
+        })}
+
+        {rating !== null && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onChangeRating(null)}
+            className="min-h-[34px] rounded-full border border-amber-300/80 bg-white/80 hover:bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Sin calificar
+          </button>
+        )}
+      </div>
+
+      {/* Collapsible Optional Quick-Qualification Drawer */}
+      <div className="pt-1 border-t border-amber-300/55">
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={qualDrawerOpen}
+          onClick={onToggleQualDrawer}
+          className="w-full min-h-[34px] flex items-center justify-between gap-2 rounded-xl px-2 py-1 text-left text-[11.5px] font-bold text-[#0B4F6C] hover:bg-white/60 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+            <span className="min-w-0 break-words">
+              Completar preguntas de cualificación (Opcional)
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            {filledQualCount > 0 && (
+              <span
+                data-preserve-surface="true"
+                className="inline-flex items-center rounded-full bg-[#0891B2] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums"
+              >
+                {filledQualCount}/3
+              </span>
+            )}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-[#0891B2] transition-transform duration-200 ${
+                qualDrawerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </span>
+        </button>
+
+        <AnimatePresence initial={false}>
+          {qualDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="pt-2 space-y-2.5 min-w-0">
+                {/* 1. ¿Quién cocina en su casa? */}
+                <div className="space-y-1">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <ChefHat className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                    <span>¿Quién cocina en su casa: usted, su esposo/a o ambos?</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TM_WHO_COOKS_OPTIONS.map((opt) => {
+                      const active = whoCooks === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={active}
+                          onClick={() => onChangeWhoCooks(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[32px] rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'border-cyan-400 bg-gradient-to-r from-[#0B4F6C] to-[#0891B2] text-white shadow-2xs'
+                              : 'border-[#DFCBB3] bg-white/90 text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. ¿Trabaja uno solo o los dos? */}
+                <div className="space-y-1">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <Briefcase className="h-3.5 w-3.5 shrink-0 text-[#9E4725]" />
+                    <span>¿Trabaja uno solo o los dos?</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TM_HOUSEHOLD_WORK_OPTIONS.map((opt) => {
+                      const active = householdWorkStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={active}
+                          onClick={() =>
+                            onChangeHouseholdWorkStatus(active ? null : opt.value)
+                          }
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[32px] rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'border-cyan-400 bg-gradient-to-r from-[#0B4F6C] to-[#0891B2] text-white shadow-2xs'
+                              : 'border-[#DFCBB3] bg-white/90 text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. ¿Compran agua o la beben de la llave, grifo, sink o plumilla? */}
+                <div className="space-y-1">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <Droplets className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                    <span>¿Compran agua o la beben de la llave, grifo, sink o plumilla?</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TM_WATER_SOURCE_OPTIONS.map((opt) => {
+                      const active = waterSource === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={active}
+                          onClick={() => onChangeWaterSource(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[32px] max-w-full rounded-full border px-3 py-1 text-[11.5px] font-semibold text-left leading-snug transition-all cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'border-cyan-400 bg-gradient-to-r from-[#0B4F6C] to-[#0891B2] text-white shadow-2xs'
+                              : 'border-[#DFCBB3] bg-white/90 text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+};
 
 function getReposoHistory(lead: Lead): ReposoHistoryEntry[] {
   const fromLead = Array.isArray(lead.reposoHistory) ? lead.reposoHistory : [];
@@ -135,11 +446,24 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [selectedPriority, setSelectedPriority] = useState<LeadPriorityLevel | null>(null);
   const [scheduleTmNote, setScheduleTmNote] = useState('');
+  const [scheduleRating, setScheduleRating] = useState<TelemarketingRating | null>(null);
+  const [scheduleWhoCooks, setScheduleWhoCooks] = useState<HouseholdRoleOption | null>(null);
+  const [scheduleHouseholdWork, setScheduleHouseholdWork] = useState<HouseholdWorkStatus | null>(null);
+  const [scheduleWaterSource, setScheduleWaterSource] = useState<WaterSourceOption | null>(null);
+  const [scheduleQualDrawerOpen, setScheduleQualDrawerOpen] = useState(false);
 
   // Mandatory Reposo Reason modal state
   const [reposoModal, setReposoModal] = useState<Lead | null>(null);
   const [reposoReasonDraft, setReposoReasonDraft] = useState('');
   const [reposoTmNoteDraft, setReposoTmNoteDraft] = useState('');
+  const [reposoRatingDraft, setReposoRatingDraft] = useState<TelemarketingRating | null>(null);
+  const [reposoWhoCooksDraft, setReposoWhoCooksDraft] = useState<HouseholdRoleOption | null>(null);
+  const [reposoHouseholdWorkDraft, setReposoHouseholdWorkDraft] =
+    useState<HouseholdWorkStatus | null>(null);
+  const [reposoWaterSourceDraft, setReposoWaterSourceDraft] = useState<WaterSourceOption | null>(
+    null
+  );
+  const [reposoQualDrawerOpen, setReposoQualDrawerOpen] = useState(false);
   const [reposoModalError, setReposoModalError] = useState<string | null>(null);
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
 
@@ -148,6 +472,19 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [noteErrorByLead, setNoteErrorByLead] = useState<Record<string, string | null>>({});
+
+  // Quick Inline Rating & Qualification state per queue card (always optional, never changes callOutcome)
+  const [openRatingLeadId, setOpenRatingLeadId] = useState<string | null>(null);
+  const [inlineRatingDraft, setInlineRatingDraft] = useState<TelemarketingRating | null>(null);
+  const [inlineWhoCooksDraft, setInlineWhoCooksDraft] = useState<HouseholdRoleOption | null>(null);
+  const [inlineHouseholdWorkDraft, setInlineHouseholdWorkDraft] =
+    useState<HouseholdWorkStatus | null>(null);
+  const [inlineWaterSourceDraft, setInlineWaterSourceDraft] = useState<WaterSourceOption | null>(
+    null
+  );
+  const [inlineQualDrawerOpen, setInlineQualDrawerOpen] = useState(false);
+  const [savingRatingId, setSavingRatingId] = useState<string | null>(null);
+  const [ratingErrorByLead, setRatingErrorByLead] = useState<Record<string, string | null>>({});
 
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -162,10 +499,21 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         Boolean(reposoModal) ||
         Boolean(submittingId) ||
         Boolean(openNoteLeadId) ||
-        Boolean(savingNoteId)
+        Boolean(savingNoteId) ||
+        Boolean(openRatingLeadId) ||
+        Boolean(savingRatingId)
     );
     return () => onBusyChange?.(false);
-  }, [scheduleModal, reposoModal, submittingId, openNoteLeadId, savingNoteId, onBusyChange]);
+  }, [
+    scheduleModal,
+    reposoModal,
+    submittingId,
+    openNoteLeadId,
+    savingNoteId,
+    openRatingLeadId,
+    savingRatingId,
+    onBusyChange,
+  ]);
 
   useEffect(() => {
     if (!reposoModal) return;
@@ -174,6 +522,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         setReposoModal(null);
         setReposoReasonDraft('');
         setReposoTmNoteDraft('');
+        setReposoRatingDraft(null);
+        setReposoWhoCooksDraft(null);
+        setReposoHouseholdWorkDraft(null);
+        setReposoWaterSourceDraft(null);
+        setReposoQualDrawerOpen(false);
         setReposoModalError(null);
       }
     };
@@ -314,6 +667,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       return;
     }
     const existing = (lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim();
+    setOpenRatingLeadId(null);
     setNoteDrafts((prev) => ({ ...prev, [lead.id]: existing }));
     setOpenNoteLeadId(lead.id);
   };
@@ -346,12 +700,87 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     }
   };
 
+  const handleToggleInlineRating = (lead: Lead) => {
+    if (savingRatingId) return;
+    setRatingErrorByLead((prev) => ({ ...prev, [lead.id]: null }));
+    if (openRatingLeadId === lead.id) {
+      setOpenRatingLeadId(null);
+      return;
+    }
+    setOpenNoteLeadId(null);
+    setInlineRatingDraft(resolveLeadTmRating(lead));
+    setInlineWhoCooksDraft(resolveLeadWhoCooks(lead));
+    setInlineHouseholdWorkDraft(resolveLeadHouseholdWork(lead));
+    setInlineWaterSourceDraft(resolveLeadWaterSource(lead));
+    setInlineQualDrawerOpen(false);
+    setOpenRatingLeadId(lead.id);
+  };
+
+  const handleSaveInlineRating = async (lead: Lead) => {
+    if (savingRatingId || submittingId) return;
+    const existingRating = resolveLeadTmRating(lead);
+    const existingWhoCooks = resolveLeadWhoCooks(lead);
+    const existingHouseholdWork = resolveLeadHouseholdWork(lead);
+    const existingWaterSource = resolveLeadWaterSource(lead);
+
+    const payload: UpdateLeadPayload = {
+      telemarketingRating: inlineRatingDraft,
+      ...(inlineWhoCooksDraft !== existingWhoCooks ? { whoCooks: inlineWhoCooksDraft } : {}),
+      ...(inlineHouseholdWorkDraft !== existingHouseholdWork
+        ? { householdWorkStatus: inlineHouseholdWorkDraft }
+        : {}),
+      ...(inlineWaterSourceDraft !== existingWaterSource
+        ? { waterSource: inlineWaterSourceDraft }
+        : {}),
+    };
+
+    const nothingChanged =
+      inlineRatingDraft === existingRating &&
+      inlineWhoCooksDraft === existingWhoCooks &&
+      inlineHouseholdWorkDraft === existingHouseholdWork &&
+      inlineWaterSourceDraft === existingWaterSource;
+
+    if (nothingChanged) {
+      setOpenRatingLeadId(null);
+      return;
+    }
+
+    setSavingRatingId(lead.id);
+    setRatingErrorByLead((prev) => ({ ...prev, [lead.id]: null }));
+    setFeedbackBanner(null);
+    try {
+      await onUpdateLead(lead.id, payload);
+      setOpenRatingLeadId(null);
+      setFeedbackBanner({
+        type: 'success',
+        text: inlineRatingDraft
+          ? `Calificación (${inlineRatingDraft} ★ · ${TELEMARKETING_RATING_LABELS[inlineRatingDraft]}) guardada para "${lead.name}".`
+          : `Calificación y cualificación actualizadas para "${lead.name}".`,
+      });
+    } catch (err) {
+      setRatingErrorByLead((prev) => ({
+        ...prev,
+        [lead.id]:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo guardar la calificación del prospecto.',
+      }));
+    } finally {
+      setSavingRatingId(null);
+    }
+  };
+
   const handleOpenReposoModal = (lead: Lead) => {
     if (submittingId) return;
     setFeedbackBanner(null);
     setReposoModalError(null);
     setReposoReasonDraft('');
     setReposoTmNoteDraft((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
+    setReposoRatingDraft(resolveLeadTmRating(lead));
+    setReposoWhoCooksDraft(resolveLeadWhoCooks(lead));
+    setReposoHouseholdWorkDraft(resolveLeadHouseholdWork(lead));
+    setReposoWaterSourceDraft(resolveLeadWaterSource(lead));
+    setReposoQualDrawerOpen(false);
     setReposoModal(lead);
   };
 
@@ -360,6 +789,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setReposoModalError(null);
     setReposoReasonDraft('');
     setReposoTmNoteDraft('');
+    setReposoRatingDraft(null);
+    setReposoWhoCooksDraft(null);
+    setReposoHouseholdWorkDraft(null);
+    setReposoWaterSourceDraft(null);
+    setReposoQualDrawerOpen(false);
     setReposoModal(null);
   };
 
@@ -389,6 +823,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       ''
     ).trim();
     const trimmedTmNote = reposoTmNoteDraft.trim().slice(0, 800);
+    const existingRating = resolveLeadTmRating(targetLead);
+    const existingWhoCooks = resolveLeadWhoCooks(targetLead);
+    const existingHouseholdWork = resolveLeadHouseholdWork(targetLead);
+    const existingWaterSource = resolveLeadWaterSource(targetLead);
 
     setSubmittingId(targetLead.id);
     setReposoModalError(null);
@@ -398,10 +836,25 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         callOutcome: 'not_scheduled',
         reposoReason: trimmed,
         ...(trimmedTmNote !== existingTmNote ? { telemarketingNote: trimmedTmNote } : {}),
+        ...(reposoRatingDraft !== existingRating
+          ? { telemarketingRating: reposoRatingDraft }
+          : {}),
+        ...(reposoWhoCooksDraft !== existingWhoCooks ? { whoCooks: reposoWhoCooksDraft } : {}),
+        ...(reposoHouseholdWorkDraft !== existingHouseholdWork
+          ? { householdWorkStatus: reposoHouseholdWorkDraft }
+          : {}),
+        ...(reposoWaterSourceDraft !== existingWaterSource
+          ? { waterSource: reposoWaterSourceDraft }
+          : {}),
       });
       setReposoModal(null);
       setReposoReasonDraft('');
       setReposoTmNoteDraft('');
+      setReposoRatingDraft(null);
+      setReposoWhoCooksDraft(null);
+      setReposoHouseholdWorkDraft(null);
+      setReposoWaterSourceDraft(null);
+      setReposoQualDrawerOpen(false);
       setFeedbackBanner({
         type: 'reposo',
         text: `"${targetLead.name}" marcado en Reposo · Motivo registrado: "${trimmed}". Permanece en naranja en tu panel para seguimiento.`,
@@ -426,6 +879,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     const existingPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
     setSelectedPriority(existingPriority === 1 || existingPriority === 2 ? existingPriority : null);
     setScheduleTmNote((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
+    setScheduleRating(resolveLeadTmRating(lead));
+    setScheduleWhoCooks(resolveLeadWhoCooks(lead));
+    setScheduleHouseholdWork(resolveLeadHouseholdWork(lead));
+    setScheduleWaterSource(resolveLeadWaterSource(lead));
+    setScheduleQualDrawerOpen(false);
     setScheduleModal({ lead, step: 'pick' });
   };
 
@@ -434,6 +892,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setModalError(null);
     setSelectedPriority(null);
     setScheduleTmNote('');
+    setScheduleRating(null);
+    setScheduleWhoCooks(null);
+    setScheduleHouseholdWork(null);
+    setScheduleWaterSource(null);
+    setScheduleQualDrawerOpen(false);
     setScheduleModal(null);
   };
 
@@ -465,6 +928,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       ''
     ).trim();
     const trimmedTmNote = scheduleTmNote.trim().slice(0, 800);
+    const existingRating = resolveLeadTmRating(lead);
+    const existingWhoCooks = resolveLeadWhoCooks(lead);
+    const existingHouseholdWork = resolveLeadHouseholdWork(lead);
+    const existingWaterSource = resolveLeadWaterSource(lead);
 
     setSubmittingId(lead.id);
     setModalError(null);
@@ -477,6 +944,14 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         appointmentTime: selectedTime || null,
         priorityLevel: selectedPriority,
         ...(trimmedTmNote !== existingTmNote ? { telemarketingNote: trimmedTmNote } : {}),
+        ...(scheduleRating !== existingRating ? { telemarketingRating: scheduleRating } : {}),
+        ...(scheduleWhoCooks !== existingWhoCooks ? { whoCooks: scheduleWhoCooks } : {}),
+        ...(scheduleHouseholdWork !== existingHouseholdWork
+          ? { householdWorkStatus: scheduleHouseholdWork }
+          : {}),
+        ...(scheduleWaterSource !== existingWaterSource
+          ? { waterSource: scheduleWaterSource }
+          : {}),
       });
       const formattedTime = formatAppointmentTime(selectedTime);
       const prioritySummary = selectedPriority === 1 ? 'Nivel 1 · Alta' : 'Nivel 2 · Estándar';
@@ -484,6 +959,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       setSelectedTime(null);
       setSelectedPriority(null);
       setScheduleTmNote('');
+      setScheduleRating(null);
+      setScheduleWhoCooks(null);
+      setScheduleHouseholdWork(null);
+      setScheduleWaterSource(null);
+      setScheduleQualDrawerOpen(false);
       setFeedbackBanner({
         type: 'success',
         text: `¡Cita agendada (${prioritySummary})! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}${formattedTime ? ` · ${formattedTime}` : ''}) salió de tu cola y ya aparece en el panel del Vendedor.`,
@@ -716,6 +1196,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 const noteDraft = noteDrafts[lead.id] ?? existingTmNote;
                 const isSavingThisNote = savingNoteId === lead.id;
                 const inlineNoteError = noteErrorByLead[lead.id] || null;
+                const existingTmRating = resolveLeadTmRating(lead);
+                const isRatingEditorOpen = openRatingLeadId === lead.id;
+                const isSavingThisRating = savingRatingId === lead.id;
+                const inlineRatingError = ratingErrorByLead[lead.id] || null;
 
                 return (
                   <motion.div
@@ -1027,7 +1511,65 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           )}
                         </AnimatePresence>
 
-                        {/* Desktop Quick Contact Bar (sm:+ preserved intact + inline Nota TM) */}
+                        {/* Quick Inline Star Rating & Qualification Panel (100% Optional) */}
+                        <AnimatePresence initial={false}>
+                          {isRatingEditorOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              className="overflow-hidden"
+                            >
+                              <div className="space-y-2 min-w-0 max-w-full">
+                                <TelemarketingRatingAndQualSection
+                                  rating={inlineRatingDraft}
+                                  onChangeRating={setInlineRatingDraft}
+                                  whoCooks={inlineWhoCooksDraft}
+                                  onChangeWhoCooks={setInlineWhoCooksDraft}
+                                  householdWorkStatus={inlineHouseholdWorkDraft}
+                                  onChangeHouseholdWorkStatus={setInlineHouseholdWorkDraft}
+                                  waterSource={inlineWaterSourceDraft}
+                                  onChangeWaterSource={setInlineWaterSourceDraft}
+                                  qualDrawerOpen={inlineQualDrawerOpen}
+                                  onToggleQualDrawer={() =>
+                                    setInlineQualDrawerOpen((prev) => !prev)
+                                  }
+                                  disabled={isSavingThisRating}
+                                  compact
+                                />
+                                {inlineRatingError && (
+                                  <p className="text-[11px] font-semibold text-rose-700 px-1">
+                                    {inlineRatingError}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isSavingThisRating}
+                                    onClick={() => setOpenRatingLeadId(null)}
+                                    className="min-h-[32px] rounded-lg border border-slate-300/80 bg-white/80 hover:bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingThisRating}
+                                    data-preserve-surface="true"
+                                    onClick={() => handleSaveInlineRating(lead)}
+                                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-gradient-to-r from-[#B45309] to-[#D97706] hover:brightness-105 px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="h-3.5 w-3.5 shrink-0" />
+                                    <span>
+                                      {isSavingThisRating ? 'Guardando...' : 'Guardar calificación'}
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Desktop Quick Contact Bar (sm:+ preserved intact + inline Nota TM + Calificar) */}
                         <div className="hidden sm:flex flex-wrap items-center gap-2 pt-1">
                           <a
                             href={cleanTel ? `tel:${cleanTel}` : undefined}
@@ -1066,12 +1608,36 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
                             <span>{existingTmNote ? 'Editar Nota TM' : 'Nota TM'}</span>
                           </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(savingRatingId) || Boolean(submittingId)}
+                            onClick={() => handleToggleInlineRating(lead)}
+                            data-preserve-surface={
+                              isRatingEditorOpen || existingTmRating ? 'true' : undefined
+                            }
+                            className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                              isRatingEditorOpen || existingTmRating
+                                ? 'border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] text-white shadow-2xs'
+                                : 'border-amber-300/85 bg-amber-50/85 text-amber-950 hover:bg-amber-100'
+                            }`}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                isRatingEditorOpen || existingTmRating
+                                  ? 'fill-[#FDE68A] text-[#FDE68A]'
+                                  : 'text-amber-600'
+                              }`}
+                            />
+                            <span className="tabular-nums">
+                              {existingTmRating ? `${existingTmRating}/5 · Calificar` : 'Calificar'}
+                            </span>
+                          </button>
                         </div>
                       </div>
 
-                      {/* Mobile 1-Row Thumb-Reachable Action Bar: Llamar + WhatsApp + Mapa + Nota TM + Agendar cita + En reposo */}
-                      <div className="flex sm:hidden items-center gap-1.5 w-full pt-2 border-t border-[#0891B2]/18 min-w-0">
-                        <div className="flex items-center gap-1 shrink-0">
+                      {/* Mobile Compact 2-Row Action Bar (360px-safe, zero text squeeze) */}
+                      <div className="flex flex-col sm:hidden gap-1.5 w-full pt-2 border-t border-[#0891B2]/18 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           {cleanTel && (
                             <a
                               href={`tel:${cleanTel}`}
@@ -1107,7 +1673,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             aria-label={existingTmNote ? `Editar nota TM de ${lead.name}` : `Agregar nota TM a ${lead.name}`}
                             title={existingTmNote ? 'Editar Nota TM' : 'Agregar Nota TM'}
                             data-preserve-surface={isNoteEditorOpen ? 'true' : undefined}
-                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border active:scale-95 transition-all cursor-pointer disabled:opacity-50 ${
+                            className={`inline-flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-bold active:scale-95 transition-all cursor-pointer disabled:opacity-50 ${
                               isNoteEditorOpen
                                 ? 'border-cyan-400 bg-[#0891B2] text-white'
                                 : existingTmNote
@@ -1115,11 +1681,38 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                                   : 'border-cyan-300/80 bg-cyan-50/85 text-cyan-800 hover:bg-sky-100'
                             }`}
                           >
-                            <MessageSquarePlus className="h-3.5 w-3.5" />
+                            <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+                            <span>Nota</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(savingRatingId) || Boolean(submittingId)}
+                            onClick={() => handleToggleInlineRating(lead)}
+                            aria-label={`Calificar prospecto ${lead.name} (opcional)`}
+                            title="Calificar prospecto (opcional)"
+                            data-preserve-surface={
+                              isRatingEditorOpen || existingTmRating ? 'true' : undefined
+                            }
+                            className={`inline-flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-bold active:scale-95 transition-all cursor-pointer disabled:opacity-50 ${
+                              isRatingEditorOpen || existingTmRating
+                                ? 'border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] text-white shadow-2xs'
+                                : 'border-amber-300/85 bg-amber-50/85 text-amber-950 hover:bg-amber-100'
+                            }`}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                isRatingEditorOpen || existingTmRating
+                                  ? 'fill-[#FDE68A] text-[#FDE68A]'
+                                  : 'text-amber-600'
+                              }`}
+                            />
+                            <span className="tabular-nums">
+                              {existingTmRating ? `${existingTmRating}/5` : 'Calificar'}
+                            </span>
                           </button>
                         </div>
 
-                        <div className="flex flex-1 items-center gap-1.5 min-w-0">
+                        <div className="grid grid-cols-2 gap-1.5 min-w-0">
                           <button
                             type="button"
                             disabled={Boolean(submittingId)}
@@ -1420,6 +2013,21 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     />
                   </div>
 
+                  {/* OPTIONAL Star Rating (1-5 ★) + Collapsible Quick-Qualification Drawer */}
+                  <TelemarketingRatingAndQualSection
+                    rating={scheduleRating}
+                    onChangeRating={setScheduleRating}
+                    whoCooks={scheduleWhoCooks}
+                    onChangeWhoCooks={setScheduleWhoCooks}
+                    householdWorkStatus={scheduleHouseholdWork}
+                    onChangeHouseholdWorkStatus={setScheduleHouseholdWork}
+                    waterSource={scheduleWaterSource}
+                    onChangeWaterSource={setScheduleWaterSource}
+                    qualDrawerOpen={scheduleQualDrawerOpen}
+                    onToggleQualDrawer={() => setScheduleQualDrawerOpen((prev) => !prev)}
+                    disabled={Boolean(submittingId)}
+                  />
+
                   {modalError && (
                     <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
@@ -1535,6 +2143,59 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                         </span>
                       ) : null}
                     </div>
+                    {scheduleRating && (
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-emerald-400/25">
+                        <span className="text-[#3C6C80] shrink-0">Calificación TM:</span>
+                        <span
+                          data-preserve-surface="true"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-2xs tabular-nums"
+                        >
+                          <Star className="h-3.5 w-3.5 shrink-0 fill-[#FDE68A] text-[#FDE68A]" />
+                          <span>
+                            {scheduleRating}/5 · {TELEMARKETING_RATING_LABELS[scheduleRating]}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+                    {(scheduleWhoCooks || scheduleHouseholdWork || scheduleWaterSource) && (
+                      <div className="pt-1 border-t border-emerald-400/25 space-y-1">
+                        <span className="block text-[#3C6C80] font-semibold">
+                          Cualificación registrada:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {scheduleWhoCooks && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#EAD9C2] bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[#4E382B]">
+                              <ChefHat className="h-3 w-3 shrink-0 text-[#9E4725]" />
+                              <span>
+                                Cocina:{' '}
+                                {TM_WHO_COOKS_OPTIONS.find((o) => o.value === scheduleWhoCooks)
+                                  ?.label ?? scheduleWhoCooks}
+                              </span>
+                            </span>
+                          )}
+                          {scheduleHouseholdWork && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#EAD9C2] bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[#4E382B]">
+                              <Briefcase className="h-3 w-3 shrink-0 text-[#9E4725]" />
+                              <span>
+                                {TM_HOUSEHOLD_WORK_OPTIONS.find(
+                                  (o) => o.value === scheduleHouseholdWork
+                                )?.label ?? scheduleHouseholdWork}
+                              </span>
+                            </span>
+                          )}
+                          {scheduleWaterSource && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#EAD9C2] bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[#4E382B]">
+                              <Droplets className="h-3 w-3 shrink-0 text-[#0891B2]" />
+                              <span>
+                                {scheduleWaterSource === 'compran'
+                                  ? 'Compran agua'
+                                  : 'Llave / grifo / sink / plumilla'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {scheduleTmNote.trim() && (
                       <div className="pt-1 border-t border-emerald-400/25 space-y-1">
                         <span className="block text-[#3C6C80] font-semibold">
@@ -1789,6 +2450,22 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       Independiente del Motivo de Reposo · quedará visible como nota de Telemarketing en la ficha del prospecto.
                     </p>
                   </div>
+
+                  {/* Optional Star Rating + Quick-Qualification Drawer inside Reposo Modal */}
+                  <TelemarketingRatingAndQualSection
+                    rating={reposoRatingDraft}
+                    onChangeRating={setReposoRatingDraft}
+                    whoCooks={reposoWhoCooksDraft}
+                    onChangeWhoCooks={setReposoWhoCooksDraft}
+                    householdWorkStatus={reposoHouseholdWorkDraft}
+                    onChangeHouseholdWorkStatus={setReposoHouseholdWorkDraft}
+                    waterSource={reposoWaterSourceDraft}
+                    onChangeWaterSource={setReposoWaterSourceDraft}
+                    qualDrawerOpen={reposoQualDrawerOpen}
+                    onToggleQualDrawer={() => setReposoQualDrawerOpen((prev) => !prev)}
+                    disabled={Boolean(submittingId)}
+                    compact
+                  />
 
                   {reposoModalError && (
                     <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">

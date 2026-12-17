@@ -256,6 +256,8 @@ const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
 const VALID_LEAD_SOURCE_TYPES = new Set(['general', 'event']);
 const VALID_TIME_SLOTS = new Set(['manana', 'tarde', 'noche']);
 const VALID_HOUSEHOLD_ROLES = new Set(['usted', 'pareja', 'ambos']);
+const VALID_HOUSEHOLD_WORK_STATUSES = new Set(['ambos', 'uno_solo']);
+const VALID_WATER_SOURCES = new Set(['compran', 'llave']);
 const VALID_ORDER_VERIFICATION_STATUSES = new Set(['none', 'pending', 'verified']);
 const APPOINTMENT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_GIFT_THEMES = new Set([
@@ -2276,12 +2278,16 @@ const QUALIFICATION_TEXT_FIELD_LIMITS = {
   telemarketingNote: 800,
   telemarketingNoteBy: 120,
   telemarketingNoteAt: 64,
+  telemarketingRatedBy: 120,
+  telemarketingRatedAt: 64,
   googleCalendarEventId: 160,
 };
 const NULLABLE_QUALIFICATION_META_TEXT_KEYS = new Set([
   'telemarketingNote',
   'telemarketingNoteBy',
   'telemarketingNoteAt',
+  'telemarketingRatedBy',
+  'telemarketingRatedAt',
   'googleCalendarEventId',
 ]);
 
@@ -2289,6 +2295,45 @@ function sanitizePriorityLevel(raw) {
   if (raw === 1 || raw === '1') return 1;
   if (raw === 2 || raw === '2') return 2;
   return null;
+}
+
+function sanitizeTelemarketingRating(raw) {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
+  if (typeof raw === 'number') {
+    return Number.isInteger(raw) && raw >= 1 && raw <= 5 ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^[1-5]$/.test(trimmed)) return Number(trimmed);
+  }
+  return null;
+}
+
+function parseStrictTelemarketingRating(raw) {
+  if (raw === null) return { ok: true, value: null };
+  if (typeof raw === 'boolean') return { ok: false, value: null };
+  if (typeof raw === 'number') {
+    if (Number.isInteger(raw) && raw >= 1 && raw <= 5) {
+      return { ok: true, value: raw };
+    }
+    return { ok: false, value: null };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^[1-5]$/.test(trimmed)) {
+      return { ok: true, value: Number(trimmed) };
+    }
+  }
+  return { ok: false, value: null };
+}
+
+function parseStrictQualificationEnum(raw, validSet) {
+  if (raw === null || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, value: null };
+  const val = raw.trim().toLowerCase();
+  if (!val) return { ok: true, value: null };
+  if (!validSet.has(val)) return { ok: false, value: null };
+  return { ok: true, value: val };
 }
 
 function sanitizeCaptureChannel(raw) {
@@ -2300,6 +2345,9 @@ function sanitizeCaptureChannel(raw) {
 function applyLeadMetaToQualification(next, meta = {}) {
   const keys = [
     'priorityLevel',
+    'telemarketingRating',
+    'telemarketingRatedBy',
+    'telemarketingRatedAt',
     'telemarketingNote',
     'telemarketingNoteBy',
     'telemarketingNoteAt',
@@ -2342,6 +2390,13 @@ function sanitizeQualification(raw) {
   }
   if (hasOwn('priorityLevel') && raw.priorityLevel !== undefined) {
     cleaned.priorityLevel = sanitizePriorityLevel(raw.priorityLevel);
+  }
+  if (hasOwn('telemarketingRating') && raw.telemarketingRating !== undefined) {
+    cleaned.telemarketingRating = sanitizeTelemarketingRating(raw.telemarketingRating);
+    if (cleaned.telemarketingRating === null) {
+      if (hasOwn('telemarketingRatedBy')) cleaned.telemarketingRatedBy = null;
+      if (hasOwn('telemarketingRatedAt')) cleaned.telemarketingRatedAt = null;
+    }
   }
   if (hasOwn('captureChannel') && raw.captureChannel !== undefined) {
     cleaned.captureChannel = sanitizeCaptureChannel(raw.captureChannel);
@@ -2426,6 +2481,17 @@ function sanitizeQualification(raw) {
   if (hasOwn('whoCooks') && raw.whoCooks !== undefined) {
     const val = typeof raw.whoCooks === 'string' ? raw.whoCooks.trim().toLowerCase() : '';
     cleaned.whoCooks = VALID_HOUSEHOLD_ROLES.has(val) ? val : null;
+  }
+  if (hasOwn('householdWorkStatus') && raw.householdWorkStatus !== undefined) {
+    const val =
+      typeof raw.householdWorkStatus === 'string'
+        ? raw.householdWorkStatus.trim().toLowerCase()
+        : '';
+    cleaned.householdWorkStatus = VALID_HOUSEHOLD_WORK_STATUSES.has(val) ? val : null;
+  }
+  if (hasOwn('waterSource') && raw.waterSource !== undefined) {
+    const val = typeof raw.waterSource === 'string' ? raw.waterSource.trim().toLowerCase() : '';
+    cleaned.waterSource = VALID_WATER_SOURCES.has(val) ? val : null;
   }
   if (hasOwn('preferredTimeSlot') && raw.preferredTimeSlot !== undefined) {
     const val =
@@ -2627,6 +2693,27 @@ function normalizeLeadRecord(lead) {
   const priorityLevel = sanitizePriorityLevel(
     lead.priorityLevel ?? lead.priority_level ?? qualification?.priorityLevel
   );
+  const telemarketingRating = sanitizeTelemarketingRating(
+    lead.telemarketingRating ?? lead.telemarketing_rating ?? qualification?.telemarketingRating
+  );
+  const rawTeleRatedBy =
+    lead.telemarketingRatedBy ??
+    lead.telemarketing_rated_by ??
+    qualification?.telemarketingRatedBy ??
+    null;
+  const telemarketingRatedBy =
+    telemarketingRating !== null && typeof rawTeleRatedBy === 'string' && rawTeleRatedBy.trim()
+      ? rawTeleRatedBy.trim().slice(0, 120)
+      : null;
+  const rawTeleRatedAt =
+    lead.telemarketingRatedAt ??
+    lead.telemarketing_rated_at ??
+    qualification?.telemarketingRatedAt ??
+    null;
+  const telemarketingRatedAt =
+    telemarketingRating !== null && typeof rawTeleRatedAt === 'string' && rawTeleRatedAt.trim()
+      ? rawTeleRatedAt.trim().slice(0, 64)
+      : null;
   const rawTeleNote =
     lead.telemarketingNote ?? lead.telemarketing_note ?? qualification?.telemarketingNote ?? null;
   const telemarketingNote =
@@ -2692,6 +2779,9 @@ function normalizeLeadRecord(lead) {
     reposoReason,
     reposoHistory,
     priorityLevel,
+    telemarketingRating,
+    telemarketingRatedBy,
+    telemarketingRatedAt,
     telemarketingNote,
     telemarketingNoteBy,
     telemarketingNoteAt,
@@ -5438,6 +5528,27 @@ function mapLeadRow(row) {
   const priorityLevel = sanitizePriorityLevel(
     row.priority_level ?? row.priorityLevel ?? qualification?.priorityLevel
   );
+  const telemarketingRating = sanitizeTelemarketingRating(
+    row.telemarketing_rating ?? row.telemarketingRating ?? qualification?.telemarketingRating
+  );
+  const rawTeleRatedBy =
+    row.telemarketing_rated_by ??
+    row.telemarketingRatedBy ??
+    qualification?.telemarketingRatedBy ??
+    null;
+  const telemarketingRatedBy =
+    telemarketingRating !== null && typeof rawTeleRatedBy === 'string' && rawTeleRatedBy.trim()
+      ? rawTeleRatedBy.trim().slice(0, 120)
+      : null;
+  const rawTeleRatedAt =
+    row.telemarketing_rated_at ??
+    row.telemarketingRatedAt ??
+    qualification?.telemarketingRatedAt ??
+    null;
+  const telemarketingRatedAt =
+    telemarketingRating !== null && typeof rawTeleRatedAt === 'string' && rawTeleRatedAt.trim()
+      ? rawTeleRatedAt.trim().slice(0, 64)
+      : null;
   const rawTeleNote =
     row.telemarketing_note ?? row.telemarketingNote ?? qualification?.telemarketingNote ?? null;
   const telemarketingNote =
@@ -5560,6 +5671,9 @@ function mapLeadRow(row) {
     reposoReason,
     reposoHistory,
     priorityLevel,
+    telemarketingRating,
+    telemarketingRatedBy,
+    telemarketingRatedAt,
     telemarketingNote,
     telemarketingNoteBy,
     telemarketingNoteAt,
@@ -7133,6 +7247,24 @@ function buildGoogleCalendarEventPayload(lead, link, accounts = [], referrers = 
 
   const qualParts = [];
   if (qual.whoCooks) qualParts.push(`Cocina: ${qual.whoCooks}`);
+  if (qual.householdWorkStatus) {
+    const workLabel =
+      qual.householdWorkStatus === 'ambos'
+        ? 'Trabajan los dos'
+        : qual.householdWorkStatus === 'uno_solo'
+          ? 'Trabaja uno solo'
+          : qual.householdWorkStatus;
+    qualParts.push(`Trabajo hogar: ${workLabel}`);
+  }
+  if (qual.waterSource) {
+    const waterLabel =
+      qual.waterSource === 'compran'
+        ? 'Compran agua'
+        : qual.waterSource === 'llave'
+          ? 'Llave / grifo / sink / plumilla'
+          : qual.waterSource;
+    qualParts.push(`Agua: ${waterLabel}`);
+  }
   if (qual.preferredTimeSlot) qualParts.push(`Horario pref.: ${qual.preferredTimeSlot}`);
   if (qual.decisionMaker) qualParts.push(`Decisiones: ${qual.decisionMaker}`);
   if (qual.usCreditLabel) qualParts.push(`Crédito EE.UU.: ${qual.usCreditLabel}`);
@@ -7143,6 +7275,12 @@ function buildGoogleCalendarEventPayload(lead, link, accounts = [], referrers = 
       ? qual.goldenTicketArticles.join(' + ')
       : qual.goldenTicketArticle || 'Sí';
     qualParts.push(`Boleto Dorado: ${articles}`);
+  }
+  const effectiveTeleRating = sanitizeTelemarketingRating(
+    lead.telemarketingRating ?? qual.telemarketingRating
+  );
+  if (effectiveTeleRating !== null) {
+    qualParts.push(`Calificación TM: ★ ${effectiveTeleRating}/5`);
   }
   if (qualParts.length > 0) {
     descLines.push(`Cualificación: ${qualParts.join(' | ')}`);
@@ -7536,6 +7674,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         reposoReason: l.reposoReason ?? null,
         reposoHistory: Array.isArray(l.reposoHistory) ? l.reposoHistory : [],
         priorityLevel: l.priorityLevel ?? null,
+        telemarketingRating: l.telemarketingRating ?? null,
+        telemarketingRatedBy: l.telemarketingRatedBy ?? null,
+        telemarketingRatedAt: l.telemarketingRatedAt ?? null,
         telemarketingNote: l.telemarketingNote ?? null,
         telemarketingNoteBy: l.telemarketingNoteBy ?? null,
         telemarketingNoteAt: l.telemarketingNoteAt ?? null,
@@ -10978,6 +11119,9 @@ app.post('/api/leads', async (req, res) => {
       'orderVerifiedAt',
       'orderVerifiedBy',
       'priorityLevel',
+      'telemarketingRating',
+      'telemarketingRatedBy',
+      'telemarketingRatedAt',
       'telemarketingNote',
       'telemarketingNoteBy',
       'telemarketingNoteAt',
@@ -11504,12 +11648,48 @@ app.post('/api/leads', async (req, res) => {
         : Boolean(matchedPartner) || Boolean(matchedVendedor) || Boolean(normalizedRefCode)
           ? 'qr'
           : 'web';
+      if (isAuthed && qualification && typeof qualification === 'object' && !Array.isArray(qualification)) {
+        if ('whoCooks' in qualification && qualification.whoCooks !== undefined) {
+          const parsedWhoCooks = parseStrictQualificationEnum(
+            qualification.whoCooks,
+            VALID_HOUSEHOLD_ROLES
+          );
+          if (!parsedWhoCooks.ok) {
+            return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+          }
+        }
+        if ('householdWorkStatus' in qualification && qualification.householdWorkStatus !== undefined) {
+          const parsedWorkStatus = parseStrictQualificationEnum(
+            qualification.householdWorkStatus,
+            VALID_HOUSEHOLD_WORK_STATUSES
+          );
+          if (!parsedWorkStatus.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para situación laboral en el hogar.',
+            });
+          }
+        }
+        if ('waterSource' in qualification && qualification.waterSource !== undefined) {
+          const parsedWaterSource = parseStrictQualificationEnum(
+            qualification.waterSource,
+            VALID_WATER_SOURCES
+          );
+          if (!parsedWaterSource.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para fuente de agua en el hogar.',
+            });
+          }
+        }
+      }
       const baseQualification = sanitizeQualification(qualification);
       if (baseQualification) {
         delete baseQualification.appointmentTime;
         delete baseQualification.scheduledInHot;
         if (!session) {
           delete baseQualification.priorityLevel;
+          delete baseQualification.telemarketingRating;
+          delete baseQualification.telemarketingRatedBy;
+          delete baseQualification.telemarketingRatedAt;
           delete baseQualification.telemarketingNote;
           delete baseQualification.telemarketingNoteBy;
           delete baseQualification.telemarketingNoteAt;
@@ -11580,6 +11760,9 @@ app.post('/api/leads', async (req, res) => {
         reposoReason: null,
         reposoHistory: [],
         priorityLevel: null,
+        telemarketingRating: null,
+        telemarketingRatedBy: null,
+        telemarketingRatedAt: null,
         telemarketingNote: null,
         telemarketingNoteBy: null,
         telemarketingNoteAt: null,
@@ -11988,6 +12171,11 @@ app.patch('/api/leads/:id', async (req, res) => {
           'reposoReason',
           'priorityLevel',
           'telemarketingNote',
+          'telemarketingRating',
+          'whoCooks',
+          'householdWorkStatus',
+          'waterSource',
+          'qualification',
         ]);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
@@ -12020,6 +12208,57 @@ app.patch('/api/leads/:id', async (req, res) => {
             error: 'Acceso denegado. Telemarketing solo puede registrar si el prospecto fue agendado o puesto en reposo.',
           });
         }
+        if (updates.qualification !== undefined) {
+          if (
+            !updates.qualification ||
+            typeof updates.qualification !== 'object' ||
+            Array.isArray(updates.qualification)
+          ) {
+            return res.status(400).json({
+              error: 'Los datos de cualificación deben enviarse como un objeto válido.',
+            });
+          }
+          const TELE_ALLOWED_QUAL_KEYS = new Set([
+            'whoCooks',
+            'householdWorkStatus',
+            'waterSource',
+            'telemarketingRating',
+          ]);
+          const qualProvidedKeys = Object.keys(updates.qualification).filter(
+            (k) => updates.qualification[k] !== undefined
+          );
+          const forbiddenQualKeys = qualProvidedKeys.filter((k) => !TELE_ALLOWED_QUAL_KEYS.has(k));
+          if (forbiddenQualKeys.length > 0) {
+            await recordSecurityAlert(
+              {
+                code: 'rbac_unauthorized_attempt',
+                severity: 'high',
+                category: 'access',
+                title: 'Telemarketing intentó modificar campos restringidos en cualificación',
+                description: `${session.displayName || session.user} intentó enviar campos no permitidos en qualification (${forbiddenQualKeys.join(', ')}) en el prospecto ${current.name} (${current.claimCode}).`,
+                actorRole: 'telemarketing',
+                actorName: session.displayName || session.user,
+                actorTag: session.tag || null,
+                leaderAccountId: currentLeadLeaderId,
+                leadId: current.id,
+                leadName: current.name,
+                claimCode: current.claimCode,
+                phoneMasked: maskPhone(current.phone),
+                referralCode: current.referralCode,
+                ipMasked,
+                metadata: {
+                  reason: 'telemarketing_forbidden_qualification_fields',
+                  forbiddenFields: forbiddenQualKeys.join(','),
+                },
+              },
+              { store: USE_SUPABASE ? undefined : store }
+            );
+            return res.status(403).json({
+              error:
+                'Acceso denegado. Telemarketing solo puede actualizar cocina, trabajo en hogar, agua y calificación.',
+            });
+          }
+        }
         if (current.callOutcome !== 'pending' && current.callOutcome !== 'not_scheduled') {
           return res.status(409).json({
             error: 'Este prospecto ya fue agendado y transferido al vendedor.',
@@ -12029,6 +12268,26 @@ app.patch('/api/leads/:id', async (req, res) => {
         const teleActor = buildActorFromSession(session, 'telemarketing', 'Telemarketing');
         const hasCallOutcomeUpdate = updates.callOutcome !== undefined;
         const hasTeleNoteUpdate = updates.telemarketingNote !== undefined;
+        const teleQualInput =
+          updates.qualification && typeof updates.qualification === 'object'
+            ? updates.qualification
+            : null;
+        const rawTeleRating =
+          updates.telemarketingRating !== undefined
+            ? updates.telemarketingRating
+            : teleQualInput?.telemarketingRating;
+        const hasTeleRatingUpdate = rawTeleRating !== undefined;
+        const rawTeleWhoCooks =
+          updates.whoCooks !== undefined ? updates.whoCooks : teleQualInput?.whoCooks;
+        const hasTeleWhoCooksUpdate = rawTeleWhoCooks !== undefined;
+        const rawTeleWorkStatus =
+          updates.householdWorkStatus !== undefined
+            ? updates.householdWorkStatus
+            : teleQualInput?.householdWorkStatus;
+        const hasTeleWorkStatusUpdate = rawTeleWorkStatus !== undefined;
+        const rawTeleWaterSource =
+          updates.waterSource !== undefined ? updates.waterSource : teleQualInput?.waterSource;
+        const hasTeleWaterSourceUpdate = rawTeleWaterSource !== undefined;
 
         if (
           hasTeleNoteUpdate &&
@@ -12038,6 +12297,48 @@ app.patch('/api/leads/:id', async (req, res) => {
           return res.status(400).json({
             error: 'La nota de Telemarketing debe ser un texto válido.',
           });
+        }
+
+        let parsedTeleRating = { ok: true, value: null };
+        if (hasTeleRatingUpdate) {
+          parsedTeleRating = parseStrictTelemarketingRating(rawTeleRating);
+          if (!parsedTeleRating.ok) {
+            return res.status(400).json({
+              error:
+                'La calificación de Telemarketing debe ser un número entero del 1 al 5 o null.',
+            });
+          }
+        }
+        let parsedTeleWhoCooks = { ok: true, value: null };
+        if (hasTeleWhoCooksUpdate) {
+          parsedTeleWhoCooks = parseStrictQualificationEnum(rawTeleWhoCooks, VALID_HOUSEHOLD_ROLES);
+          if (!parsedTeleWhoCooks.ok) {
+            return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+          }
+        }
+        let parsedTeleWorkStatus = { ok: true, value: null };
+        if (hasTeleWorkStatusUpdate) {
+          parsedTeleWorkStatus = parseStrictQualificationEnum(
+            rawTeleWorkStatus,
+            VALID_HOUSEHOLD_WORK_STATUSES
+          );
+          if (!parsedTeleWorkStatus.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para situación laboral en el hogar.',
+            });
+          }
+        }
+        let parsedTeleWaterSource = { ok: true, value: null };
+        if (hasTeleWaterSourceUpdate) {
+          parsedTeleWaterSource = parseStrictQualificationEnum(
+            rawTeleWaterSource,
+            VALID_WATER_SOURCES
+          );
+          if (!parsedTeleWaterSource.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para fuente de agua en el hogar.',
+            });
+          }
         }
 
         const applyOptionalTeleNote = () => {
@@ -12061,17 +12362,68 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
         };
 
-        if (!hasCallOutcomeUpdate && hasTeleNoteUpdate) {
+        const applyOptionalTeleRatingAndQual = () => {
+          if (hasTeleRatingUpdate) {
+            if (parsedTeleRating.value !== null) {
+              applyLeadMetaToQualification(next, {
+                telemarketingRating: parsedTeleRating.value,
+                telemarketingRatedBy: teleActor.actorName,
+                telemarketingRatedAt: nowIso,
+              });
+            } else {
+              applyLeadMetaToQualification(next, {
+                telemarketingRating: null,
+                telemarketingRatedBy: null,
+                telemarketingRatedAt: null,
+              });
+            }
+          }
+          if (hasTeleWhoCooksUpdate || hasTeleWorkStatusUpdate || hasTeleWaterSourceUpdate) {
+            const baseQual =
+              next.qualification &&
+              typeof next.qualification === 'object' &&
+              !Array.isArray(next.qualification)
+                ? { ...next.qualification }
+                : {};
+            if (hasTeleWhoCooksUpdate) baseQual.whoCooks = parsedTeleWhoCooks.value;
+            if (hasTeleWorkStatusUpdate) baseQual.householdWorkStatus = parsedTeleWorkStatus.value;
+            if (hasTeleWaterSourceUpdate) baseQual.waterSource = parsedTeleWaterSource.value;
+            next.qualification = baseQual;
+          }
+        };
+
+        const hasStandaloneTeleMetaUpdate =
+          hasTeleNoteUpdate ||
+          hasTeleRatingUpdate ||
+          hasTeleWhoCooksUpdate ||
+          hasTeleWorkStatusUpdate ||
+          hasTeleWaterSourceUpdate;
+
+        if (!hasCallOutcomeUpdate && hasStandaloneTeleMetaUpdate) {
           applyOptionalTeleNote();
-          const clearedNote = !next.telemarketingNote;
+          applyOptionalTeleRatingAndQual();
+          const summaryParts = [];
+          if (hasTeleRatingUpdate) {
+            summaryParts.push(
+              next.telemarketingRating !== null
+                ? `calificación ★ ${next.telemarketingRating}/5`
+                : 'eliminó la calificación'
+            );
+          }
+          if (hasTeleNoteUpdate) {
+            summaryParts.push(
+              next.telemarketingNote ? 'nota de telemarketing' : 'eliminó la nota de telemarketing'
+            );
+          }
+          if (hasTeleWhoCooksUpdate || hasTeleWorkStatusUpdate || hasTeleWaterSourceUpdate) {
+            summaryParts.push('datos de cualificación');
+          }
           postMutationActivity = {
             action: 'lead_updated',
             category: 'telemarketing',
             ...teleActor,
             leaderAccountId: currentLeadLeaderId,
-            summary: clearedNote
-              ? `${teleActor.actorName} eliminó la nota de telemarketing de "${next.name}" (${next.claimCode}).`
-              : `${teleActor.actorName} guardó una nota de telemarketing en "${next.name}" (${next.claimCode}).`,
+            summary: `${teleActor.actorName} actualizó ${summaryParts.join(', ')} en "${next.name}" (${next.claimCode}).`,
             fromState: formatCallOutcomeLabel(current.callOutcome),
             toState: formatCallOutcomeLabel(next.callOutcome),
             targetType: 'lead',
@@ -12080,6 +12432,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             metadata: {
               callOutcome: next.callOutcome,
               telemarketingNote: next.telemarketingNote ?? null,
+              telemarketingRating: next.telemarketingRating ?? null,
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
@@ -12141,6 +12494,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             applyAppointmentMetaToLead(next, { appointmentTime: nextApptTime });
             applyLeadMetaToQualification(next, { priorityLevel: parsedPriority });
             applyOptionalTeleNote();
+            applyOptionalTeleRatingAndQual();
             next.category = 'cita';
             next.promoCodeInvalidated = true;
             next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
@@ -12167,6 +12521,7 @@ app.patch('/api/leads/:id', async (req, res) => {
               nowIso
             );
             applyOptionalTeleNote();
+            applyOptionalTeleRatingAndQual();
           }
 
           const teleFromState = formatCallOutcomeLabel(current.callOutcome);
@@ -12193,6 +12548,9 @@ app.patch('/api/leads/:id', async (req, res) => {
               appointmentSlot: next.appointmentSlot ?? null,
               appointmentTime: next.appointmentTime ?? null,
               priorityLevel: next.priorityLevel ?? null,
+              ...(next.telemarketingRating !== null && next.telemarketingRating !== undefined
+                ? { telemarketingRating: next.telemarketingRating }
+                : {}),
               ...(next.telemarketingNote ? { telemarketingNote: next.telemarketingNote } : {}),
               ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
               referralCode: next.referralCode ?? null,
@@ -13125,6 +13483,71 @@ app.patch('/api/leads/:id', async (req, res) => {
             });
           }
         }
+        if (updates.telemarketingRating !== undefined) {
+          const parsedAdminRating = parseStrictTelemarketingRating(updates.telemarketingRating);
+          if (!parsedAdminRating.ok) {
+            return res.status(400).json({
+              error:
+                'La calificación de Telemarketing debe ser un número entero del 1 al 5 o null.',
+            });
+          }
+          if (parsedAdminRating.value !== null) {
+            applyLeadMetaToQualification(next, {
+              telemarketingRating: parsedAdminRating.value,
+              telemarketingRatedBy:
+                session.displayName || session.user || getRoleDisplayLabelEs(session.role),
+              telemarketingRatedAt: nowIso,
+            });
+          } else {
+            applyLeadMetaToQualification(next, {
+              telemarketingRating: null,
+              telemarketingRatedBy: null,
+              telemarketingRatedAt: null,
+            });
+          }
+        }
+        if (
+          updates.whoCooks !== undefined ||
+          updates.householdWorkStatus !== undefined ||
+          updates.waterSource !== undefined
+        ) {
+          const nextQualPatch = {};
+          if (updates.whoCooks !== undefined) {
+            const parsed = parseStrictQualificationEnum(updates.whoCooks, VALID_HOUSEHOLD_ROLES);
+            if (!parsed.ok) {
+              return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+            }
+            nextQualPatch.whoCooks = parsed.value;
+          }
+          if (updates.householdWorkStatus !== undefined) {
+            const parsed = parseStrictQualificationEnum(
+              updates.householdWorkStatus,
+              VALID_HOUSEHOLD_WORK_STATUSES
+            );
+            if (!parsed.ok) {
+              return res.status(400).json({
+                error: 'Valor inválido para situación laboral en el hogar.',
+              });
+            }
+            nextQualPatch.householdWorkStatus = parsed.value;
+          }
+          if (updates.waterSource !== undefined) {
+            const parsed = parseStrictQualificationEnum(updates.waterSource, VALID_WATER_SOURCES);
+            if (!parsed.ok) {
+              return res.status(400).json({
+                error: 'Valor inválido para fuente de agua en el hogar.',
+              });
+            }
+            nextQualPatch.waterSource = parsed.value;
+          }
+          const baseQual =
+            next.qualification &&
+            typeof next.qualification === 'object' &&
+            !Array.isArray(next.qualification)
+              ? { ...next.qualification }
+              : {};
+          next.qualification = { ...baseQual, ...nextQualPatch };
+        }
         if (typeof updates.claimCode === 'string' && updates.claimCode.trim()) {
           next.claimCode = updates.claimCode.trim();
         }
@@ -13735,6 +14158,68 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.giftVisualKey = updates.giftVisualKey;
         }
         if (updates.qualification !== undefined) {
+          let adminQualRatingExplicit = false;
+          if (
+            isElevatedAdminRole(role) &&
+            updates.qualification &&
+            typeof updates.qualification === 'object' &&
+            !Array.isArray(updates.qualification)
+          ) {
+            const rq = updates.qualification;
+            if ('whoCooks' in rq && rq.whoCooks !== undefined) {
+              const parsed = parseStrictQualificationEnum(rq.whoCooks, VALID_HOUSEHOLD_ROLES);
+              if (!parsed.ok) {
+                return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+              }
+            }
+            if ('householdWorkStatus' in rq && rq.householdWorkStatus !== undefined) {
+              const parsed = parseStrictQualificationEnum(
+                rq.householdWorkStatus,
+                VALID_HOUSEHOLD_WORK_STATUSES
+              );
+              if (!parsed.ok) {
+                return res.status(400).json({
+                  error: 'Valor inválido para situación laboral en el hogar.',
+                });
+              }
+            }
+            if ('waterSource' in rq && rq.waterSource !== undefined) {
+              const parsed = parseStrictQualificationEnum(rq.waterSource, VALID_WATER_SOURCES);
+              if (!parsed.ok) {
+                return res.status(400).json({
+                  error: 'Valor inválido para fuente de agua en el hogar.',
+                });
+              }
+            }
+            if (
+              'telemarketingRating' in rq &&
+              rq.telemarketingRating !== undefined &&
+              updates.telemarketingRating === undefined
+            ) {
+              const parsedRating = parseStrictTelemarketingRating(rq.telemarketingRating);
+              if (!parsedRating.ok) {
+                return res.status(400).json({
+                  error:
+                    'La calificación de Telemarketing debe ser un número entero del 1 al 5 o null.',
+                });
+              }
+              adminQualRatingExplicit = true;
+              if (parsedRating.value !== null) {
+                applyLeadMetaToQualification(next, {
+                  telemarketingRating: parsedRating.value,
+                  telemarketingRatedBy:
+                    session.displayName || session.user || getRoleDisplayLabelEs(session.role),
+                  telemarketingRatedAt: nowIso,
+                });
+              } else {
+                applyLeadMetaToQualification(next, {
+                  telemarketingRating: null,
+                  telemarketingRatedBy: null,
+                  telemarketingRatedAt: null,
+                });
+              }
+            }
+          }
           const sanitizedIncomingQual = sanitizeQualification(updates.qualification);
           if (!role && sanitizedIncomingQual) {
             delete sanitizedIncomingQual.appointmentTime;
@@ -13742,11 +14227,21 @@ app.patch('/api/leads/:id', async (req, res) => {
             delete sanitizedIncomingQual.reposoReason;
             delete sanitizedIncomingQual.reposoHistory;
             delete sanitizedIncomingQual.priorityLevel;
+            delete sanitizedIncomingQual.telemarketingRating;
+            delete sanitizedIncomingQual.telemarketingRatedBy;
+            delete sanitizedIncomingQual.telemarketingRatedAt;
             delete sanitizedIncomingQual.telemarketingNote;
             delete sanitizedIncomingQual.telemarketingNoteBy;
             delete sanitizedIncomingQual.telemarketingNoteAt;
             delete sanitizedIncomingQual.captureChannel;
             delete sanitizedIncomingQual.googleCalendarEventId;
+          }
+          if (isElevatedAdminRole(role) && sanitizedIncomingQual) {
+            if (updates.telemarketingRating !== undefined || adminQualRatingExplicit) {
+              delete sanitizedIncomingQual.telemarketingRating;
+              delete sanitizedIncomingQual.telemarketingRatedBy;
+              delete sanitizedIncomingQual.telemarketingRatedAt;
+            }
           }
           const existingReposoReason = next.reposoReason ?? next.qualification?.reposoReason ?? null;
           const existingReposoHistory =
@@ -13765,6 +14260,17 @@ app.patch('/api/leads/:id', async (req, res) => {
           const existingPriorityLevel = sanitizePriorityLevel(
             next.priorityLevel ?? next.qualification?.priorityLevel
           );
+          const existingTeleRating = sanitizeTelemarketingRating(
+            next.telemarketingRating ?? next.qualification?.telemarketingRating
+          );
+          const existingTeleRatedBy =
+            existingTeleRating !== null
+              ? next.telemarketingRatedBy ?? next.qualification?.telemarketingRatedBy ?? null
+              : null;
+          const existingTeleRatedAt =
+            existingTeleRating !== null
+              ? next.telemarketingRatedAt ?? next.qualification?.telemarketingRatedAt ?? null
+              : null;
           const existingTeleNote =
             next.telemarketingNote ?? next.qualification?.telemarketingNote ?? null;
           const existingTeleNoteBy =
@@ -13788,6 +14294,9 @@ app.patch('/api/leads/:id', async (req, res) => {
             ...(existingScheduledInHot ? { scheduledInHot: existingScheduledInHot } : {}),
             ...(existingAddressCoords ? { addressCoords: existingAddressCoords } : {}),
             ...(existingPriorityLevel !== null ? { priorityLevel: existingPriorityLevel } : {}),
+            ...(existingTeleRating !== null ? { telemarketingRating: existingTeleRating } : {}),
+            ...(existingTeleRatedBy ? { telemarketingRatedBy: existingTeleRatedBy } : {}),
+            ...(existingTeleRatedAt ? { telemarketingRatedAt: existingTeleRatedAt } : {}),
             ...(existingTeleNote ? { telemarketingNote: existingTeleNote } : {}),
             ...(existingTeleNoteBy ? { telemarketingNoteBy: existingTeleNoteBy } : {}),
             ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
@@ -13796,7 +14305,15 @@ app.patch('/api/leads/:id', async (req, res) => {
           };
 
           if (sanitizedIncomingQual) {
+            const adminExistingQual =
+              isElevatedAdminRole(role) &&
+              next.qualification &&
+              typeof next.qualification === 'object' &&
+              !Array.isArray(next.qualification)
+                ? next.qualification
+                : {};
             next.qualification = {
+              ...adminExistingQual,
               ...preservedMeta,
               ...sanitizedIncomingQual,
               ...(sanitizedIncomingQual.addressCoords === undefined && existingAddressCoords
@@ -13816,6 +14333,13 @@ app.patch('/api/leads/:id', async (req, res) => {
                 : {}),
               ...(sanitizedIncomingQual.priorityLevel === undefined && existingPriorityLevel !== null
                 ? { priorityLevel: existingPriorityLevel }
+                : {}),
+              ...(sanitizedIncomingQual.telemarketingRating === undefined && existingTeleRating !== null
+                ? {
+                    telemarketingRating: existingTeleRating,
+                    ...(existingTeleRatedBy ? { telemarketingRatedBy: existingTeleRatedBy } : {}),
+                    ...(existingTeleRatedAt ? { telemarketingRatedAt: existingTeleRatedAt } : {}),
+                  }
                 : {}),
               ...(sanitizedIncomingQual.telemarketingNote === undefined && existingTeleNote
                 ? {
@@ -13884,6 +14408,9 @@ app.patch('/api/leads/:id', async (req, res) => {
                 reposoReason: next.reposoReason ?? null,
                 reposoHistory: Array.isArray(next.reposoHistory) ? next.reposoHistory : [],
                 priorityLevel: next.priorityLevel ?? null,
+                telemarketingRating: next.telemarketingRating ?? null,
+                telemarketingRatedBy: next.telemarketingRatedBy ?? null,
+                telemarketingRatedAt: next.telemarketingRatedAt ?? null,
                 telemarketingNote: next.telemarketingNote ?? null,
                 telemarketingNoteBy: next.telemarketingNoteBy ?? null,
                 telemarketingNoteAt: next.telemarketingNoteAt ?? null,
@@ -14274,6 +14801,7 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
 
       // 6. Optional qualification safe merge (NEVER overwrite workflow/scoring keys)
       let nextQualification = current.qualification ? { ...current.qualification } : null;
+      let explicitTeleRatingHandled = false;
       if ('qualification' in rawBody && rawBody.qualification !== undefined && rawBody.qualification !== null) {
         if (typeof rawBody.qualification !== 'object' || Array.isArray(rawBody.qualification)) {
           return res.status(400).json({
@@ -14297,6 +14825,50 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
             mergedQual.whoCooks = val;
           } else {
             return res.status(400).json({ error: 'Valor inválido para quién cocina.' });
+          }
+        }
+
+        if ('householdWorkStatus' in rawQual && rawQual.householdWorkStatus !== undefined) {
+          const parsedWork = parseStrictQualificationEnum(
+            rawQual.householdWorkStatus,
+            VALID_HOUSEHOLD_WORK_STATUSES
+          );
+          if (!parsedWork.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para situación laboral en el hogar.',
+            });
+          }
+          mergedQual.householdWorkStatus = parsedWork.value;
+        }
+
+        if ('waterSource' in rawQual && rawQual.waterSource !== undefined) {
+          const parsedWater = parseStrictQualificationEnum(rawQual.waterSource, VALID_WATER_SOURCES);
+          if (!parsedWater.ok) {
+            return res.status(400).json({
+              error: 'Valor inválido para fuente de agua en el hogar.',
+            });
+          }
+          mergedQual.waterSource = parsedWater.value;
+        }
+
+        if ('telemarketingRating' in rawQual && rawQual.telemarketingRating !== undefined) {
+          const parsedRating = parseStrictTelemarketingRating(rawQual.telemarketingRating);
+          if (!parsedRating.ok) {
+            return res.status(400).json({
+              error:
+                'La calificación de Telemarketing debe ser un número entero del 1 al 5 o null.',
+            });
+          }
+          explicitTeleRatingHandled = true;
+          if (parsedRating.value !== null) {
+            mergedQual.telemarketingRating = parsedRating.value;
+            mergedQual.telemarketingRatedBy =
+              session.displayName || session.user || getRoleDisplayLabelEs(session.role);
+            mergedQual.telemarketingRatedAt = new Date().toISOString();
+          } else {
+            mergedQual.telemarketingRating = null;
+            mergedQual.telemarketingRatedBy = null;
+            mergedQual.telemarketingRatedAt = null;
           }
         }
 
@@ -14469,6 +15041,19 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
         if (current.priorityLevel !== null && current.priorityLevel !== undefined) {
           mergedQual.priorityLevel = current.priorityLevel;
         }
+        if (
+          !explicitTeleRatingHandled &&
+          current.telemarketingRating !== null &&
+          current.telemarketingRating !== undefined
+        ) {
+          mergedQual.telemarketingRating = current.telemarketingRating;
+          if (current.telemarketingRatedBy) {
+            mergedQual.telemarketingRatedBy = current.telemarketingRatedBy;
+          }
+          if (current.telemarketingRatedAt) {
+            mergedQual.telemarketingRatedAt = current.telemarketingRatedAt;
+          }
+        }
         if (current.telemarketingNote) {
           mergedQual.telemarketingNote = current.telemarketingNote;
           if (current.telemarketingNoteBy) mergedQual.telemarketingNoteBy = current.telemarketingNoteBy;
@@ -14502,6 +15087,13 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
         eventId: nextEventId,
         eventName: nextEventName,
         qualification: nextQualification,
+        ...(explicitTeleRatingHandled
+          ? {
+              telemarketingRating: nextQualification?.telemarketingRating ?? null,
+              telemarketingRatedBy: nextQualification?.telemarketingRatedBy ?? null,
+              telemarketingRatedAt: nextQualification?.telemarketingRatedAt ?? null,
+            }
+          : {}),
       });
 
       const enrichedUpdatedLead = {
@@ -23067,6 +23659,7 @@ export {
   sanitizeGiftImageUrl,
   sanitizeQualification,
   sanitizePriorityLevel,
+  sanitizeTelemarketingRating,
   sanitizeCaptureChannel,
   sanitizeGoogleCalendarLinks,
   normalizeAiManagerAccentColor,

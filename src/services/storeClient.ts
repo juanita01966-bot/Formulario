@@ -15,6 +15,7 @@ import type {
   GoogleCalendarOrgLink,
   GoogleCalendarStatusResponse,
   HouseholdRoleOption,
+  HouseholdWorkStatus,
   Lead,
   LeadCategory,
   LeadPriorityLevel,
@@ -37,9 +38,11 @@ import type {
   SecurityAlertStatus,
   ShowcaseStyleId,
   SystemHealthReport,
+  TelemarketingRating,
   TimeSlot,
   UserAccount,
   UserRole,
+  WaterSourceOption,
 } from '../types/app';
 
 const STORAGE_KEY = 'royal_konverta_autumn_store_v1';
@@ -938,6 +941,23 @@ function normalizeLead(lead: Lead): Lead {
       : rawPriority === 2 || String(rawPriority) === '2'
         ? 2
         : null;
+  const rawTmRating: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
+  const parsedTmRating =
+    typeof rawTmRating === 'number'
+      ? rawTmRating
+      : typeof rawTmRating === 'string' && rawTmRating.trim()
+        ? Number(rawTmRating.trim())
+        : NaN;
+  const telemarketingRating: TelemarketingRating | null =
+    Number.isInteger(parsedTmRating) && parsedTmRating >= 1 && parsedTmRating <= 5
+      ? (parsedTmRating as TelemarketingRating)
+      : null;
+  const rawTmRatedBy = lead.telemarketingRatedBy ?? lead.qualification?.telemarketingRatedBy ?? null;
+  const telemarketingRatedBy =
+    typeof rawTmRatedBy === 'string' && rawTmRatedBy.trim() ? rawTmRatedBy.trim().slice(0, 120) : null;
+  const rawTmRatedAt = lead.telemarketingRatedAt ?? lead.qualification?.telemarketingRatedAt ?? null;
+  const telemarketingRatedAt =
+    typeof rawTmRatedAt === 'string' && rawTmRatedAt.trim() ? rawTmRatedAt.trim().slice(0, 64) : null;
   const rawTmNote = lead.telemarketingNote ?? lead.qualification?.telemarketingNote ?? null;
   const telemarketingNote =
     typeof rawTmNote === 'string' && rawTmNote.trim() ? rawTmNote.trim().slice(0, 800) : null;
@@ -987,6 +1007,9 @@ function normalizeLead(lead: Lead): Lead {
     reposoReason,
     reposoHistory,
     priorityLevel,
+    telemarketingRating,
+    telemarketingRatedBy,
+    telemarketingRatedAt,
     telemarketingNote,
     telemarketingNoteBy,
     telemarketingNoteAt,
@@ -1759,6 +1782,10 @@ export interface UpdateLeadPayload {
   callOutcome?: CallOutcome;
   reposoReason?: string | null;
   priorityLevel?: LeadPriorityLevel | null;
+  telemarketingRating?: TelemarketingRating | null;
+  whoCooks?: HouseholdRoleOption | null;
+  householdWorkStatus?: HouseholdWorkStatus | null;
+  waterSource?: WaterSourceOption | null;
   telemarketingNote?: string | null;
   category?: LeadCategory;
   orderAmount?: number | null;
@@ -1866,6 +1893,8 @@ export interface EditLeadDetailsPayload {
   eventId?: string | null;
   qualification?: {
     whoCooks?: HouseholdRoleOption | null;
+    householdWorkStatus?: HouseholdWorkStatus | null;
+    waterSource?: WaterSourceOption | null;
     preferredTimeSlot?: TimeSlot | null;
     decisionMaker?: HouseholdRoleOption | null;
     usCreditEstablished?: 'yes' | 'building' | 'no' | null;

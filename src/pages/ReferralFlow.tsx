@@ -227,9 +227,16 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
     }
     if (currentLead) {
       try {
+        const preservedAddressCoords =
+          lastAddressCoordsRef.current ?? currentLead.qualification?.addressCoords ?? null;
+        const preservedCaptureChannel =
+          currentLead.captureChannel ??
+          currentLead.qualification?.captureChannel ??
+          (currentLead.referralCode || capturedReferralCode ? 'qr' : null);
         const mergedQualification: LeadQualification = {
-          ...(lastAddressCoordsRef.current ? { addressCoords: lastAddressCoordsRef.current } : {}),
           ...qualification,
+          ...(preservedAddressCoords ? { addressCoords: preservedAddressCoords } : {}),
+          ...(preservedCaptureChannel ? { captureChannel: preservedCaptureChannel } : {}),
         };
         const res = await updateLead(currentLead.id, { qualification: mergedQualification });
         setCurrentLead(res.lead);

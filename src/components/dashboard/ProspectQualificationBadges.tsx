@@ -1,9 +1,11 @@
 import React from 'react';
 import {
+  Briefcase,
   CalendarCheck2,
   ChefHat,
   Clock,
   CreditCard,
+  Droplets,
   Flag,
   Flame,
   Globe,
@@ -29,6 +31,7 @@ import type {
   LeadPriorityLevel,
   LeadQualification,
   ReposoHistoryEntry,
+  TelemarketingRating,
   TimeSlot,
 } from '../../types/app';
 import {
@@ -113,6 +116,53 @@ function getSlotIcon(slot?: TimeSlot | null): React.ComponentType<{ className?: 
   if (slot === 'manana') return Sunrise;
   if (slot === 'tarde') return Sun;
   if (slot === 'noche') return MoonStar;
+  return null;
+}
+
+const TELEMARKETING_RATING_LABELS: Record<TelemarketingRating, string> = {
+  1: 'Muy frío',
+  2: 'Tibio',
+  3: 'Buen potencial',
+  4: 'Muy calificado',
+  5: 'Caliente / VIP',
+};
+
+function formatWhoCooksLabel(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'usted') return 'Usted';
+  if (clean === 'pareja') return 'Su esposo/a';
+  if (clean === 'ambos') return 'Ambos';
+  return formatHouseholdRole(val);
+}
+
+function formatHouseholdWorkLabel(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'ambos') return 'Trabajan los dos';
+  if (clean === 'uno_solo') return 'Trabaja uno solo';
+  return '';
+}
+
+function formatWaterSourceLabel(val?: string | null): string {
+  if (!val) return '';
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'compran') return 'Compran agua';
+  if (clean === 'llave') return 'Llave / grifo / sink / plumilla';
+  return '';
+}
+
+function resolveTelemarketingRating(lead: Lead): TelemarketingRating | null {
+  const raw: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim()
+        ? Number(raw.trim())
+        : NaN;
+  if (Number.isInteger(num) && num >= 1 && num <= 5) {
+    return num as TelemarketingRating;
+  }
   return null;
 }
 
@@ -220,6 +270,12 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
 
   // 1. Header Status & Channel signals
   const priorityLevel = resolvePriorityLevel(lead);
+  const tmRating = resolveTelemarketingRating(lead);
+  const tmRatingLabel = tmRating ? TELEMARKETING_RATING_LABELS[tmRating] : null;
+  const tmRatedBy = (lead.telemarketingRatedBy || q?.telemarketingRatedBy || '').trim();
+  const tmRatedAtFormatted = formatShortDateTime(
+    lead.telemarketingRatedAt || q?.telemarketingRatedAt
+  );
   const captureChannel = resolveCaptureChannel(lead);
 
   const isEventLead =
@@ -244,10 +300,12 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const usCredit = getUsCreditBadge(lead);
 
   // 2. Structured Qualification Grid items
-  const whoCooksLabel = formatHouseholdRole(q?.whoCooks);
+  const whoCooksLabel = formatWhoCooksLabel(q?.whoCooks);
+  const householdWorkLabel = formatHouseholdWorkLabel(q?.householdWorkStatus);
+  const waterSourceLabel = formatWaterSourceLabel(q?.waterSource);
   const preferredSlotLabel = formatTimeSlot(q?.preferredTimeSlot, !compact);
   const PreferredSlotIcon = getSlotIcon(q?.preferredTimeSlot);
-  const decisionMakerLabel = formatHouseholdRole(q?.decisionMaker);
+  const decisionMakerLabel = formatWhoCooksLabel(q?.decisionMaker);
   const goldenArticles = getGoldenTicketArticles(q);
   const hasGoldenTicketInfo =
     typeof q?.usesGoldenTicket === 'boolean' || goldenArticles.length > 0;
@@ -276,6 +334,24 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       label: 'Cocina',
       value: whoCooksLabel,
       icon: <ChefHat className={`${gridIconClass} text-[#9E4725]`} />,
+    });
+  }
+
+  if (householdWorkLabel) {
+    qualRows.push({
+      key: 'householdWorkStatus',
+      label: 'Trabajo en casa',
+      value: householdWorkLabel,
+      icon: <Briefcase className={`${gridIconClass} text-[#9E4725]`} />,
+    });
+  }
+
+  if (waterSourceLabel) {
+    qualRows.push({
+      key: 'waterSource',
+      label: 'Consumo de agua',
+      value: waterSourceLabel,
+      icon: <Droplets className={`${gridIconClass} text-[#0891B2]`} />,
     });
   }
 
@@ -413,6 +489,24 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
           >
             <Flag className={iconClass} />
             <span>Nivel 2 · Estándar</span>
+          </span>
+        )}
+
+        {tmRating && tmRatingLabel && (
+          <span
+            data-preserve-surface="true"
+            title={`Calificación de Telemarketing: ${tmRating}/5 · ${tmRatingLabel}${
+              tmRatedBy ? ` · por ${tmRatedBy}` : ''
+            }${tmRatedAtFormatted ? ` · ${tmRatedAtFormatted}` : ''}`}
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[#F5D67B]/85 bg-gradient-to-r from-[#854D0E] via-[#B45309] to-[#D97706] font-bold text-white shadow-[0_4px_14px_-4px_rgba(180,83,9,0.55)] ${pillPadding}`}
+          >
+            <Star className={`${iconClass} fill-[#FDE68A] text-[#FDE68A]`} />
+            <span className="min-w-0 break-words tabular-nums">
+              {tmRating}/5 · {tmRatingLabel}
+              {!compact && tmRatedBy ? (
+                <span className="font-medium text-amber-100/90"> · {tmRatedBy}</span>
+              ) : null}
+            </span>
           </span>
         )}
 

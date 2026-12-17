@@ -8,6 +8,12 @@ export type TimeSlot = 'manana' | 'tarde' | 'noche';
 
 export type HouseholdRoleOption = 'usted' | 'pareja' | 'ambos';
 
+export type HouseholdWorkStatus = 'ambos' | 'uno_solo';
+
+export type WaterSourceOption = 'compran' | 'llave';
+
+export type TelemarketingRating = 1 | 2 | 3 | 4 | 5;
+
 export type OrderVerificationStatus = 'none' | 'pending' | 'verified';
 
 export type CallOutcome = 'pending' | 'scheduled' | 'not_scheduled';
@@ -71,6 +77,8 @@ export interface LeadQualification {
   usCreditLabel?: string;
   usCreditScore?: number | null;
   whoCooks?: HouseholdRoleOption | null;
+  householdWorkStatus?: HouseholdWorkStatus | null;
+  waterSource?: WaterSourceOption | null;
   preferredTimeSlot?: TimeSlot | null;
   decisionMaker?: HouseholdRoleOption | null;
   usesGoldenTicket?: boolean | null;
@@ -82,6 +90,9 @@ export interface LeadQualification {
   appointmentTime?: string | null; // 'HH:MM' 24h
   scheduledInHot?: boolean | null;
   priorityLevel?: LeadPriorityLevel | null;
+  telemarketingRating?: TelemarketingRating | null;
+  telemarketingRatedBy?: string | null;
+  telemarketingRatedAt?: string | null;
   telemarketingNote?: string | null;
   telemarketingNoteBy?: string | null;
   telemarketingNoteAt?: string | null;
@@ -228,6 +239,9 @@ export interface Lead {
   reposoReason?: string | null;
   reposoHistory?: ReposoHistoryEntry[] | null;
   priorityLevel?: LeadPriorityLevel | null;
+  telemarketingRating?: TelemarketingRating | null;
+  telemarketingRatedBy?: string | null;
+  telemarketingRatedAt?: string | null;
   telemarketingNote?: string | null;
   telemarketingNoteBy?: string | null;
   telemarketingNoteAt?: string | null;
