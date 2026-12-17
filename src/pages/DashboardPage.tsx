@@ -1574,11 +1574,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="text-center space-y-2 sm:space-y-3">
                     <div className="relative mx-auto w-fit">
                       <div className="flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-full p-[2.5px] bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#876424] shadow-[0_14px_34px_rgba(0,0,0,0.58),0_0_24px_rgba(212,175,55,0.16)]">
-                        <div className="h-full w-full rounded-full overflow-hidden bg-[#FFFDF9] p-1 border border-[#D4A437]/80">
+                        <div className="h-full w-full rounded-full overflow-hidden bg-[#090909] border border-[#D4A437]/85">
                           <img
-                            src="/logo.png"
+                            src="/logo.jpg"
                             alt="QR Caliente"
-                            className="h-full w-full rounded-full object-contain"
+                            className="h-full w-full rounded-full object-cover"
                           />
                         </div>
                       </div>

@@ -274,7 +274,7 @@ export async function renderCouponInvoiceCanvas(
   }
 
   const [logoImg, giftImg] = await Promise.all([
-    loadImageSafe('/logo.png'),
+    loadImageSafe('/logo.jpg'),
     loadImageSafe(params.gift.customImageUrl),
   ]);
 

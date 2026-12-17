@@ -1214,11 +1214,11 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
               </div>
 
               <div className="mt-4 flex items-center justify-center gap-2.5 text-xs text-[#C4AC92] max-w-sm px-1">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#FFFDF9] p-0.5 border border-[#D4A437]/80">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#090909] border border-[#D4A437]/85">
                   <img
-                    src="/logo.png"
+                    src="/logo.jpg"
                     alt="QR Caliente"
-                    className="h-full w-full rounded-full object-contain"
+                    className="h-full w-full rounded-full object-cover"
                   />
                 </div>
                 <p className="text-left leading-snug">

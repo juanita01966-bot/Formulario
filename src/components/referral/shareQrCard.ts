@@ -118,7 +118,7 @@ export function playDopamineChime(tierLevel = 1, prefersReduced = false): void {
 
 const CARD_W = 1080;
 const CARD_H = 1350;
-const LOGO_PATH = '/logo.png';
+const LOGO_PATH = '/logo.jpg';
 const DEFAULT_QR_FILENAME = 'QR-Caliente-Royal-Prestige.png';
 const TARGET_REF_KEYS = ['ref', 'tag', 'r', 'qr'] as const;
 

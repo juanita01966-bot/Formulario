@@ -110,7 +110,7 @@ a {
   color: transparent;
 }
 
-/* QR Caliente — Fiery Royal Display Typography */
+/* QR Caliente — Fiery Royal Display Typography (Black stroke + Red/Gold gradient matching logo.jpg) */
 .font-brand-caliente {
   font-family: var(--font-brand-caliente);
   font-weight: 800;
@@ -121,23 +121,27 @@ a {
 }
 
 .brand-caliente-text {
-  background-image: linear-gradient(125deg, #7c1d18 0%, #b84a27 50%, #c88a2b 100%);
+  background-image: linear-gradient(180deg, #f7d472 0%, #e58e26 38%, #d62429 72%, #8e1015 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 1px rgba(124, 29, 24, 0.14));
+  -webkit-text-stroke: 0.065em #080808;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 1px 1px rgba(8, 8, 8, 0.42)) drop-shadow(0 2px 6px rgba(214, 36, 41, 0.22));
 }
 
 .brand-caliente-text-molten,
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] .brand-caliente-text,
 .dsb-theme-root[data-dsb-surface="royal-blue"] .brand-caliente-text {
-  background-image: linear-gradient(125deg, #fff4c8 0%, #f5cf6b 38%, #ea8d35 74%, #e0532c 100%);
+  background-image: linear-gradient(180deg, #fff1b8 0%, #f5c756 34%, #e53928 70%, #a81218 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 2px 10px rgba(234, 141, 53, 0.24));
+  -webkit-text-stroke: 0.07em #070707;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 10px rgba(214, 36, 41, 0.36));
 }
 
 /* Subtle diagonal autumn shimmer */

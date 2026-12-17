@@ -312,11 +312,11 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
             />
             <div className="mb-4 flex flex-col items-center text-center">
               <div className="relative mx-auto w-fit">
-                <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+                <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#090909] border-2 border-[#D4A437]/85 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.38)] overflow-hidden">
                   <img
-                    src="/logo.png"
+                    src="/logo.jpg"
                     alt="QR Caliente"
-                    className="h-full w-full rounded-full object-contain"
+                    className="h-full w-full rounded-full object-cover"
                   />
                 </div>
                 <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FFFDF9] bg-gradient-to-br from-[#3D2806] via-[#8A5E11] to-[#C8962E] text-[#FFF6D1] shadow-md">
@@ -451,11 +451,11 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
               />
               <div className="mb-4 flex flex-col items-center text-center">
                 <div className="relative mx-auto w-fit">
-                  <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+                  <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#090909] border-2 border-[#D4A437]/85 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.38)] overflow-hidden">
                     <img
-                      src="/logo.png"
+                      src="/logo.jpg"
                       alt="QR Caliente"
-                      className="h-full w-full rounded-full object-contain"
+                      className="h-full w-full rounded-full object-cover"
                     />
                   </div>
                   <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FFFDF9] bg-emerald-600 text-white shadow-md">

@@ -271,12 +271,12 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
     ) : (
       <span
         data-preserve-surface="true"
-        className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#FFFDF9] p-0.5 sm:p-1 border border-[#D4A437]/75"
+        className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#090909] border border-[#D4A437]/85"
       >
         <img
-          src="/logo.png"
+          src="/logo.jpg"
           alt="QR Caliente"
-          className="h-full w-full rounded-full object-contain"
+          className="h-full w-full rounded-full object-cover"
         />
       </span>
     );

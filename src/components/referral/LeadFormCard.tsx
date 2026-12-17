@@ -880,11 +880,11 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 mb-3.5 sm:mb-4 flex flex-col items-center text-center"
           >
-            <div className="mx-auto flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+            <div className="mx-auto flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#090909] border-2 border-[#D4A437]/85 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.38)] overflow-hidden">
               <img
-                src="/logo.png"
+                src="/logo.jpg"
                 alt={cleanHostTitle}
-                className="h-full w-full rounded-full object-contain"
+                className="h-full w-full rounded-full object-cover"
               />
             </div>
 

@@ -1,7 +1,7 @@
 import { create as createQrMatrix } from 'qrcode';
 import type { QrStyleId } from '../../types/app';
 
-export const LOGO_PUBLIC_PATH = '/logo.png';
+export const LOGO_PUBLIC_PATH = '/logo.jpg';
 const QR_QUIET_MARGIN = 3;
 
 export interface ReferralQrTheme {

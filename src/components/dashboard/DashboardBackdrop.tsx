@@ -594,11 +594,11 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
 
           {/* QR Caliente Brand Logo Watermark */}
           <img
-            src="/logo.png"
+            src="/logo.jpg"
             alt=""
             decoding="async"
             draggable={false}
-            className="relative z-10 w-[56%] max-w-[340px] h-auto rounded-full object-contain transition-all duration-700"
+            className="relative z-10 w-[56%] max-w-[340px] h-auto rounded-full object-cover transition-all duration-700"
             style={{
               opacity: watermarkOpacity,
               filter: watermarkFilter,

@@ -169,7 +169,7 @@ const FRAME_SUGGESTIONS = [
   'Invitado Especial QR Caliente',
 ];
 
-const LOGO_PUBLIC_PATH = '/logo.png';
+const LOGO_PUBLIC_PATH = '/logo.jpg';
 const QR_QUIET_MARGIN = 3;
 
 function isValidQrUrl(raw: string): boolean {

@@ -24,11 +24,11 @@ const RouteLoadingFallback: React.FC<{ isDashboard: boolean }> = ({ isDashboard 
           <div className="relative h-16 w-16 flex items-center justify-center">
             <span className="absolute inset-0 rounded-full border-2 border-[#D4AF37]/25" />
             <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#E9CA7A] animate-spin" />
-            <div className="h-12 w-12 rounded-full bg-[#FFFDF9] p-1 border border-[#D4A437]/80 shadow-[0_8px_20px_rgba(212,164,55,0.28)] overflow-hidden">
+            <div className="h-12 w-12 rounded-full bg-[#090909] p-0.5 border border-[#D4A437]/85 shadow-[0_8px_20px_rgba(212,164,55,0.28)] overflow-hidden">
               <img
-                src="/logo.png"
+                src="/logo.jpg"
                 alt="QR Caliente"
-                className="h-full w-full rounded-full object-contain"
+                className="h-full w-full rounded-full object-cover"
               />
             </div>
           </div>
@@ -51,11 +51,11 @@ const RouteLoadingFallback: React.FC<{ isDashboard: boolean }> = ({ isDashboard 
         <div className="relative h-16 w-16 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full border-2 border-[#C88A2B]/25" />
           <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#B84A27] animate-spin" />
-          <div className="h-12 w-12 rounded-full bg-[#FFFDF9] p-1 border border-[#D4A437]/80 shadow-[0_6px_16px_rgba(184,74,39,0.16)] overflow-hidden">
+          <div className="h-12 w-12 rounded-full bg-[#090909] p-0.5 border border-[#D4A437]/85 shadow-[0_6px_16px_rgba(184,74,39,0.2)] overflow-hidden">
             <img
-              src="/logo.png"
+              src="/logo.jpg"
               alt="QR Caliente"
-              className="h-full w-full rounded-full object-contain"
+              className="h-full w-full rounded-full object-cover"
             />
           </div>
         </div>
