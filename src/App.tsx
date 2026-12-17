@@ -21,13 +21,20 @@ const RouteLoadingFallback: React.FC<{ isDashboard: boolean }> = ({ isDashboard 
     return (
       <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#0C0B10] text-[#F5F2EB] px-4">
         <div className="flex flex-col items-center gap-3.5">
-          <div className="relative h-12 w-12 flex items-center justify-center">
+          <div className="relative h-16 w-16 flex items-center justify-center">
             <span className="absolute inset-0 rounded-full border-2 border-[#D4AF37]/25" />
-            <span className="h-12 w-12 rounded-full border-2 border-transparent border-t-[#E9CA7A] animate-spin" />
+            <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#E9CA7A] animate-spin" />
+            <div className="h-12 w-12 rounded-full bg-[#FFFDF9] p-1 border border-[#D4A437]/80 shadow-[0_8px_20px_rgba(212,164,55,0.28)] overflow-hidden">
+              <img
+                src="/logo.png"
+                alt="QR Caliente"
+                className="h-full w-full rounded-full object-contain"
+              />
+            </div>
           </div>
           <div className="text-center space-y-0.5">
-            <p className="font-serif text-base font-semibold tracking-tight text-[#F5F2EB]">
-              QR Ciprian
+            <p className="font-brand-caliente brand-caliente-text brand-caliente-text-molten text-lg sm:text-xl font-extrabold tracking-[0.03em]">
+              QR Caliente
             </p>
             <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#E2C275]/85">
               Cargando panel...
@@ -41,12 +48,19 @@ const RouteLoadingFallback: React.FC<{ isDashboard: boolean }> = ({ isDashboard 
   return (
     <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-[#FAF3E8] text-[#22150E] px-4">
       <div className="flex flex-col items-center gap-3.5">
-        <div className="relative h-11 w-11 flex items-center justify-center">
+        <div className="relative h-16 w-16 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full border-2 border-[#C88A2B]/25" />
-          <span className="h-11 w-11 rounded-full border-2 border-transparent border-t-[#B84A27] animate-spin" />
+          <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#B84A27] animate-spin" />
+          <div className="h-12 w-12 rounded-full bg-[#FFFDF9] p-1 border border-[#D4A437]/80 shadow-[0_6px_16px_rgba(184,74,39,0.16)] overflow-hidden">
+            <img
+              src="/logo.png"
+              alt="QR Caliente"
+              className="h-full w-full rounded-full object-contain"
+            />
+          </div>
         </div>
-        <p className="font-serif text-sm font-medium tracking-wide text-[#594133]">
-          The Ciprian Company
+        <p className="font-brand-caliente brand-caliente-text text-base sm:text-lg font-extrabold tracking-[0.03em]">
+          QR Caliente
         </p>
       </div>
     </div>

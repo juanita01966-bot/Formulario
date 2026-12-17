@@ -226,7 +226,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const heroSubColor = isVendedor ? 'text-[#E3EBDC]/82' : 'text-[#F5F2EB]/78';
 
   return (
-    <section aria-label="Indicadores de desempeño QR Ciprian" className="space-y-2 sm:space-y-3">
+    <section aria-label="Indicadores de desempeño QR Caliente" className="space-y-2 sm:space-y-3">
       {/* Scoreboard Header + Admin Master Reset Trigger */}
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">

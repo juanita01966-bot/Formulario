@@ -592,13 +592,13 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
             <circle cx="575" cy="300" r="3" fill={palette.ringStroke} />
           </svg>
 
-          {/* Ciprian Brand Logo Watermark */}
+          {/* QR Caliente Brand Logo Watermark */}
           <img
-            src="/images/logo%20ciprian.png"
+            src="/logo.png"
             alt=""
             decoding="async"
             draggable={false}
-            className="relative z-10 w-[56%] max-w-[340px] h-auto object-contain transition-all duration-700"
+            className="relative z-10 w-[56%] max-w-[340px] h-auto rounded-full object-contain transition-all duration-700"
             style={{
               opacity: watermarkOpacity,
               filter: watermarkFilter,

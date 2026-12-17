@@ -387,11 +387,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     [isElevated, appState.securityAlerts]
   );
 
-  // Keep browser tab title synced with QR Ciprian brand while inside dashboard
+  // Keep browser tab title synced with QR Caliente brand while inside dashboard
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const prevTitle = document.title;
-    document.title = 'QR Ciprian · The Ciprian Company';
+    document.title = 'QR Caliente · Panel Operativo';
     return () => {
       document.title = prevTitle;
     };
@@ -1573,12 +1573,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {/* Executive Medallion Header */}
                   <div className="text-center space-y-2 sm:space-y-3">
                     <div className="relative mx-auto w-fit">
-                      <div className="flex h-16 w-16 sm:h-24 sm:w-24 items-center justify-center rounded-full p-[2.5px] bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#876424] shadow-[0_14px_34px_rgba(0,0,0,0.58),0_0_24px_rgba(212,175,55,0.16)]">
-                        <div className="h-full w-full rounded-full overflow-hidden bg-[#121015]">
+                      <div className="flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-full p-[2.5px] bg-gradient-to-br from-[#F3DFAD] via-[#D4AF37] to-[#876424] shadow-[0_14px_34px_rgba(0,0,0,0.58),0_0_24px_rgba(212,175,55,0.16)]">
+                        <div className="h-full w-full rounded-full overflow-hidden bg-[#FFFDF9] p-1 border border-[#D4A437]/80">
                           <img
-                            src="/images/logo%20ciprian.png"
-                            alt="The Ciprian Company"
-                            className="h-full w-full object-cover"
+                            src="/logo.png"
+                            alt="QR Caliente"
+                            className="h-full w-full rounded-full object-contain"
                           />
                         </div>
                       </div>
@@ -1588,13 +1588,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
 
                     <div>
-                      <h1 className="font-serif text-xl sm:text-[26px] font-bold tracking-tight text-[#F5F2EB]">
-                        QR Ciprian
+                      <h1 className="font-brand-caliente brand-caliente-text brand-caliente-text-molten text-2xl sm:text-[28px] font-extrabold tracking-[0.03em]">
+                        QR Caliente
                       </h1>
                       <div className="mt-1 sm:mt-1.5 flex items-center justify-center gap-2 sm:gap-2.5">
                         <span className="h-px w-6 sm:w-7 bg-gradient-to-r from-transparent to-[#D4AF37]/55" />
                         <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] sm:tracking-[0.22em] text-[#E2C275]">
-                          The Ciprian Company
+                          Experiencia Royal Prestige
                         </p>
                         <span className="h-px w-6 sm:w-7 bg-gradient-to-l from-transparent to-[#D4AF37]/55" />
                       </div>
@@ -2595,8 +2595,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         defaultTicketAmount={appState.settings.defaultTicketAmount}
                         defaultUrl={defaultOriginUrl}
                         userRole={userRole}
+                        currentUser={currentUser}
                         onCreateQr={handleCreateQr}
                         onDeleteQr={handleDeleteQr}
+                        onStateUpdated={onStateChange}
                         onGoToAccounts={() => setActiveTab('accounts')}
                       />
                     ) : referralsSubTab === 'embajadores' ? (

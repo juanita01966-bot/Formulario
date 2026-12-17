@@ -4,11 +4,17 @@ import {
   ChefHat,
   Clock,
   CreditCard,
+  Flag,
+  Flame,
   Globe,
   Heart,
+  MapPin,
   MoonStar,
   Package,
   PauseCircle,
+  PenLine,
+  PhoneCall,
+  QrCode,
   Scale,
   Sparkles,
   Star,
@@ -20,6 +26,7 @@ import {
 } from 'lucide-react';
 import type {
   Lead,
+  LeadPriorityLevel,
   LeadQualification,
   ReposoHistoryEntry,
   TimeSlot,
@@ -40,10 +47,12 @@ export interface ProspectQualificationBadgesProps {
   hideReposoNote?: boolean;
 }
 
-const LEGACY_MANUAL_NOTE_BOILERPLATE =
-  'registrado manualmente desde qr ciprian.';
+const LEGACY_MANUAL_NOTE_BOILERPLATES = new Set([
+  'registrado manualmente desde qr ciprian.',
+  'registrado manualmente desde qr caliente.',
+]);
 
-function formatReposoDateTime(iso?: string | null): string {
+function formatShortDateTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -107,17 +116,26 @@ function getSlotIcon(slot?: TimeSlot | null): React.ComponentType<{ className?: 
   return null;
 }
 
-function getSlotAccentClass(slot?: TimeSlot | null): string {
-  if (slot === 'manana') {
-    return 'bg-amber-50 border-amber-200 text-amber-900';
+function resolvePriorityLevel(lead: Lead): LeadPriorityLevel | null {
+  const raw = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+  if (raw === 1 || String(raw) === '1') return 1;
+  if (raw === 2 || String(raw) === '2') return 2;
+  return null;
+}
+
+function resolveCaptureChannel(lead: Lead): 'qr' | 'web' | 'manual' | null {
+  const explicit = lead.captureChannel ?? lead.qualification?.captureChannel ?? null;
+  if (explicit === 'qr' || explicit === 'web' || explicit === 'manual') {
+    return explicit;
   }
-  if (slot === 'tarde') {
-    return 'bg-orange-50 border-orange-200 text-orange-900';
+  const lowerNote = (lead.notes || '').trim().toLowerCase();
+  if (LEGACY_MANUAL_NOTE_BOILERPLATES.has(lowerNote)) {
+    return 'manual';
   }
-  if (slot === 'noche') {
-    return 'bg-sky-50 border-sky-200 text-sky-900';
+  if ((lead.referralCode || '').trim()) {
+    return 'qr';
   }
-  return 'bg-[#FAF3E8] border-[#EAD9C2] text-[#4E382B]';
+  return null;
 }
 
 function getUsCreditBadge(lead: Lead): {
@@ -144,7 +162,7 @@ function getUsCreditBadge(lead: Lead): {
 
   if (inferredStatus === 'yes') {
     return {
-      label: `Buen Crédito${scorePart} · Alto potencial (VIP)`,
+      label: `Crédito VIP${scorePart}`,
       title: `${rawLabel || 'Buen crédito establecido en EE. UU. · Alto potencial (VIP)'}${scorePart}`,
       className:
         'border-amber-300/75 bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 font-bold text-white shadow-[0_4px_12px_-4px_rgba(5,150,105,0.45)]',
@@ -153,14 +171,14 @@ function getUsCreditBadge(lead: Lead): {
   }
   if (inferredStatus === 'building') {
     return {
-      label: `Construyendo crédito${scorePart} · Potencial medio`,
+      label: `Crédito medio${scorePart}`,
       title: `${rawLabel || 'Construyendo crédito en EE. UU. · Potencial medio'}${scorePart}`,
       className: 'border-amber-300/85 bg-amber-50 font-bold text-amber-950',
     };
   }
   if (inferredStatus === 'no') {
     return {
-      label: `Sin historial de crédito${scorePart} · Básico`,
+      label: `Sin historial${scorePart}`,
       title: `${rawLabel || 'Sin historial de crédito en EE. UU. · Básico'}${scorePart}`,
       className: 'border-slate-300 bg-slate-100 font-semibold text-slate-700',
     };
@@ -178,10 +196,18 @@ function getUsCreditBadge(lead: Lead): {
 function getCleanClientNote(notes?: string | null): string | null {
   const trimmed = (notes || '').trim();
   if (!trimmed) return null;
-  if (trimmed.toLowerCase() === LEGACY_MANUAL_NOTE_BOILERPLATE) {
+  if (LEGACY_MANUAL_NOTE_BOILERPLATES.has(trimmed.toLowerCase())) {
     return null;
   }
   return trimmed;
+}
+
+interface QualRowItem {
+  key: string;
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  fullWidth?: boolean;
 }
 
 export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesProps> = ({
@@ -191,6 +217,10 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   hideReposoNote = false,
 }) => {
   const q = lead.qualification ?? null;
+
+  // 1. Header Status & Channel signals
+  const priorityLevel = resolvePriorityLevel(lead);
+  const captureChannel = resolveCaptureChannel(lead);
 
   const isEventLead =
     lead.leadSourceType === 'event' || Boolean((lead.eventName || '').trim());
@@ -203,7 +233,17 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   );
   const isScheduledInHot = Boolean(lead.scheduledInHot || q?.scheduledInHot);
 
-  // New optional qualification fields
+  const hasGpsCoords = Boolean(
+    q?.addressCoords &&
+      typeof q.addressCoords.lat === 'number' &&
+      typeof q.addressCoords.lng === 'number' &&
+      Number.isFinite(q.addressCoords.lat) &&
+      Number.isFinite(q.addressCoords.lng)
+  );
+
+  const usCredit = getUsCreditBadge(lead);
+
+  // 2. Structured Qualification Grid items
   const whoCooksLabel = formatHouseholdRole(q?.whoCooks);
   const preferredSlotLabel = formatTimeSlot(q?.preferredTimeSlot, !compact);
   const PreferredSlotIcon = getSlotIcon(q?.preferredTimeSlot);
@@ -216,18 +256,119 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       ? q.usesGoldenTicket
       : goldenArticles.length > 0;
 
-  // Old web qualification fields
-  const usCredit = getUsCreditBadge(lead);
   const hasIsClient = typeof q?.isClient === 'boolean';
   const hasKnowsBrand = typeof q?.knowsBrand === 'boolean';
   const hasProductRating =
-    typeof q?.productRating === 'number' && Number.isFinite(q.productRating) && q.productRating > 0;
+    typeof q?.productRating === 'number' &&
+    Number.isFinite(q.productRating) &&
+    q.productRating > 0;
   const desiredProduct = (q?.desiredProduct || '').trim();
   const desiredProductKey = desiredProduct ? resolveRoyalProductKey(desiredProduct) : null;
   const healthyEatingInterest = (q?.healthyEatingInterest || '').trim();
   const hasCedeGoldenTicket = typeof q?.cedeGoldenTicket === 'boolean';
 
-  // Reposo reason & history
+  const gridIconClass = 'h-3.5 w-3.5 shrink-0 mt-[2px]';
+  const qualRows: QualRowItem[] = [];
+
+  if (whoCooksLabel) {
+    qualRows.push({
+      key: 'whoCooks',
+      label: 'Cocina',
+      value: whoCooksLabel,
+      icon: <ChefHat className={`${gridIconClass} text-[#9E4725]`} />,
+    });
+  }
+
+  if (preferredSlotLabel) {
+    const SlotGlyph = PreferredSlotIcon || Clock;
+    qualRows.push({
+      key: 'preferredSlot',
+      label: 'Horario pref.',
+      value: preferredSlotLabel,
+      icon: <SlotGlyph className={`${gridIconClass} text-amber-700`} />,
+    });
+  }
+
+  if (decisionMakerLabel) {
+    qualRows.push({
+      key: 'decisionMaker',
+      label: 'Decisiones',
+      value: decisionMakerLabel,
+      icon: <Scale className={`${gridIconClass} text-[#9E4725]`} />,
+    });
+  }
+
+  if (hasIsClient || hasKnowsBrand) {
+    const parts: string[] = [];
+    if (hasIsClient) parts.push(q?.isClient ? 'Es cliente' : 'No es cliente');
+    if (hasKnowsBrand) {
+      parts.push(q?.knowsBrand ? 'Conoce Royal Prestige' : 'No conocía la marca');
+    }
+    qualRows.push({
+      key: 'brandClient',
+      label: 'Marca / Cliente',
+      value: parts.join(' · '),
+      icon: <UserCheck className={`${gridIconClass} text-emerald-700`} />,
+    });
+  }
+
+  if (hasProductRating) {
+    qualRows.push({
+      key: 'rating',
+      label: 'Valoración',
+      value: `${q?.productRating}/5`,
+      icon: <Star className={`${gridIconClass} text-amber-700 fill-current`} />,
+    });
+  }
+
+  if (healthyEatingInterest) {
+    qualRows.push({
+      key: 'healthyEating',
+      label: 'Alimentación saludable',
+      value: healthyEatingInterest,
+      icon: <Heart className={`${gridIconClass} text-emerald-700`} />,
+    });
+  }
+
+  if (desiredProduct) {
+    qualRows.push({
+      key: 'desiredProduct',
+      label: 'Producto de interés',
+      value: desiredProduct,
+      icon: desiredProductKey ? (
+        <RoyalProductIcon productKey={desiredProductKey} className="h-4 w-4 shrink-0 mt-[1px]" />
+      ) : (
+        <Package className={`${gridIconClass} text-[#9E4725]`} />
+      ),
+    });
+  }
+
+  if (hasCedeGoldenTicket && !hasGoldenTicketInfo) {
+    qualRows.push({
+      key: 'cedeGolden',
+      label: 'Boleto Dorado',
+      value: q?.cedeGoldenTicket ? 'Cede Boleto Dorado (QR)' : 'Usa Boleto Dorado directo',
+      icon: <Ticket className={`${gridIconClass} text-amber-700`} />,
+    });
+  }
+
+  const hasStructuredQual = Boolean(qualRows.length > 0 || hasGoldenTicketInfo || usCredit);
+  const legacySummaries =
+    !hasStructuredQual && q
+      ? [q.creditProfile, q.housingStatus, q.investmentPriority]
+          .map((item) => (item || '').trim())
+          .filter(Boolean)
+      : [];
+
+  // 3. Notes Block (Telemarketing Observation + Client Note + Reposo Reason)
+  const telemarketingNote = (lead.telemarketingNote || q?.telemarketingNote || '').trim();
+  const telemarketingNoteBy = (lead.telemarketingNoteBy || q?.telemarketingNoteBy || '').trim();
+  const telemarketingNoteAtFormatted = formatShortDateTime(
+    lead.telemarketingNoteAt || q?.telemarketingNoteAt
+  );
+
+  const cleanClientNote = getCleanClientNote(lead.notes);
+
   const reposoHistory = getReposoHistory(lead);
   const latestReposoEntry =
     reposoHistory.length > 0 ? reposoHistory[reposoHistory.length - 1] : null;
@@ -238,38 +379,73 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
     ''
   ).trim();
   const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
-  const reposoAtFormatted = formatReposoDateTime(latestReposoEntry?.at || lead.calledAt);
+  const reposoAtFormatted = formatShortDateTime(latestReposoEntry?.at || lead.calledAt);
 
-  // Legacy fallback summary fields only if no structured web/new fields were captured
-  const hasSecondaryQual = Boolean(
-    whoCooksLabel ||
-      preferredSlotLabel ||
-      decisionMakerLabel ||
-      hasGoldenTicketInfo ||
-      hasIsClient ||
-      hasKnowsBrand ||
-      hasProductRating ||
-      desiredProduct ||
-      healthyEatingInterest ||
-      hasCedeGoldenTicket
+  const showReposoBlock = Boolean(!hideReposoNote && reposoReason);
+  const hasAnyNotes = Boolean(telemarketingNote || cleanClientNote || showReposoBlock);
+  const hasQualGrid = Boolean(
+    qualRows.length > 0 || hasGoldenTicketInfo || legacySummaries.length > 0
   );
-  const hasStructuredQual = Boolean(hasSecondaryQual || usCredit);
-  const legacySummaries =
-    !hasStructuredQual && q
-      ? [q.creditProfile, q.housingStatus, q.investmentPriority]
-          .map((item) => (item || '').trim())
-          .filter(Boolean)
-      : [];
-
-  const cleanNote = getCleanClientNote(lead.notes);
 
   const pillPadding = compact ? 'px-2 py-0.5 text-[10.5px]' : 'px-2.5 py-1 text-[11px]';
   const iconClass = compact ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0';
 
   return (
-    <div className={`min-w-0 max-w-full ${compact ? 'space-y-1.5' : 'space-y-2'}`}>
-      {/* Primary Context Row: Source Pill + Credit / Potential Pill + Scheduled Appointment Pill */}
+    <div className={`min-w-0 max-w-full ${compact ? 'space-y-1.5' : 'space-y-2.5'}`}>
+      {/* SECTION 1: Cabecera de Estado y Canal */}
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+        {priorityLevel === 1 && (
+          <span
+            data-preserve-surface="true"
+            title="Prioridad Alta asignada por Telemarketing (Caliente / Muy interesado)"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#8B0018] via-[#C2410C] to-[#D97706] font-bold text-white shadow-[0_4px_12px_-4px_rgba(185,28,28,0.48)] ${pillPadding}`}
+          >
+            <Flame className={iconClass} />
+            <span>Nivel 1 · Alta</span>
+          </span>
+        )}
+
+        {priorityLevel === 2 && (
+          <span
+            data-preserve-surface="true"
+            title="Prioridad Estándar asignada por Telemarketing (Seguimiento normal)"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-300/75 bg-gradient-to-r from-[#0369A1] via-[#0891B2] to-[#0D9488] font-bold text-white shadow-[0_4px_12px_-4px_rgba(8,145,178,0.42)] ${pillPadding}`}
+          >
+            <Flag className={iconClass} />
+            <span>Nivel 2 · Estándar</span>
+          </span>
+        )}
+
+        {captureChannel === 'qr' && (
+          <span
+            title="Registrado mediante enlace o código QR"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 font-bold text-amber-900 ${pillPadding}`}
+          >
+            <QrCode className={iconClass} />
+            <span>Por QR</span>
+          </span>
+        )}
+
+        {captureChannel === 'manual' && (
+          <span
+            title="Registrado manualmente desde el panel operativo"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-slate-300/80 bg-slate-100 font-semibold text-slate-700 ${pillPadding}`}
+          >
+            <PenLine className={iconClass} />
+            <span>Manual</span>
+          </span>
+        )}
+
+        {captureChannel === 'web' && (
+          <span
+            title="Registrado desde el formulario web directo"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 font-semibold text-sky-800 ${pillPadding}`}
+          >
+            <Globe className={iconClass} />
+            <span>Web</span>
+          </span>
+        )}
+
         {isEventLead ? (
           <span
             data-preserve-surface="true"
@@ -283,7 +459,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
             className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-slate-200/85 bg-white/70 font-semibold text-slate-600 ${pillPadding}`}
           >
             <Globe className={`${iconClass} opacity-75`} />
-            <span>Prospecto General</span>
+            <span>General</span>
           </span>
         )}
 
@@ -323,7 +499,9 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
             )}
             {appointmentTimeFormatted && (
               <span className="inline-flex items-center gap-1 font-mono tabular-nums font-bold text-current">
-                <span aria-hidden="true" className="opacity-55">·</span>
+                <span aria-hidden="true" className="opacity-55">
+                  ·
+                </span>
                 <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
                 <span>{appointmentTimeFormatted}</span>
               </span>
@@ -341,227 +519,240 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
             <span>En caliente</span>
           </span>
         )}
+
+        {hasGpsCoords && (
+          <span
+            title="Ubicación con coordenadas GPS exactas guardadas"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 font-bold text-emerald-800 ${pillPadding}`}
+          >
+            <MapPin className={iconClass} />
+            <span>GPS</span>
+          </span>
+        )}
       </div>
 
-      {/* Qualification Details: New Operational Fields + Legacy Web Quiz Fields */}
-      {(hasSecondaryQual || legacySummaries.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          {/* New Qualification Fields */}
-          {whoCooksLabel && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B] leading-snug ${pillPadding}`}
-            >
-              <ChefHat className={`${iconClass} text-[#9E4725]`} />
-              <span className="min-w-0 break-words">
-                Cocina: <strong>{whoCooksLabel}</strong>
-              </span>
-            </span>
-          )}
-
-          {preferredSlotLabel && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border font-semibold leading-snug ${getSlotAccentClass(
-                q?.preferredTimeSlot
-              )} ${pillPadding}`}
-            >
-              {PreferredSlotIcon && <PreferredSlotIcon className={iconClass} />}
-              <span className="min-w-0 break-words">
-                Horario: <strong>{preferredSlotLabel}</strong>
-              </span>
-            </span>
-          )}
-
-          {decisionMakerLabel && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B] leading-snug ${pillPadding}`}
-            >
-              <Scale className={`${iconClass} text-[#9E4725]`} />
-              <span className="min-w-0 break-words">
-                Decisiones: <strong>{decisionMakerLabel}</strong>
-              </span>
-            </span>
-          )}
-
-          {hasGoldenTicketInfo &&
-            (usesGoldenTicket && goldenArticles.length > 0 ? (
-              goldenArticles.map((article, idx) => {
-                const productKey = resolveRoyalProductKey(article);
-                return (
-                  <span
-                    key={`golden-article-${idx}-${article}`}
-                    className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-50 font-semibold text-amber-950 leading-snug ${pillPadding}`}
-                  >
-                    {productKey ? (
-                      <RoyalProductIcon productKey={productKey} className="h-4 w-4 shrink-0" />
-                    ) : (
-                      <Ticket className={iconClass} />
-                    )}
-                    <span className="min-w-0 break-words">
-                      {goldenArticles.length > 1 ? (
-                        <>
-                          Boleto Dorado <strong>#{idx + 1}</strong> · {article}
-                        </>
-                      ) : (
-                        <>
-                          Boleto Dorado: <strong>Sí</strong> · {article}
-                        </>
-                      )}
-                    </span>
-                  </span>
-                );
-              })
-            ) : (
-              <span
-                className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border font-semibold leading-snug ${
-                  usesGoldenTicket
-                    ? 'border-amber-300/80 bg-amber-50 text-amber-950'
-                    : 'border-stone-200 bg-stone-100 text-stone-700'
-                } ${pillPadding}`}
-              >
-                <Ticket className={iconClass} />
-                <span className="min-w-0 break-words">
-                  Boleto Dorado: <strong>{usesGoldenTicket ? 'Sí' : 'No'}</strong>
-                </span>
-              </span>
-            ))}
-
-          {/* Old Web Qualification Fields */}
-          {hasIsClient && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border font-semibold leading-snug ${
-                q?.isClient
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-amber-50 border-amber-200 text-amber-900'
-              } ${pillPadding}`}
-            >
-              <UserCheck className={iconClass} />
-              <span>{q?.isClient ? 'Es cliente' : 'No es cliente'}</span>
-            </span>
-          )}
-
-          {hasKnowsBrand && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 font-semibold text-sky-900 leading-snug ${pillPadding}`}
-            >
-              <Sparkles className={iconClass} />
-              <span>{q?.knowsBrand ? 'Conoce Royal Prestige' : 'No conocía la marca'}</span>
-            </span>
-          )}
-
-          {hasProductRating && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 font-semibold text-amber-900 tabular-nums leading-snug ${pillPadding}`}
-            >
-              <Star className={`${iconClass} fill-current`} />
-              <span>Calificación: {q?.productRating}/5</span>
-            </span>
-          )}
-
-          {desiredProduct && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-medium text-[#4E382B] leading-snug ${pillPadding}`}
-            >
-              {desiredProductKey ? (
-                <RoyalProductIcon productKey={desiredProductKey} className="h-4 w-4 shrink-0" />
-              ) : (
-                <Package className={`${iconClass} text-[#9E4725]`} />
-              )}
-              <span className="min-w-0 break-words">Interés: {desiredProduct}</span>
-            </span>
-          )}
-
-          {healthyEatingInterest && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-emerald-200/80 bg-emerald-50/80 font-medium text-emerald-900 leading-snug ${pillPadding}`}
-            >
-              <Heart className={iconClass} />
-              <span className="min-w-0 break-words">{healthyEatingInterest}</span>
-            </span>
-          )}
-
-          {hasCedeGoldenTicket && (
-            <span
-              className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 font-semibold text-amber-900 leading-snug ${pillPadding}`}
-            >
-              <Ticket className={iconClass} />
-              <span>
-                {q?.cedeGoldenTicket ? 'Cede Boleto Dorado (QR)' : 'Usa Boleto Dorado directo'}
-              </span>
-            </span>
-          )}
-
-          {legacySummaries.map((summary, index) => (
-            <span
-              key={`legacy-qual-${index}`}
-              className={`max-w-full min-w-0 break-words leading-snug rounded-lg border border-[#EAD9C2] bg-[#FAF3E8] font-medium text-[#4E382B] ${pillPadding}`}
-            >
-              {summary}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Reposo Reason Callout Block */}
-      {!hideReposoNote && reposoReason && (
+      {/* SECTION 2: Ficha de Cualificación (Structured 2-column responsive grid) */}
+      {hasQualGrid && (
         <div
-          className={`flex items-start gap-2 rounded-xl border border-orange-300/85 bg-orange-50/85 text-orange-950 min-w-0 max-w-full ${
-            compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+          className={`rounded-xl border border-[#E6D5BF] bg-[#FAF3E8]/60 min-w-0 max-w-full ${
+            compact ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'
           }`}
         >
-          <PauseCircle
-            className={`${compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'} shrink-0 text-orange-600`}
-          />
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-bold uppercase tracking-wide text-[10px] text-orange-800">
-                Motivo de Reposo
+          {!compact && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#7B6253]">
+                Ficha de Cualificación
               </span>
-              {(reposoBy || reposoAtFormatted) && (
-                <span className="text-[10.5px] font-medium text-orange-700">
-                  {reposoBy ? `por ${reposoBy}` : ''}
-                  {reposoBy && reposoAtFormatted ? ' · ' : ''}
-                  {reposoAtFormatted}
-                </span>
-              )}
-              {reposoHistory.length > 1 && (
-                <span
-                  data-preserve-surface="true"
-                  className="inline-flex items-center rounded-full bg-orange-500/90 px-1.5 py-[1px] text-[9.5px] font-bold text-white tabular-nums"
+            </div>
+          )}
+
+          {(qualRows.length > 0 || hasGoldenTicketInfo) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 min-w-0">
+              {qualRows.map((item) => (
+                <div
+                  key={item.key}
+                  className={`flex items-start gap-2 rounded-lg border border-[#EAD9C2] bg-white/75 min-w-0 max-w-full ${
+                    compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+                  } ${item.fullWidth ? 'sm:col-span-2' : ''}`}
                 >
-                  {reposoHistory.length} intentos
-                </span>
+                  {item.icon}
+                  <p className="min-w-0 flex-1 leading-snug break-words text-[#4E382B]">
+                    <span className="font-medium text-[#6E5341]">{item.label}: </span>
+                    <strong className="font-bold text-[#1F1714]">{item.value}</strong>
+                  </p>
+                </div>
+              ))}
+
+              {hasGoldenTicketInfo && (
+                <div
+                  className={`sm:col-span-2 flex items-start gap-2 rounded-lg border min-w-0 max-w-full ${
+                    usesGoldenTicket
+                      ? 'border-amber-300/80 bg-amber-50/85'
+                      : 'border-stone-200 bg-stone-50/85'
+                  } ${compact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-2 text-xs'}`}
+                >
+                  <Ticket
+                    className={`${gridIconClass} ${
+                      usesGoldenTicket ? 'text-amber-700' : 'text-stone-500'
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="min-w-0 leading-snug break-words text-[#4E382B]">
+                      <span className="font-medium text-[#6E5341]">Boleto Dorado: </span>
+                      <strong className="font-bold text-[#1F1714]">
+                        {usesGoldenTicket ? 'Sí' : 'No'}
+                      </strong>
+                      {hasCedeGoldenTicket && (
+                        <span className="text-[#6E5341]">
+                          {' '}
+                          · {q?.cedeGoldenTicket ? 'Cede por QR' : 'Uso directo'}
+                        </span>
+                      )}
+                    </p>
+
+                    {usesGoldenTicket && goldenArticles.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {goldenArticles.map((article, idx) => {
+                          const productKey = resolveRoyalProductKey(article);
+                          return (
+                            <span
+                              key={`golden-article-${idx}-${article}`}
+                              className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-amber-300/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-semibold text-amber-950 leading-snug"
+                            >
+                              {productKey ? (
+                                <RoyalProductIcon
+                                  productKey={productKey}
+                                  className="h-3.5 w-3.5 shrink-0"
+                                />
+                              ) : (
+                                <Sparkles className="h-3 w-3 shrink-0 text-amber-700" />
+                              )}
+                              <span className="min-w-0 break-words">
+                                {goldenArticles.length > 1 ? `#${idx + 1} · ` : ''}
+                                {article}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
-            <p
-              title={reposoReason}
-              className={`min-w-0 break-words leading-relaxed font-medium ${
-                compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
-              }`}
-            >
-              “{reposoReason}”
-            </p>
-          </div>
+          )}
+
+          {legacySummaries.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 min-w-0">
+              {legacySummaries.map((summary, index) => (
+                <div
+                  key={`legacy-qual-${index}`}
+                  className={`rounded-lg border border-[#EAD9C2] bg-white/75 min-w-0 max-w-full break-words leading-snug font-medium text-[#4E382B] ${
+                    compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+                  }`}
+                >
+                  {summary}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Client Note Callout Block */}
-      {cleanNote && (
-        <div
-          className={`flex items-start gap-2 rounded-xl border border-[#E6D5BF] bg-[#FAF3E8]/75 text-[#4E382B] min-w-0 max-w-full ${
-            compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
-          }`}
-        >
-          <StickyNote
-            className={`${compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'} shrink-0 text-[#B84A27]`}
-          />
-          <p
-            title={cleanNote}
-            className={`min-w-0 flex-1 break-words leading-relaxed italic ${
-              compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
-            }`}
-          >
-            “{cleanNote}”
-          </p>
+      {/* SECTION 3: Bloque de Notas (Telemarketing + Cliente + Reposo) */}
+      {hasAnyNotes && (
+        <div className={`min-w-0 max-w-full ${compact ? 'space-y-1.5' : 'space-y-2'}`}>
+          {/* Telemarketing Observation Callout (Cyan-accented, visible across all roles) */}
+          {telemarketingNote && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border border-cyan-300/85 bg-cyan-50/85 text-cyan-950 min-w-0 max-w-full ${
+                compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+              }`}
+            >
+              <PhoneCall
+                className={`${
+                  compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'
+                } shrink-0 text-[#0891B2]`}
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-bold uppercase tracking-wide text-[10px] text-cyan-800">
+                    Nota de Telemarketing
+                  </span>
+                  {(telemarketingNoteBy || telemarketingNoteAtFormatted) && (
+                    <span className="text-[10.5px] font-medium text-cyan-700">
+                      {telemarketingNoteBy ? `por ${telemarketingNoteBy}` : ''}
+                      {telemarketingNoteBy && telemarketingNoteAtFormatted ? ' · ' : ''}
+                      {telemarketingNoteAtFormatted}
+                    </span>
+                  )}
+                </div>
+                <p
+                  title={telemarketingNote}
+                  className={`min-w-0 break-words leading-relaxed font-medium text-cyan-950 ${
+                    compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
+                  }`}
+                >
+                  “{telemarketingNote}”
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Client Note Callout */}
+          {cleanClientNote && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border border-[#E6D5BF] bg-[#FAF3E8]/75 text-[#4E382B] min-w-0 max-w-full ${
+                compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+              }`}
+            >
+              <StickyNote
+                className={`${
+                  compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'
+                } shrink-0 text-[#B84A27]`}
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {!compact && (
+                  <span className="block font-bold uppercase tracking-wide text-[10px] text-[#7B6253]">
+                    Nota del cliente
+                  </span>
+                )}
+                <p
+                  title={cleanClientNote}
+                  className={`min-w-0 break-words leading-relaxed italic ${
+                    compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
+                  }`}
+                >
+                  “{cleanClientNote}”
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Reposo Reason & History Callout */}
+          {showReposoBlock && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border border-orange-300/85 bg-orange-50/85 text-orange-950 min-w-0 max-w-full ${
+                compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+              }`}
+            >
+              <PauseCircle
+                className={`${
+                  compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'
+                } shrink-0 text-orange-600`}
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-bold uppercase tracking-wide text-[10px] text-orange-800">
+                    Motivo de Reposo
+                  </span>
+                  {(reposoBy || reposoAtFormatted) && (
+                    <span className="text-[10.5px] font-medium text-orange-700">
+                      {reposoBy ? `por ${reposoBy}` : ''}
+                      {reposoBy && reposoAtFormatted ? ' · ' : ''}
+                      {reposoAtFormatted}
+                    </span>
+                  )}
+                  {reposoHistory.length > 1 && (
+                    <span
+                      data-preserve-surface="true"
+                      className="inline-flex items-center rounded-full bg-orange-500/90 px-1.5 py-[1px] text-[9.5px] font-bold text-white tabular-nums"
+                    >
+                      {reposoHistory.length} intentos
+                    </span>
+                  )}
+                </div>
+                <p
+                  title={reposoReason}
+                  className={`min-w-0 break-words leading-relaxed font-medium ${
+                    compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
+                  }`}
+                >
+                  “{reposoReason}”
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

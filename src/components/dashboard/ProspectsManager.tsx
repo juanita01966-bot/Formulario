@@ -21,6 +21,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  Flag,
   Flame,
   Hash,
   KeyRound,
@@ -33,6 +34,7 @@ import {
   Package,
   PauseCircle,
   Phone,
+  PhoneCall,
   Plus,
   QrCode,
   RotateCcw,
@@ -1988,6 +1990,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         typeof lead.qualification?.usCreditScore === 'number'
           ? String(lead.qualification.usCreditScore)
           : '';
+      const tmNoteLower = (
+        lead.telemarketingNote ||
+        lead.qualification?.telemarketingNote ||
+        ''
+      ).toLowerCase();
       return (
         lead.name.toLowerCase().includes(q) ||
         lead.phone.toLowerCase().includes(q) ||
@@ -2002,7 +2009,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         (usCreditInfo?.badgeLabel || '').toLowerCase().includes(q) ||
         creditScoreStr.includes(q) ||
         goldenArticlesLower.includes(q) ||
-        reposoReasonLower.includes(q)
+        reposoReasonLower.includes(q) ||
+        tmNoteLower.includes(q)
       );
     });
   }, [leads, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor]);
@@ -2396,6 +2404,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'Direccion',
       'OrigenTipo',
       'Evento',
+      'Nivel de prioridad',
+      'Canal (QR/Manual/Web)',
       'FechaCita',
       'FranjaCita',
       'HoraCita',
@@ -2414,6 +2424,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'EstadoMarca',
       'Llamado',
       'MotivoReposo',
+      'Nota de Telemarketing',
       'Categoria',
       'TieneDemo',
       'TieneOrden',
@@ -2429,12 +2440,33 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       const usCreditInfo = getUsCreditDisplay(l);
       const goldenExport = resolveCanonicalGoldenArticles(l.qualification).join(' + ');
       const reposoReasonExport = getLeadReposoReason(l);
+      const rawPriority = l.priorityLevel ?? l.qualification?.priorityLevel ?? null;
+      const priorityExport =
+        rawPriority === 1 || String(rawPriority) === '1'
+          ? 'Nivel 1 (Alta)'
+          : rawPriority === 2 || String(rawPriority) === '2'
+            ? 'Nivel 2 (Estándar)'
+            : '';
+      const rawChannel = l.captureChannel ?? l.qualification?.captureChannel ?? null;
+      const channelExport =
+        rawChannel === 'qr'
+          ? 'Por QR'
+          : rawChannel === 'manual'
+            ? 'Manual'
+            : rawChannel === 'web'
+              ? 'Web'
+              : (l.referralCode || '').trim()
+                ? 'Por QR'
+                : '';
+      const tmNoteExport = (l.telemarketingNote || l.qualification?.telemarketingNote || '').trim();
       const cells: Array<unknown> = [
         l.name || '',
         l.phone || '',
         l.address || '',
         l.leadSourceType === 'event' ? 'Evento' : 'General',
         l.eventName || '',
+        priorityExport,
+        channelExport,
         l.appointmentDate || '',
         formatTimeSlot(l.appointmentSlot),
         formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime),
@@ -2457,6 +2489,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         l.qualification?.creditProfile || '',
         l.called ? 'Si' : 'No',
         reposoReasonExport,
+        tmNoteExport,
         l.category,
         leadHasDemo(l) ? 'Si' : 'No',
         leadHasOrder(l) ? 'Si' : 'No',
@@ -3193,6 +3226,22 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const isSavingAmountThis = savingOrderAmountId === lead.id;
               const { cleanTel, whatsappUrl } = buildLeadContactLinks(lead);
               const isCompactCollapsed = viewMode === 'compact' && !expandedCompactIds[lead.id];
+              const rawLeadPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+              const leadPriority: 1 | 2 | null =
+                rawLeadPriority === 1 || String(rawLeadPriority) === '1'
+                  ? 1
+                  : rawLeadPriority === 2 || String(rawLeadPriority) === '2'
+                    ? 2
+                    : null;
+              const leadChannel =
+                lead.captureChannel ??
+                lead.qualification?.captureChannel ??
+                ((lead.referralCode || '').trim() ? 'qr' : null);
+              const leadTmNote = (
+                lead.telemarketingNote ||
+                lead.qualification?.telemarketingNote ||
+                ''
+              ).trim();
 
               const mobileQuickContactCluster = (
                 <div className="flex sm:hidden items-center gap-1 shrink-0">
@@ -3287,6 +3336,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] leading-snug min-w-0 max-w-full break-words sm:truncate sm:max-w-[220px] group-hover:underline">
                               {lead.name}
                             </span>
+
+                            {/* Compact Priority Badge next to name */}
+                            {leadPriority === 1 && (
+                              <span
+                                data-preserve-surface="true"
+                                title="Prioridad Nivel 1 · Alta (Caliente / Muy interesado)"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#8B0018] via-[#C2410C] to-[#D97706] px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                              >
+                                <Flame className="h-2.5 w-2.5 shrink-0" />
+                                <span>Nivel 1</span>
+                              </span>
+                            )}
+                            {leadPriority === 2 && (
+                              <span
+                                data-preserve-surface="true"
+                                title="Prioridad Nivel 2 · Estándar"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-sky-300/75 bg-gradient-to-r from-[#0369A1] via-[#0891B2] to-[#0D9488] px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs shrink-0"
+                              >
+                                <Flag className="h-2.5 w-2.5 shrink-0" />
+                                <span>Nivel 2</span>
+                              </span>
+                            )}
 
                             {/* Compact Status Badges next to name */}
                             {isReposo && (
@@ -3446,6 +3517,24 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 </span>
                               </span>
                             )}
+                            {leadChannel === 'qr' && (
+                              <span
+                                title="Registrado por QR"
+                                className="hidden sm:inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 shrink-0"
+                              >
+                                <QrCode className="h-2.5 w-2.5 shrink-0" />
+                                <span>Por QR</span>
+                              </span>
+                            )}
+                            {leadTmNote && (
+                              <span
+                                title={`Nota de Telemarketing: ${leadTmNote}`}
+                                className="hidden sm:inline-flex max-w-[180px] min-w-0 items-center gap-1 rounded-full border border-cyan-300/80 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-900"
+                              >
+                                <PhoneCall className="h-2.5 w-2.5 shrink-0 text-[#0891B2]" />
+                                <span className="truncate">TM: {leadTmNote}</span>
+                              </span>
+                            )}
                             {isReposo && isVendedorReadOnly && leadReposoReason && (
                               <span
                                 title={`Motivo de Reposo: ${leadReposoReason}`}
@@ -3552,6 +3641,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 <span>Neutro</span>
                               </span>
                             ))}
+                          {leadChannel === 'qr' && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-900">
+                              <QrCode className="h-2.5 w-2.5 shrink-0" />
+                              <span>Por QR</span>
+                            </span>
+                          )}
+                          {leadTmNote && (
+                            <span
+                              title={`Nota de Telemarketing: ${leadTmNote}`}
+                              className="inline-flex max-w-[165px] min-w-0 items-center gap-0.5 rounded-full border border-cyan-300/80 bg-cyan-50 px-1.5 py-0.5 text-[9.5px] font-bold text-cyan-900"
+                            >
+                              <PhoneCall className="h-2.5 w-2.5 shrink-0 text-[#0891B2]" />
+                              <span className="truncate">TM: {leadTmNote}</span>
+                            </span>
+                          )}
                           {isReposo && isVendedorReadOnly && leadReposoReason && (
                             <span className="inline-flex max-w-[180px] min-w-0 items-center rounded-full border border-orange-300/80 bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800">
                               <span className="truncate">Motivo: {leadReposoReason}</span>

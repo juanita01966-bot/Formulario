@@ -9,9 +9,12 @@ import type {
   EventItem,
   GiftItem,
   GiftVisualKey,
+  GoogleCalendarOrgLink,
+  GoogleCalendarStatusResponse,
   HouseholdRoleOption,
   Lead,
   LeadCategory,
+  LeadPriorityLevel,
   LeadQualification,
   LeadSourceType,
   OrderVerificationStatus,
@@ -300,7 +303,56 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   demotedFromLiderIds: [],
   rapidLeadBypassAccountIds: [],
   rapidLeadBypassDisabledAccountIds: [],
+  googleCalendarLinks: {},
 };
+
+function normalizeGoogleCalendarOrgLink(
+  raw: Partial<GoogleCalendarOrgLink> | null | undefined
+): GoogleCalendarOrgLink | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const calendarId = typeof raw.calendarId === 'string' ? raw.calendarId.trim().slice(0, 200) : '';
+  const rawReminder =
+    typeof raw.reminderMinutes === 'number'
+      ? raw.reminderMinutes
+      : Number(raw.reminderMinutes);
+  const reminderMinutes = Number.isFinite(rawReminder)
+    ? Math.max(5, Math.min(1440, Math.round(rawReminder)))
+    : 30;
+  return {
+    calendarId,
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 140) : null,
+    enabled: Boolean(raw.enabled),
+    reminderMinutes,
+    linkedAt:
+      typeof raw.linkedAt === 'string' && raw.linkedAt.trim() ? raw.linkedAt.trim() : null,
+    linkedBy:
+      typeof raw.linkedBy === 'string' && raw.linkedBy.trim() ? raw.linkedBy.trim() : null,
+    lastSyncAt:
+      typeof raw.lastSyncAt === 'string' && raw.lastSyncAt.trim() ? raw.lastSyncAt.trim() : null,
+    lastSyncStatus:
+      raw.lastSyncStatus === 'ok' || raw.lastSyncStatus === 'error' ? raw.lastSyncStatus : null,
+    lastSyncError:
+      typeof raw.lastSyncError === 'string' && raw.lastSyncError.trim()
+        ? raw.lastSyncError.trim().slice(0, 300)
+        : null,
+  };
+}
+
+function normalizeGoogleCalendarLinks(
+  raw: Record<string, GoogleCalendarOrgLink> | null | undefined
+): Record<string, GoogleCalendarOrgLink> {
+  const result: Record<string, GoogleCalendarOrgLink> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
+  for (const [key, val] of Object.entries(raw)) {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey) continue;
+    const normalized = normalizeGoogleCalendarOrgLink(val);
+    if (normalized) {
+      result[cleanKey] = normalized;
+    }
+  }
+  return result;
+}
 
 export function normalizeProcessControls(
   controls?: Partial<ProcessControls> | null
@@ -356,6 +408,7 @@ export function normalizeProcessControls(
         )
       )
     : [];
+  const googleCalendarLinks = normalizeGoogleCalendarLinks(src.googleCalendarLinks);
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'
@@ -383,6 +436,7 @@ export function normalizeProcessControls(
     authorizedCrossDistribuidorTransferIds,
     rapidLeadBypassAccountIds,
     rapidLeadBypassDisabledAccountIds,
+    googleCalendarLinks,
   };
 }
 
@@ -867,6 +921,28 @@ function normalizeLead(lead: Lead): Lead {
       by: typeof entry.by === 'string' && entry.by.trim() ? entry.by.trim() : 'Sistema',
       at: typeof entry.at === 'string' && entry.at.trim() ? entry.at.trim() : new Date().toISOString(),
     }));
+  const rawPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+  const priorityLevel: LeadPriorityLevel | null =
+    rawPriority === 1 || String(rawPriority) === '1'
+      ? 1
+      : rawPriority === 2 || String(rawPriority) === '2'
+        ? 2
+        : null;
+  const rawTmNote = lead.telemarketingNote ?? lead.qualification?.telemarketingNote ?? null;
+  const telemarketingNote =
+    typeof rawTmNote === 'string' && rawTmNote.trim() ? rawTmNote.trim().slice(0, 800) : null;
+  const rawTmNoteBy = lead.telemarketingNoteBy ?? lead.qualification?.telemarketingNoteBy ?? null;
+  const telemarketingNoteBy =
+    typeof rawTmNoteBy === 'string' && rawTmNoteBy.trim() ? rawTmNoteBy.trim().slice(0, 120) : null;
+  const rawTmNoteAt = lead.telemarketingNoteAt ?? lead.qualification?.telemarketingNoteAt ?? null;
+  const telemarketingNoteAt =
+    typeof rawTmNoteAt === 'string' && rawTmNoteAt.trim() ? rawTmNoteAt.trim().slice(0, 64) : null;
+  const rawChannel = lead.captureChannel ?? lead.qualification?.captureChannel ?? null;
+  const captureChannel: 'qr' | 'web' | 'manual' | null =
+    rawChannel === 'qr' || rawChannel === 'web' || rawChannel === 'manual' ? rawChannel : null;
+  const rawGcalId = lead.googleCalendarEventId ?? lead.qualification?.googleCalendarEventId ?? null;
+  const googleCalendarEventId =
+    typeof rawGcalId === 'string' && rawGcalId.trim() ? rawGcalId.trim().slice(0, 160) : null;
 
   return {
     ...lead,
@@ -900,6 +976,12 @@ function normalizeLead(lead: Lead): Lead {
     orderVerifiedBy: lead.orderVerifiedBy ?? null,
     reposoReason,
     reposoHistory,
+    priorityLevel,
+    telemarketingNote,
+    telemarketingNoteBy,
+    telemarketingNoteAt,
+    captureChannel,
+    googleCalendarEventId,
   };
 }
 
@@ -1666,6 +1748,8 @@ export interface UpdateLeadPayload {
   calledAt?: string | null;
   callOutcome?: CallOutcome;
   reposoReason?: string | null;
+  priorityLevel?: LeadPriorityLevel | null;
+  telemarketingNote?: string | null;
   category?: LeadCategory;
   orderAmount?: number | null;
   notes?: string;
@@ -2050,6 +2134,48 @@ export async function createQrCode(
   }
 }
 
+export interface UpdateQrPayload {
+  name?: string;
+  frameText?: string;
+  styleId?: QrStyleId;
+  dotShape?: QrDotShape;
+  foregroundColor?: string;
+  backgroundColor?: string;
+  includeLogo?: boolean;
+  leaderAccountId?: string | null;
+  ownerVendedorAccountId?: string | null;
+  adminPassword?: string;
+}
+
+export async function updateQrCode(
+  id: string,
+  payload: UpdateQrPayload
+): Promise<{ ok: true; qr: QrCodeRecord; referrer?: ReferralPartner | null; state: AppState }> {
+  const cleanPassword = typeof payload.adminPassword === 'string' ? payload.adminPassword : '';
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      qr: QrCodeRecord;
+      referrer?: ReferralPartner | null;
+      state: AppState;
+    }>(`/api/qr/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      ...(cleanPassword ? { headers: { 'X-Admin-Password': cleanPassword } } : {}),
+      body: JSON.stringify(payload),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    return {
+      ok: true,
+      qr: normalizeQrCodeRecord(res.qr),
+      referrer: res.referrer ? normalizeReferralPartner(res.referrer) : null,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
 export async function deleteQrCode(id: string): Promise<AppState> {
   beginMutation();
   try {
@@ -2342,7 +2468,9 @@ export interface UpdateEmbajadorPayload {
   phone?: string;
   notes?: string;
   active?: boolean;
+  leaderAccountId?: string | null;
   ownerVendedorAccountId?: string | null;
+  adminPassword?: string;
 }
 
 export async function createEmbajadorRemote(
@@ -2374,6 +2502,7 @@ export async function updateEmbajadorRemote(
   id: string,
   updates: UpdateEmbajadorPayload
 ): Promise<{ state: AppState; referrer: ReferralPartner }> {
+  const cleanPassword = typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
   beginMutation();
   try {
     const res = await requestJson<{
@@ -2382,6 +2511,7 @@ export async function updateEmbajadorRemote(
       referrer: ReferralPartner;
     }>(`/api/embajadores/${encodeURIComponent(id)}`, {
       method: 'PATCH',
+      ...(cleanPassword ? { headers: { 'X-Admin-Password': cleanPassword } } : {}),
       body: JSON.stringify(updates),
     });
     const normalizedState = commitMutatedState(res.state, true);
@@ -4118,6 +4248,134 @@ export async function aiManagerUpdateAccountRole(
           ? 'Cuenta promovida a Propietario correctamente.'
           : 'Cuenta actualizada a Distribuidor correctamente.'),
       state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+// ----------------------------------------------------------------------------
+// AI Manager Google Calendar Integration API (Exclusive to role === 'ai_manager')
+// ----------------------------------------------------------------------------
+
+export async function fetchAiGoogleCalendarStatus(): Promise<GoogleCalendarStatusResponse> {
+  const res = await requestJson<{
+    ok?: boolean;
+    configured?: boolean;
+    serviceAccountEmail?: string | null;
+    links?: Record<string, GoogleCalendarOrgLink>;
+  }>('/api/ai-manager/google-calendar/status', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  return {
+    ok: true,
+    configured: Boolean(res.configured),
+    serviceAccountEmail:
+      typeof res.serviceAccountEmail === 'string' && res.serviceAccountEmail.trim()
+        ? res.serviceAccountEmail.trim()
+        : null,
+    links: normalizeGoogleCalendarLinks(res.links),
+  };
+}
+
+export async function updateAccountGoogleCalendar(
+  accountId: string,
+  payload: {
+    calendarId: string;
+    enabled: boolean;
+    label?: string;
+    reminderMinutes?: number;
+  }
+): Promise<{
+  ok: true;
+  accountId: string;
+  link: GoogleCalendarOrgLink;
+  configured: boolean;
+  serviceAccountEmail: string | null;
+  state: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      accountId?: string;
+      link: GoogleCalendarOrgLink;
+      configured?: boolean;
+      serviceAccountEmail?: string | null;
+      state: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/google-calendar`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    const normalizedState = commitMutatedState(res.state, true);
+    const normalizedLink = normalizeGoogleCalendarOrgLink(res.link) || {
+      calendarId: payload.calendarId.trim(),
+      label: payload.label?.trim() || null,
+      enabled: Boolean(payload.enabled),
+      reminderMinutes: payload.reminderMinutes ?? 30,
+    };
+    return {
+      ok: true,
+      accountId: res.accountId || accountId,
+      link: normalizedLink,
+      configured: Boolean(res.configured),
+      serviceAccountEmail:
+        typeof res.serviceAccountEmail === 'string' && res.serviceAccountEmail.trim()
+          ? res.serviceAccountEmail.trim()
+          : null,
+      state: normalizedState,
+    };
+  } finally {
+    endMutation();
+  }
+}
+
+export async function syncAccountGoogleCalendar(
+  accountId: string,
+  options?: { sendTestEvent?: boolean }
+): Promise<{
+  ok: boolean;
+  configured: boolean;
+  serviceAccountEmail: string | null;
+  syncedCount?: number;
+  failedCount?: number;
+  lastError?: string | null;
+  error?: string;
+  link?: GoogleCalendarOrgLink;
+  state?: AppState;
+}> {
+  beginMutation();
+  try {
+    const res = await requestJson<{
+      ok?: boolean;
+      configured?: boolean;
+      serviceAccountEmail?: string | null;
+      syncedCount?: number;
+      failedCount?: number;
+      lastError?: string | null;
+      error?: string;
+      link?: GoogleCalendarOrgLink;
+      state?: AppState;
+    }>(`/api/ai-manager/accounts/${encodeURIComponent(accountId)}/google-calendar/sync`, {
+      method: 'POST',
+      body: JSON.stringify(options ?? {}),
+    });
+    const normalizedState = res.state ? commitMutatedState(res.state, true) : undefined;
+    const normalizedLink = res.link ? normalizeGoogleCalendarOrgLink(res.link) ?? undefined : undefined;
+    return {
+      ok: Boolean(res.ok),
+      configured: Boolean(res.configured),
+      serviceAccountEmail:
+        typeof res.serviceAccountEmail === 'string' && res.serviceAccountEmail.trim()
+          ? res.serviceAccountEmail.trim()
+          : null,
+      ...(typeof res.syncedCount === 'number' ? { syncedCount: res.syncedCount } : {}),
+      ...(typeof res.failedCount === 'number' ? { failedCount: res.failedCount } : {}),
+      ...(res.lastError !== undefined ? { lastError: res.lastError } : {}),
+      ...(typeof res.error === 'string' ? { error: res.error } : {}),
+      ...(normalizedLink ? { link: normalizedLink } : {}),
+      ...(normalizedState ? { state: normalizedState } : {}),
     };
   } finally {
     endMutation();

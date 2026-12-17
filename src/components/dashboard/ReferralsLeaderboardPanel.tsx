@@ -206,7 +206,7 @@ const METRIC_LABELS: Record<ReferralMetricKey, { short: string; label: string; u
 };
 
 const QR_STYLE_OPTIONS: Array<{ id: QrStyleId; label: string }> = [
-  { id: 'classic-gold', label: 'Dorado Ciprian' },
+  { id: 'classic-gold', label: 'Dorado Caliente' },
   { id: 'obsidian-dots', label: 'Obsidiana & Oro' },
   { id: 'ivory-rounded', label: 'Marfil Minimal' },
   { id: 'emerald-heritage', label: 'Esmeralda Royal' },

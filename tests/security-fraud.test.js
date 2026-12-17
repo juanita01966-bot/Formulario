@@ -450,6 +450,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
             callOutcome: 'scheduled',
             appointmentDate: `2026-12-2${i + 1}`,
             appointmentSlot: 'manana',
+            priorityLevel: 1,
           }),
         });
         assert.strictEqual(sr.status, 200);

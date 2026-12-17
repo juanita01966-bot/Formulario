@@ -115,14 +115,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           style={{ background: activeTheme.headerStrip }}
         />
         <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E]">
-          Configuración de QR Ciprian &amp; Formulario
+          Configuración de QR Caliente &amp; Formulario
         </h2>
         <p className="text-xs sm:text-sm text-[#6E5341] mt-1">
           {isAiManager
             ? 'Personaliza la identidad del distribuidor y el ticket promedio base. Guardado inmediato en 1 clic con autoridad AI Manager.'
             : isLider
-              ? 'Personaliza la identidad de tu organización y el ticket promedio base de QR Ciprian. Requiere tu contraseña de Propietario para guardar cambios.'
-              : 'Personaliza la identidad del distribuidor y el ticket promedio base de QR Ciprian. Requiere tu contraseña de Distribuidor para guardar cambios.'}
+              ? 'Personaliza la identidad de tu organización y el ticket promedio base de QR Caliente. Requiere tu contraseña de Propietario para guardar cambios.'
+              : 'Personaliza la identidad del distribuidor y el ticket promedio base de QR Caliente. Requiere tu contraseña de Distribuidor para guardar cambios.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5" autoComplete="off">

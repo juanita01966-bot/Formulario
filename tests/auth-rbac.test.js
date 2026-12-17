@@ -516,6 +516,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-20',
           appointmentSlot: 'manana',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(schedRes.status, 200);

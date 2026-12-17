@@ -255,6 +255,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-20',
           appointmentSlot: 'manana',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(s1.status, 200);
@@ -269,6 +270,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-21',
           appointmentSlot: 'tarde',
+          priorityLevel: 2,
         }),
       });
       assert.strictEqual(s2.status, 200);

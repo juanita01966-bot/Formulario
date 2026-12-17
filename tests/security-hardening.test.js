@@ -139,7 +139,7 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
       assert.strictEqual(res.headers.get('referrer-policy'), 'no-referrer');
       assert.strictEqual(
         res.headers.get('permissions-policy'),
-        'camera=(), microphone=(), geolocation=(), payment=()'
+        'camera=(), microphone=(), geolocation=(self), payment=()'
       );
       assert.strictEqual(res.headers.get('cross-origin-opener-policy'), 'same-origin');
       assert.strictEqual(res.headers.get('x-permitted-cross-domain-policies'), 'none');
@@ -168,7 +168,7 @@ describe('Zero-Trust Security Hardening, HTTP Headers, DevTools Tamper Telemetry
       assert.strictEqual(headerMap.get('referrer-policy'), 'no-referrer');
       assert.strictEqual(
         headerMap.get('permissions-policy'),
-        'camera=(), microphone=(), geolocation=(), payment=()'
+        'camera=(), microphone=(), geolocation=(self), payment=()'
       );
     });
   });

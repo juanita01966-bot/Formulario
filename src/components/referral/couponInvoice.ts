@@ -274,7 +274,7 @@ export async function renderCouponInvoiceCanvas(
   }
 
   const [logoImg, giftImg] = await Promise.all([
-    loadImageSafe('/images/logo%20ciprian.png'),
+    loadImageSafe('/logo.png'),
     loadImageSafe(params.gift.customImageUrl),
   ]);
 
@@ -345,17 +345,23 @@ export async function renderCouponInvoiceCanvas(
 
   ctx.beginPath();
   ctx.arc(logoCx, logoCy, logoR, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFDF9';
+  ctx.fill();
   ctx.clip();
-  if (logoImg) {
-    ctx.drawImage(logoImg, logoCx - logoR, logoCy - logoR, logoR * 2, logoR * 2);
+  if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+    const maxBox = logoR * 1.88;
+    const scale = Math.min(maxBox / logoImg.naturalWidth, maxBox / logoImg.naturalHeight);
+    const drawW = logoImg.naturalWidth * scale;
+    const drawH = logoImg.naturalHeight * scale;
+    ctx.drawImage(logoImg, logoCx - drawW / 2, logoCy - drawH / 2, drawW, drawH);
   } else {
     ctx.fillStyle = '#1E110A';
     ctx.fillRect(logoCx - logoR, logoCy - logoR, logoR * 2, logoR * 2);
     ctx.fillStyle = '#F4CA73';
-    ctx.font = '700 28px "Fraunces", Georgia, serif';
+    ctx.font = '700 26px "Cinzel", "Fraunces", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('TCC', logoCx, logoCy + 2);
+    ctx.fillText('QRC', logoCx, logoCy + 2);
   }
   ctx.restore();
 
@@ -363,7 +369,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#E5AE4E';
   ctx.font = '700 17px "Plus Jakarta Sans", -apple-system, sans-serif';
-  ctx.fillText('THE CIPRIAN COMPANY · SHOW DE COCINA', CANVAS_W / 2, 180);
+  ctx.fillText('QR CALIENTE · EXPERIENCIA ROYAL PRESTIGE', CANVAS_W / 2, 180);
 
   ctx.fillStyle = '#FFFDF9';
   ctx.font = '700 32px "Fraunces", Georgia, serif';
@@ -656,7 +662,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillStyle = '#B89B7A';
   ctx.font = '500 14px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
-    'The Ciprian Company · Todos los derechos reservados',
+    'QR Caliente · Todos los derechos reservados',
     noteX,
     1448
   );

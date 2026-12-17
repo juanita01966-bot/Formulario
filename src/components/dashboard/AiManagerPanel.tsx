@@ -5,6 +5,9 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   BellOff,
+  BellRing,
+  Calendar,
+  CalendarCheck,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -44,6 +47,8 @@ import {
 import type {
   AiSecurityQuestionPublic,
   AppState,
+  GoogleCalendarOrgLink,
+  GoogleCalendarStatusResponse,
   ProcessControls,
   SecurityQuestionType,
   SystemHealthReport,
@@ -62,11 +67,14 @@ import {
   aiManagerUpdateAccountRole,
   createAccount,
   downloadSystemBackup,
+  fetchAiGoogleCalendarStatus,
   fetchAiSecurityQuestions,
   fetchSystemHealth,
   setCrossDistribuidorTransferAuth,
   setLeaderCreationAuth,
   setVendedorRapidLeadBypass,
+  syncAccountGoogleCalendar,
+  updateAccountGoogleCalendar,
   updateAiSecurityQuestions,
   updateProcessControlsRemote,
 } from '../../services/storeClient';
@@ -92,6 +100,7 @@ type AiSubTab =
   | 'public_controls'
   | 'admins_access'
   | 'embajadores_transfer'
+  | 'google_calendar'
   | 'monitoring'
   | 'my_account';
 type AccountFilterRole = 'all' | 'lider' | 'admin' | 'vendedor' | 'telemarketing';
@@ -465,6 +474,225 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         }),
     [allAccounts]
   );
+
+  // Google Calendar Integration State (AI Manager-Exclusive)
+  const [gcalStatus, setGcalStatus] = useState<GoogleCalendarStatusResponse | null>(null);
+  const [loadingGcal, setLoadingGcal] = useState(false);
+  const [gcalLoadError, setGcalLoadError] = useState<string | null>(null);
+  const [copiedGcalEmail, setCopiedGcalEmail] = useState(false);
+  const [selectedGcalAccountId, setSelectedGcalAccountId] = useState<string>('');
+  const [gcalCalendarId, setGcalCalendarId] = useState<string>('');
+  const [gcalEnabled, setGcalEnabled] = useState<boolean>(true);
+  const [gcalReminderMinutes, setGcalReminderMinutes] = useState<string>('30');
+  const [savingGcal, setSavingGcal] = useState(false);
+  const [syncingGcalMode, setSyncingGcalMode] = useState<'sync' | 'test' | null>(null);
+
+  const loadGcalStatus = useCallback(async () => {
+    setLoadingGcal(true);
+    setGcalLoadError(null);
+    try {
+      const status = await fetchAiGoogleCalendarStatus();
+      setGcalStatus(status);
+    } catch (err) {
+      setGcalLoadError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo consultar el estado de Google Calendar.'
+      );
+    } finally {
+      setLoadingGcal(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGcalStatus();
+  }, [loadGcalStatus]);
+
+  const effectiveGcalLinks = useMemo<Record<string, GoogleCalendarOrgLink>>(() => {
+    return {
+      ...(currentControls.googleCalendarLinks ?? {}),
+      ...(gcalStatus?.links ?? {}),
+    };
+  }, [currentControls.googleCalendarLinks, gcalStatus?.links]);
+
+  const activeGcalLinksCount = useMemo(() => {
+    return Object.values(effectiveGcalLinks).filter(
+      (link) => Boolean(link?.enabled && link?.calendarId?.trim())
+    ).length;
+  }, [effectiveGcalLinks]);
+
+  // Default account pre-selection: KevinyKaren (adm-kevin-legacy or username matching kevinykaren)
+  useEffect(() => {
+    if (selectedGcalAccountId && adminAccounts.some((a) => a.id === selectedGcalAccountId)) {
+      return;
+    }
+    if (adminAccounts.length === 0) return;
+    const kevinDefault =
+      adminAccounts.find((a) => a.id === 'adm-kevin-legacy') ||
+      adminAccounts.find((a) => a.username.trim().toLowerCase() === 'kevinykaren') ||
+      adminAccounts.find((a) => a.username.trim().toLowerCase().includes('kevinykaren')) ||
+      adminAccounts[0];
+    if (kevinDefault) {
+      setSelectedGcalAccountId(kevinDefault.id);
+    }
+  }, [adminAccounts, selectedGcalAccountId]);
+
+  const selectedGcalAccount = useMemo(
+    () => adminAccounts.find((a) => a.id === selectedGcalAccountId) || null,
+    [adminAccounts, selectedGcalAccountId]
+  );
+
+  const selectedGcalLink = useMemo(
+    () => (selectedGcalAccountId ? effectiveGcalLinks[selectedGcalAccountId] || null : null),
+    [effectiveGcalLinks, selectedGcalAccountId]
+  );
+
+  // Sync per-account Google Calendar form fields whenever selected account or saved link changes
+  useEffect(() => {
+    if (!selectedGcalAccountId) return;
+    const link = effectiveGcalLinks[selectedGcalAccountId];
+    if (link) {
+      setGcalCalendarId(link.calendarId || '');
+      setGcalEnabled(Boolean(link.enabled));
+      const allowedReminders = ['15', '30', '60', '120'];
+      const remStr = String(link.reminderMinutes || 30);
+      setGcalReminderMinutes(allowedReminders.includes(remStr) ? remStr : '30');
+    } else {
+      setGcalCalendarId('');
+      setGcalEnabled(true);
+      setGcalReminderMinutes('30');
+    }
+  }, [
+    selectedGcalAccountId,
+    selectedGcalLink?.calendarId,
+    selectedGcalLink?.enabled,
+    selectedGcalLink?.reminderMinutes,
+  ]);
+
+  const handleCopyGcalServiceEmail = async (email: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(email);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = email;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopiedGcalEmail(true);
+      window.setTimeout(() => setCopiedGcalEmail(false), 2000);
+    } catch {
+      showToast('error', 'No se pudo copiar el correo de Service Account.');
+    }
+  };
+
+  const handleSaveGcalLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedGcalAccountId || savingGcal) return;
+    const cleanCalendarId = gcalCalendarId.trim();
+    if (gcalEnabled && !cleanCalendarId) {
+      showToast(
+        'error',
+        'Ingresa el correo Gmail o ID de Google Calendar antes de activar la sincronización.'
+      );
+      return;
+    }
+    setSavingGcal(true);
+    try {
+      const res = await updateAccountGoogleCalendar(selectedGcalAccountId, {
+        calendarId: cleanCalendarId,
+        enabled: gcalEnabled,
+        label: selectedGcalAccount?.displayName || undefined,
+        reminderMinutes: Number(gcalReminderMinutes) || 30,
+      });
+      onStateUpdated(res.state);
+      setGcalStatus((prev) => {
+        const nextLinks = { ...(prev?.links ?? {}) };
+        if (res.link?.calendarId?.trim()) {
+          nextLinks[res.accountId] = res.link;
+        } else {
+          delete nextLinks[res.accountId];
+        }
+        return {
+          ok: true,
+          configured: res.configured,
+          serviceAccountEmail: res.serviceAccountEmail,
+          links: nextLinks,
+        };
+      });
+      showToast(
+        'success',
+        `Vinculación de Google Calendar guardada para ${selectedGcalAccount?.displayName || 'la cuenta'}.`
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo guardar la vinculación de Google Calendar.'
+      );
+    } finally {
+      setSavingGcal(false);
+    }
+  };
+
+  const handleSyncGcal = async (sendTestEvent: boolean) => {
+    if (!selectedGcalAccountId || syncingGcalMode) return;
+    setSyncingGcalMode(sendTestEvent ? 'test' : 'sync');
+    try {
+      const res = await syncAccountGoogleCalendar(
+        selectedGcalAccountId,
+        sendTestEvent ? { sendTestEvent: true } : undefined
+      );
+      if (res.state) {
+        onStateUpdated(res.state);
+      }
+      setGcalStatus((prev) => ({
+        ok: true,
+        configured: res.configured,
+        serviceAccountEmail: res.serviceAccountEmail,
+        links: {
+          ...(prev?.links ?? {}),
+          ...(res.link ? { [selectedGcalAccountId]: res.link } : {}),
+        },
+      }));
+      if (!res.ok) {
+        showToast(
+          'error',
+          res.error ||
+            res.lastError ||
+            'No se pudo completar la sincronización con Google Calendar.'
+        );
+      } else if (sendTestEvent) {
+        showToast(
+          'success',
+          `Cita de prueba enviada al Google Calendar de ${selectedGcalAccount?.displayName || 'la cuenta'}. Revisa tu celular.`
+        );
+      } else {
+        const synced = res.syncedCount ?? 0;
+        const failed = res.failedCount ?? 0;
+        showToast(
+          failed > 0 && synced === 0 ? 'error' : 'success',
+          failed > 0
+            ? `Sincronización completada: ${synced} citas sincronizadas, ${failed} con error${res.lastError ? ` (${res.lastError})` : ''}.`
+            : `Sincronización exitosa: ${synced} ${synced === 1 ? 'cita sincronizada' : 'citas sincronizadas'} en Google Calendar.`
+        );
+      }
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'No se pudo sincronizar con Google Calendar.'
+      );
+    } finally {
+      setSyncingGcalMode(null);
+    }
+  };
 
   const leaderMetaById = useMemo(() => {
     const map = new Map<string, { name: string; role: 'lider' | 'admin' }>();
@@ -1411,6 +1639,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       icon: ArrowRightLeft,
       badge: embajadorRows.length,
     },
+    {
+      id: 'google_calendar',
+      label: 'Google Calendar',
+      icon: Calendar,
+      badge: activeGcalLinksCount,
+    },
     { id: 'monitoring', label: 'Monitoreo y Procesos', icon: Activity },
     { id: 'my_account', label: 'Mi Cuenta AI', icon: UserCog },
   ];
@@ -1468,16 +1702,15 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             </div>
           </div>
 
-          {/* 5 Sub-Tabs Navigation Bar */}
+          {/* 6 Sub-Tabs Navigation Bar */}
           <div
             role="tablist"
             aria-label="Secciones Centro AI"
-            className="grid grid-cols-2 md:grid-cols-5 gap-1.5 rounded-2xl border border-[#C8962E]/25 bg-black/[0.04] p-1"
+            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-1.5 rounded-2xl border border-[#C8962E]/25 bg-black/[0.04] p-1"
           >
-            {subTabs.map((tab, idx) => {
+            {subTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeSubTab === tab.id;
-              const isLast = idx === subTabs.length - 1;
               return (
                 <button
                   key={tab.id}
@@ -1487,8 +1720,6 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   onClick={() => setActiveSubTab(tab.id)}
                   data-preserve-surface={active ? 'true' : undefined}
                   className={`min-h-[42px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] xl:text-xs font-bold transition-all cursor-pointer ${
-                    isLast ? 'col-span-2 md:col-span-1' : ''
-                  } ${
                     active
                       ? 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_20px_-4px_rgba(184,134,30,0.58),inset_0_1px_0_rgba(255,244,200,0.45)] border border-[#F5D67B]/55'
                       : 'text-[#594133] hover:bg-white/50'
@@ -2958,6 +3189,535 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB: GOOGLE CALENDAR · CITAS Y NOTIFICACIONES MÓVILES */}
+      {activeSubTab === 'google_calendar' && (
+        <div className="space-y-4">
+          {/* Header & Live Server Credential Status */}
+          <div className="dsb-glass rounded-[22px] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  data-dsb-icon-tile="amber"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100/85 text-amber-800"
+                >
+                  <Calendar className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] break-words">
+                      Google Calendar · Citas y Notificaciones Móviles
+                    </h3>
+                    <span className="rounded-full border border-[#C8962E]/35 bg-[#C8962E]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8A5610]">
+                      Exclusivo AI Manager
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#6B5447] leading-relaxed">
+                    Sincroniza automáticamente cada cita agendada con Google Calendar para disparar alertas push en el celular del Propietario o Distribuidor.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={loadingGcal}
+                onClick={() => void loadGcalStatus()}
+                className="inline-flex min-h-[38px] self-start shrink-0 items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/14 px-3.5 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingGcal ? 'animate-spin' : ''}`} />
+                {loadingGcal ? 'Verificando...' : 'Verificar conexión'}
+              </button>
+            </div>
+
+            {gcalLoadError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                <span className="min-w-0 break-words">{gcalLoadError}</span>
+              </div>
+            )}
+
+            {/* Credential Status Card */}
+            {gcalStatus?.configured ? (
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-50 p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-100/80 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    Google Cloud conectado
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-800">
+                    Service Account lista para sincronizar
+                  </span>
+                </div>
+
+                {gcalStatus.serviceAccountEmail && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-white/80 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#6B5447]">
+                        Correo Service Account
+                      </span>
+                      <code className="block font-mono text-xs font-bold text-[#22150E] break-all select-all">
+                        {gcalStatus.serviceAccountEmail}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyGcalServiceEmail(gcalStatus.serviceAccountEmail!)
+                      }
+                      className="inline-flex min-h-[38px] sm:min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-800 transition-colors cursor-pointer"
+                    >
+                      {copiedGcalEmail ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 shrink-0" />
+                          Copiar correo
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                <p className="text-[11.5px] text-emerald-900 leading-snug">
+                  Comparte el Google Calendar destino con este correo otorgando el permiso{' '}
+                  <strong>«Hacer cambios en eventos»</strong> para recibir notificaciones móviles al instante.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-50 p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-100/80 px-2.5 py-1 text-xs font-bold text-amber-900">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    {loadingGcal && !gcalStatus
+                      ? 'Consultando credenciales de Google Cloud...'
+                      : 'Pendiente configurar Google Service Account en Vercel'}
+                  </span>
+                </div>
+                <p className="text-xs text-amber-900 leading-snug">
+                  Puedes dejar guardada la vinculación desde ahora. Para activar el envío en vivo sigue estos 3 pasos:
+                </p>
+                <ol className="space-y-1.5 text-xs text-amber-900 pl-1">
+                  <li className="flex items-start gap-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-200/75 font-mono text-[11px] font-extrabold text-amber-950">
+                      1
+                    </span>
+                    <span className="min-w-0 break-words">
+                      Crear una <strong>Service Account</strong> en Google Cloud Console y habilitar{' '}
+                      <strong>Google Calendar API</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-200/75 font-mono text-[11px] font-extrabold text-amber-950">
+                      2
+                    </span>
+                    <span className="min-w-0 break-words">
+                      Pegar el JSON de credenciales en la variable de entorno{' '}
+                      <code className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#22150E] break-all">
+                        GOOGLE_SERVICE_ACCOUNT_JSON
+                      </code>{' '}
+                      en Vercel y redesplegar.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-200/75 font-mono text-[11px] font-extrabold text-amber-950">
+                      3
+                    </span>
+                    <span className="min-w-0 break-words">
+                      Compartir el Google Calendar de <strong>Kevin y Karen</strong> (o el Propietario/Distribuidor) con el correo de la Service Account con permiso{' '}
+                      <strong>«Hacer cambios en eventos»</strong>.
+                    </span>
+                  </li>
+                </ol>
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column Split: Per-Account Config Form + Linked Accounts Overview */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left: Per-Account Configuration Form */}
+            <form
+              onSubmit={handleSaveGcalLink}
+              className="lg:col-span-7 dsb-glass rounded-[22px] p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h4 className="font-serif text-base font-bold text-[#22150E]">
+                    Configurar Calendario por Cuenta
+                  </h4>
+                  <p className="text-[11px] text-[#6B5447]">
+                    Selecciona cualquier Propietario o Distribuidor (KevinyKaren preseleccionado por defecto).
+                  </p>
+                </div>
+
+                {/* Per-Account Status Pill */}
+                {selectedGcalLink && selectedGcalLink.calendarId ? (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                      selectedGcalLink.lastSyncStatus === 'error'
+                        ? 'border-rose-500/35 bg-rose-50 text-rose-800'
+                        : selectedGcalLink.enabled
+                          ? 'border-emerald-500/35 bg-emerald-50 text-emerald-800'
+                          : 'border-amber-500/35 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        selectedGcalLink.lastSyncStatus === 'error'
+                          ? 'bg-rose-500'
+                          : selectedGcalLink.enabled
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
+                      }`}
+                    />
+                    {selectedGcalLink.lastSyncStatus === 'error'
+                      ? 'Error en última sinc.'
+                      : selectedGcalLink.enabled
+                        ? 'Sincronización Activa'
+                        : 'Vinculado (Pausado)'}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">
+                    Sin vincular
+                  </span>
+                )}
+              </div>
+
+              {/* Account Selector */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="ai-gcal-account-select"
+                  className="block text-xs font-bold text-[#594133]"
+                >
+                  Propietario / Distribuidor
+                </label>
+                <DsbSelect
+                  id="ai-gcal-account-select"
+                  ariaLabel="Seleccionar Propietario o Distribuidor para Google Calendar"
+                  value={selectedGcalAccountId}
+                  onChange={setSelectedGcalAccountId}
+                  searchable
+                  size="md"
+                  placeholder="Seleccionar cuenta..."
+                  options={adminAccounts.map((acc) => {
+                    const link = effectiveGcalLinks[acc.id];
+                    const linkedTag = link?.calendarId
+                      ? link.enabled
+                        ? ' · ✓ Conectado'
+                        : ' · Pausado'
+                      : '';
+                    return {
+                      value: acc.id,
+                      label: `[${acc.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${acc.displayName} (@${acc.username})${linkedTag}`,
+                    };
+                  })}
+                />
+              </div>
+
+              {/* Calendar ID / Gmail Input */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="ai-gcal-calendar-id"
+                  className="block text-xs font-bold text-[#594133]"
+                >
+                  Correo Gmail / ID de Calendario
+                </label>
+                <input
+                  id="ai-gcal-calendar-id"
+                  type="text"
+                  value={gcalCalendarId}
+                  onChange={(e) => setGcalCalendarId(e.target.value)}
+                  placeholder="Ej. kevinykaren@gmail.com o ID de calendario"
+                  className="w-full min-h-[44px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3.5 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#6B5447] focus:border-[#C8962E] focus:outline-none"
+                />
+                <p className="text-[11px] text-[#6B5447]">
+                  Normalmente es el correo Gmail principal del calendario compartido (o el ID que termina en <code className="font-mono">@group.calendar.google.com</code>).
+                </p>
+              </div>
+
+              {/* Reminder Push + Auto-Sync Toggle */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="ai-gcal-reminder-select"
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#594133]"
+                  >
+                    <BellRing className="h-3.5 w-3.5 text-[#8A5610] shrink-0" />
+                    Recordatorio push en celular
+                  </label>
+                  <DsbSelect
+                    id="ai-gcal-reminder-select"
+                    ariaLabel="Recordatorio push en celular"
+                    value={gcalReminderMinutes}
+                    onChange={setGcalReminderMinutes}
+                    size="md"
+                    options={[
+                      { value: '15', label: '15 min antes' },
+                      { value: '30', label: '30 min antes' },
+                      { value: '60', label: '1 hora antes' },
+                      { value: '120', label: '2 horas antes' },
+                    ]}
+                  />
+                </div>
+
+                <div className="dsb-glass-subtle flex items-center justify-between gap-3 rounded-2xl border border-[#C8962E]/25 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-[#22150E]">
+                      Sincronizar citas automáticamente
+                    </span>
+                    <span className="block text-[10.5px] text-[#6B5447]">
+                      {gcalEnabled ? 'Envío automático al agendar' : 'Pausado temporalmente'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={gcalEnabled}
+                    onClick={() => setGcalEnabled((prev) => !prev)}
+                    data-preserve-surface={gcalEnabled ? 'true' : undefined}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      gcalEnabled
+                        ? 'bg-emerald-600 border-emerald-700'
+                        : 'bg-[#E5D7C4] border-[#CDBAA1]'
+                    }`}
+                  >
+                    <span
+                      data-preserve-surface="true"
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        gcalEnabled ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Last Sync Telemetry & Error Box */}
+              {selectedGcalLink && (selectedGcalLink.lastSyncAt || selectedGcalLink.lastSyncStatus || selectedGcalLink.lastSyncError) && (
+                <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/20 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#594133]">
+                      <Clock className="h-3.5 w-3.5 text-[#8A5610] shrink-0" />
+                      Última sincronización:{' '}
+                      <strong className="text-[#22150E]">
+                        {selectedGcalLink.lastSyncAt
+                          ? (() => {
+                              try {
+                                return new Intl.DateTimeFormat('es-ES', {
+                                  dateStyle: 'short',
+                                  timeStyle: 'short',
+                                }).format(new Date(selectedGcalLink.lastSyncAt));
+                              } catch {
+                                return selectedGcalLink.lastSyncAt;
+                              }
+                            })()
+                          : 'Pendiente'}
+                      </strong>
+                    </span>
+
+                    {selectedGcalLink.lastSyncStatus && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${
+                          selectedGcalLink.lastSyncStatus === 'ok'
+                            ? 'border-emerald-500/35 bg-emerald-50 text-emerald-800'
+                            : 'border-rose-500/35 bg-rose-50 text-rose-800'
+                        }`}
+                      >
+                        {selectedGcalLink.lastSyncStatus === 'ok' ? 'OK' : 'Error'}
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedGcalLink.lastSyncError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 px-3 py-2 text-[11.5px] font-semibold text-rose-800">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">
+                        {selectedGcalLink.lastSyncError}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={!selectedGcalAccountId || savingGcal}
+                  data-preserve-surface="true"
+                  className="inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/55 hover:brightness-105 transition-all cursor-pointer disabled:opacity-55"
+                >
+                  <Save className="h-3.5 w-3.5 shrink-0" />
+                  {savingGcal ? 'Guardando...' : 'Guardar vinculación'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    !selectedGcalAccountId ||
+                    savingGcal ||
+                    syncingGcalMode !== null ||
+                    !selectedGcalLink?.calendarId
+                  }
+                  onClick={() => void handleSyncGcal(false)}
+                  className="inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-3.5 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      syncingGcalMode === 'sync' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  {syncingGcalMode === 'sync' ? 'Sincronizando...' : 'Sincronizar citas ahora'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    !selectedGcalAccountId ||
+                    savingGcal ||
+                    syncingGcalMode !== null ||
+                    !selectedGcalLink?.calendarId
+                  }
+                  onClick={() => void handleSyncGcal(true)}
+                  className="inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+                  {syncingGcalMode === 'test' ? 'Enviando prueba...' : 'Enviar cita de prueba'}
+                </button>
+              </div>
+            </form>
+
+            {/* Right: Compact Overview List of All Propietarios & Distribuidores */}
+            <div className="lg:col-span-5 dsb-glass rounded-[22px] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h4 className="font-serif text-base font-bold text-[#22150E]">
+                    Cuentas Vinculadas
+                  </h4>
+                  <p className="text-[11px] text-[#6B5447]">
+                    Toca una cuenta para editar su calendario o sincronizar.
+                  </p>
+                </div>
+                <span className="rounded-full border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#8A5610] tabular-nums shrink-0">
+                  {activeGcalLinksCount}/{adminAccounts.length}
+                </span>
+              </div>
+
+              {adminAccounts.length === 0 ? (
+                <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/20 p-6 text-center text-xs text-[#6B5447]">
+                  No hay Propietarios ni Distribuidores registrados.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[460px] overflow-y-auto overscroll-contain pr-0.5">
+                  {adminAccounts.map((acc) => {
+                    const link = effectiveGcalLinks[acc.id];
+                    const isSelected = acc.id === selectedGcalAccountId;
+                    const hasCalendar = Boolean(link?.calendarId?.trim());
+                    const isLinkedActive = Boolean(hasCalendar && link?.enabled);
+                    const hasError = link?.lastSyncStatus === 'error';
+
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setSelectedGcalAccountId(acc.id)}
+                        className={`w-full text-left dsb-glass-subtle rounded-2xl border p-3 transition-all cursor-pointer space-y-1.5 min-w-0 ${
+                          isSelected
+                            ? 'border-[#C8962E] ring-2 ring-[#C8962E]/30'
+                            : 'border-[#C8962E]/20 hover:border-[#C8962E]/45'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs sm:text-sm font-bold text-[#22150E] truncate">
+                                {acc.displayName}
+                              </span>
+                              <span
+                                data-dsb-role-tag={acc.role}
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                                  acc.role === 'lider'
+                                    ? 'border-violet-200 bg-violet-50 text-[#6D28D9]'
+                                    : 'border-rose-200 bg-rose-50 text-[#8B0018]'
+                                }`}
+                              >
+                                {acc.role === 'lider' ? 'Propietario' : 'Distribuidor'}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 font-mono text-[11px] text-[#6B5447] truncate">
+                              {hasCalendar ? link!.calendarId : `@${acc.username} · Sin calendario`}
+                            </p>
+                          </div>
+
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              hasError
+                                ? 'border-rose-500/35 bg-rose-50 text-rose-800'
+                                : isLinkedActive
+                                  ? 'border-emerald-500/35 bg-emerald-50 text-emerald-800'
+                                  : hasCalendar
+                                    ? 'border-amber-500/35 bg-amber-50 text-amber-800'
+                                    : 'border-slate-200 bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                hasError
+                                  ? 'bg-rose-500'
+                                  : isLinkedActive
+                                    ? 'bg-emerald-500'
+                                    : hasCalendar
+                                      ? 'bg-amber-500'
+                                      : 'bg-slate-400'
+                              }`}
+                            />
+                            {hasError
+                              ? 'Error'
+                              : isLinkedActive
+                                ? 'Activo'
+                                : hasCalendar
+                                  ? 'Pausado'
+                                  : 'Sin vincular'}
+                          </span>
+                        </div>
+
+                        {hasCalendar && (
+                          <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[#6B5447]">
+                            <span className="inline-flex items-center gap-1">
+                              <BellRing className="h-3 w-3 text-[#8A5610]" />
+                              {link!.reminderMinutes >= 60
+                                ? `${Math.round(link!.reminderMinutes / 60)} h antes`
+                                : `${link!.reminderMinutes} min antes`}
+                            </span>
+                            {link!.lastSyncAt && (
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                {(() => {
+                                  try {
+                                    return new Intl.DateTimeFormat('es-ES', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    }).format(new Date(link!.lastSyncAt!));
+                                  } catch {
+                                    return link!.lastSyncAt;
+                                  }
+                                })()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

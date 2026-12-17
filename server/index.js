@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 const BUNDLED_DEFAULT_STORE = {
   settings: {
     advisorName: 'Jose Miguel Ciprian',
-    hostTitle: 'The Ciprian Company',
-    brandSubtitle: 'The Ciprian Company · Show de Cocina',
+    hostTitle: 'QR Caliente',
+    brandSubtitle: 'QR Caliente · Experiencia Royal Prestige',
     defaultTicketAmount: 2792,
     requirePin: false,
     pinCode: '',
@@ -39,6 +39,7 @@ const BUNDLED_DEFAULT_STORE = {
       authorizedCrossDistribuidorTransferIds: [],
       rapidLeadBypassAccountIds: [],
       rapidLeadBypassDisabledAccountIds: [],
+      googleCalendarLinks: {},
     },
   },
   gifts: [
@@ -240,6 +241,7 @@ const DEFAULT_PROCESS_CONTROLS = {
   demotedFromLiderIds: [],
   rapidLeadBypassAccountIds: [],
   rapidLeadBypassDisabledAccountIds: [],
+  googleCalendarLinks: {},
 };
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
 const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
@@ -345,6 +347,7 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'leader_creation_auth_updated',
   'password_changed',
   'qr_created',
+  'qr_updated',
   'qr_deleted',
   'referrer_updated',
   'referrer_deleted',
@@ -370,6 +373,7 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'leader_reassigned',
   'order_verified',
   'rapid_lead_bypass_updated',
+  'google_calendar_updated',
 ]);
 const VALID_ACTIVITY_CATEGORIES = new Set([
   'leads',
@@ -1800,6 +1804,75 @@ function sanitizeStringIdList(inputList, fallbackList = [], maxItems = MAX_PROCE
   return out;
 }
 
+function sanitizeGoogleCalendarLinkRecord(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const clean = stripDangerousKeys(raw);
+  const calendarId =
+    typeof clean.calendarId === 'string' ? clean.calendarId.trim().slice(0, 256) : '';
+  if (!calendarId) return null;
+  const label =
+    typeof clean.label === 'string' && clean.label.trim()
+      ? clean.label.trim().slice(0, 120)
+      : null;
+  const enabled = Boolean(clean.enabled);
+  const parsedReminder = Number(clean.reminderMinutes);
+  const reminderMinutes =
+    Number.isFinite(parsedReminder) && parsedReminder >= 5 && parsedReminder <= 1440
+      ? Math.round(parsedReminder)
+      : 30;
+  const linkedAt =
+    typeof clean.linkedAt === 'string' && clean.linkedAt.trim()
+      ? clean.linkedAt.trim().slice(0, 64)
+      : null;
+  const linkedBy =
+    typeof clean.linkedBy === 'string' && clean.linkedBy.trim()
+      ? clean.linkedBy.trim().slice(0, 120)
+      : null;
+  const lastSyncAt =
+    typeof clean.lastSyncAt === 'string' && clean.lastSyncAt.trim()
+      ? clean.lastSyncAt.trim().slice(0, 64)
+      : null;
+  const lastSyncStatus =
+    clean.lastSyncStatus === 'ok' || clean.lastSyncStatus === 'error'
+      ? clean.lastSyncStatus
+      : null;
+  const lastSyncError =
+    typeof clean.lastSyncError === 'string' && clean.lastSyncError.trim()
+      ? clean.lastSyncError.trim().slice(0, 300)
+      : null;
+
+  return {
+    calendarId,
+    label,
+    enabled,
+    reminderMinutes,
+    linkedAt,
+    linkedBy,
+    lastSyncAt,
+    lastSyncStatus,
+    lastSyncError,
+  };
+}
+
+function sanitizeGoogleCalendarLinks(raw, fallback = {}) {
+  const source =
+    raw !== undefined && raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? stripDangerousKeys(raw)
+      : fallback && typeof fallback === 'object' && !Array.isArray(fallback)
+        ? stripDangerousKeys(fallback)
+        : {};
+  const out = {};
+  for (const [rawKey, rawVal] of Object.entries(source)) {
+    const key = typeof rawKey === 'string' ? rawKey.trim().slice(0, 120) : '';
+    if (!key) continue;
+    const sanitized = sanitizeGoogleCalendarLinkRecord(rawVal);
+    if (sanitized) {
+      out[key] = sanitized;
+    }
+  }
+  return out;
+}
+
 function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
   const base =
     fallback && typeof fallback === 'object' && !Array.isArray(fallback)
@@ -1847,6 +1920,10 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     base.rapidLeadBypassDisabledAccountIds ??
       DEFAULT_PROCESS_CONTROLS.rapidLeadBypassDisabledAccountIds
   );
+  const googleCalendarLinks = sanitizeGoogleCalendarLinks(
+    input.googleCalendarLinks,
+    base.googleCalendarLinks ?? DEFAULT_PROCESS_CONTROLS.googleCalendarLinks
+  );
   syncMemoryDemotedFromLiderIds(demotedFromLiderIds);
 
   return {
@@ -1862,6 +1939,7 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     demotedFromLiderIds,
     rapidLeadBypassAccountIds,
     rapidLeadBypassDisabledAccountIds,
+    googleCalendarLinks,
   };
 }
 
@@ -1893,6 +1971,7 @@ function sanitizeProcessControlsForRole(processControls, session) {
       demotedFromLiderIds: [],
       rapidLeadBypassAccountIds: [],
       rapidLeadBypassDisabledAccountIds: [],
+      googleCalendarLinks: {},
     };
   }
   return {
@@ -1902,6 +1981,7 @@ function sanitizeProcessControlsForRole(processControls, session) {
     demotedFromLiderIds: [],
     rapidLeadBypassAccountIds: [],
     rapidLeadBypassDisabledAccountIds: [],
+    googleCalendarLinks: {},
   };
 }
 
@@ -2140,6 +2220,7 @@ function applyAppointmentMetaToLead(next, { appointmentTime, scheduledInHot } = 
 }
 
 const VALID_US_CREDIT_ESTABLISHED = new Set(['yes', 'building', 'no']);
+const VALID_CAPTURE_CHANNELS = new Set(['qr', 'web', 'manual']);
 const QUALIFICATION_TEXT_FIELD_LIMITS = {
   creditProfile: 240,
   housingStatus: 240,
@@ -2148,7 +2229,54 @@ const QUALIFICATION_TEXT_FIELD_LIMITS = {
   healthyEatingInterest: 240,
   desiredProduct: 240,
   usCreditLabel: 160,
+  telemarketingNote: 800,
+  telemarketingNoteBy: 120,
+  telemarketingNoteAt: 64,
+  googleCalendarEventId: 160,
 };
+const NULLABLE_QUALIFICATION_META_TEXT_KEYS = new Set([
+  'telemarketingNote',
+  'telemarketingNoteBy',
+  'telemarketingNoteAt',
+  'googleCalendarEventId',
+]);
+
+function sanitizePriorityLevel(raw) {
+  if (raw === 1 || raw === '1') return 1;
+  if (raw === 2 || raw === '2') return 2;
+  return null;
+}
+
+function sanitizeCaptureChannel(raw) {
+  if (typeof raw !== 'string') return null;
+  const val = raw.trim().toLowerCase();
+  return VALID_CAPTURE_CHANNELS.has(val) ? val : null;
+}
+
+function applyLeadMetaToQualification(next, meta = {}) {
+  const keys = [
+    'priorityLevel',
+    'telemarketingNote',
+    'telemarketingNoteBy',
+    'telemarketingNoteAt',
+    'captureChannel',
+    'googleCalendarEventId',
+  ];
+  const hasAny = keys.some((k) => Object.prototype.hasOwnProperty.call(meta, k));
+  if (!hasAny) return;
+
+  const baseQual =
+    next.qualification && typeof next.qualification === 'object' && !Array.isArray(next.qualification)
+      ? { ...next.qualification }
+      : {};
+
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(meta, key)) continue;
+    next[key] = meta[key];
+    baseQual[key] = meta[key];
+  }
+  next.qualification = baseQual;
+}
 
 function sanitizeQualification(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -2160,8 +2288,19 @@ function sanitizeQualification(raw) {
     if (raw[key] === null) {
       cleaned[key] = null;
     } else if (typeof raw[key] === 'string') {
-      cleaned[key] = raw[key].trim().slice(0, maxLen);
+      const trimmed = raw[key].trim().slice(0, maxLen);
+      cleaned[key] = NULLABLE_QUALIFICATION_META_TEXT_KEYS.has(key)
+        ? trimmed || null
+        : trimmed;
+    } else if (NULLABLE_QUALIFICATION_META_TEXT_KEYS.has(key)) {
+      cleaned[key] = null;
     }
+  }
+  if (hasOwn('priorityLevel') && raw.priorityLevel !== undefined) {
+    cleaned.priorityLevel = sanitizePriorityLevel(raw.priorityLevel);
+  }
+  if (hasOwn('captureChannel') && raw.captureChannel !== undefined) {
+    cleaned.captureChannel = sanitizeCaptureChannel(raw.captureChannel);
   }
   if (hasOwn('score') && raw.score !== undefined) {
     if (raw.score === null) {
@@ -2441,6 +2580,39 @@ function normalizeLeadRecord(lead) {
         ? qualification.reposoHistory
         : []
   );
+  const priorityLevel = sanitizePriorityLevel(
+    lead.priorityLevel ?? lead.priority_level ?? qualification?.priorityLevel
+  );
+  const rawTeleNote =
+    lead.telemarketingNote ?? lead.telemarketing_note ?? qualification?.telemarketingNote ?? null;
+  const telemarketingNote =
+    typeof rawTeleNote === 'string' && rawTeleNote.trim()
+      ? rawTeleNote.trim().slice(0, 800)
+      : null;
+  const rawTeleNoteBy =
+    lead.telemarketingNoteBy ?? lead.telemarketing_note_by ?? qualification?.telemarketingNoteBy ?? null;
+  const telemarketingNoteBy =
+    telemarketingNote && typeof rawTeleNoteBy === 'string' && rawTeleNoteBy.trim()
+      ? rawTeleNoteBy.trim().slice(0, 120)
+      : null;
+  const rawTeleNoteAt =
+    lead.telemarketingNoteAt ?? lead.telemarketing_note_at ?? qualification?.telemarketingNoteAt ?? null;
+  const telemarketingNoteAt =
+    telemarketingNote && typeof rawTeleNoteAt === 'string' && rawTeleNoteAt.trim()
+      ? rawTeleNoteAt.trim().slice(0, 64)
+      : null;
+  const captureChannel = sanitizeCaptureChannel(
+    lead.captureChannel ?? lead.capture_channel ?? qualification?.captureChannel
+  );
+  const rawGcalEventId =
+    lead.googleCalendarEventId ??
+    lead.google_calendar_event_id ??
+    qualification?.googleCalendarEventId ??
+    null;
+  const googleCalendarEventId =
+    typeof rawGcalEventId === 'string' && rawGcalEventId.trim()
+      ? rawGcalEventId.trim().slice(0, 160)
+      : null;
 
   return {
     ...lead,
@@ -2475,6 +2647,12 @@ function normalizeLeadRecord(lead) {
     orderVerifiedBy,
     reposoReason,
     reposoHistory,
+    priorityLevel,
+    telemarketingNote,
+    telemarketingNoteBy,
+    telemarketingNoteAt,
+    captureChannel,
+    googleCalendarEventId,
   };
 }
 
@@ -4171,6 +4349,149 @@ async function syncEmbajadorQrsOwner(store, embajador, newOwnerAccountId, extraC
   return { movedQrsCount: matchingQrs.length, matchedQrIds: matchedIds };
 }
 
+async function cascadeEmbajadorUpdatesToQrsAndLeads(
+  store,
+  { prevEmbajador, nextEmbajador, updateQrNameAndStyle = true, skipQrId = null }
+) {
+  if (!store || !prevEmbajador || !nextEmbajador || !nextEmbajador.id) {
+    return { updatedQrsCount: 0, updatedLeadsCount: 0 };
+  }
+  const prevCode = normalizeReferralCode(prevEmbajador.code);
+  const nextCode = normalizeReferralCode(nextEmbajador.code);
+  const codeChanged = Boolean(prevCode && nextCode && prevCode !== nextCode);
+  const targetCodes = new Set([prevCode, nextCode].filter(Boolean));
+  const nextOwnerId = nextEmbajador.ownerVendedorAccountId ?? null;
+  const nextLeaderId = nextEmbajador.leaderAccountId ?? null;
+
+  // 1. Cascade to linked QR history entries
+  const currentQrs = Array.isArray(store.qrHistory) ? store.qrHistory : [];
+  const updatedQrMap = new Map();
+  for (const qr of currentQrs) {
+    if (!qr || !qr.id) continue;
+    if (skipQrId && qr.id === skipQrId) continue;
+    const qrCodeNorm = normalizeReferralCode(qr.referralCode);
+    const matches =
+      (qr.referrerId && qr.referrerId === prevEmbajador.id) ||
+      Boolean(qrCodeNorm && targetCodes.has(qrCodeNorm));
+    if (!matches) continue;
+
+    const nextTargetUrl =
+      codeChanged && qr.targetUrl
+        ? enforceRefParamOnUrl(qr.targetUrl, nextEmbajador.code)
+        : qr.targetUrl;
+    const nextQr = {
+      ...qr,
+      referralCode: nextEmbajador.code,
+      targetUrl: nextTargetUrl,
+      ...(updateQrNameAndStyle
+        ? {
+            name: nextEmbajador.name,
+            styleId: nextEmbajador.qrStyleId || qr.styleId || 'classic-gold',
+          }
+        : {}),
+      leaderAccountId: nextLeaderId ?? qr.leaderAccountId ?? null,
+      accountId: nextOwnerId,
+    };
+    updatedQrMap.set(qr.id, nextQr);
+  }
+
+  // 2. Cascade to attributed leads
+  const currentLeads = Array.isArray(store.leads) ? store.leads : [];
+  const updatedLeadMap = new Map();
+  for (const lead of currentLeads) {
+    if (!lead || !lead.id) continue;
+    const leadCodeNorm = normalizeReferralCode(lead.referralCode);
+    const matches =
+      (lead.referrerId && lead.referrerId === prevEmbajador.id) ||
+      Boolean(prevCode && leadCodeNorm === prevCode);
+    if (!matches) continue;
+
+    const nextLead = {
+      ...lead,
+      referralCode: nextEmbajador.code,
+      referrerName: nextEmbajador.name,
+      leaderAccountId: nextLeaderId ?? lead.leaderAccountId ?? null,
+      ownerVendedorAccountId: nextOwnerId,
+    };
+    updatedLeadMap.set(lead.id, nextLead);
+  }
+
+  if (USE_SUPABASE) {
+    for (const [qrId, nextQr] of updatedQrMap.entries()) {
+      if (nextQr.accountId) {
+        memoryQrAccountIds.set(qrId, nextQr.accountId);
+      } else {
+        memoryQrAccountIds.delete(qrId);
+      }
+      try {
+        await supabaseWriteWithOptionalColumns(
+          `qr_codes?id=eq.${encodeURIComponent(qrId)}`,
+          'PATCH',
+          { Prefer: 'return=minimal' },
+          {
+            name: nextQr.name,
+            target_url: nextQr.targetUrl,
+            style_id: nextQr.styleId,
+            referral_code: nextQr.referralCode,
+            account_id: nextQr.accountId ?? null,
+            leader_account_id: nextQr.leaderAccountId ?? null,
+          },
+          ['referral_code', 'account_id', 'leader_account_id']
+        );
+      } catch (err) {
+        if (!isMissingQrTableError(err)) throw err;
+      }
+    }
+    if (Array.isArray(memoryQrFallback) && updatedQrMap.size > 0) {
+      memoryQrFallback = memoryQrFallback.map((item) =>
+        item && updatedQrMap.has(item.id) ? updatedQrMap.get(item.id) : item
+      );
+      if (!IS_VERCEL) {
+        const local = ensureStore();
+        local.qrHistory = memoryQrFallback;
+        writeStore(local);
+      }
+    }
+
+    for (const [leadId, nextLead] of updatedLeadMap.entries()) {
+      const prevWf = memoryLeadWorkflowStates.get(leadId) || {};
+      memoryLeadWorkflowStates.set(leadId, {
+        ...prevWf,
+        leaderAccountId: nextLead.leaderAccountId ?? null,
+        ownerVendedorAccountId: nextLead.ownerVendedorAccountId ?? null,
+      });
+      await supabaseWriteWithOptionalColumns(
+        `leads?id=eq.${encodeURIComponent(leadId)}`,
+        'PATCH',
+        { Prefer: 'return=minimal' },
+        {
+          referral_code: nextLead.referralCode,
+          referrer_name: nextLead.referrerName,
+          leader_account_id: nextLead.leaderAccountId ?? null,
+          owner_vendedor_account_id: nextLead.ownerVendedorAccountId ?? null,
+        },
+        ['referral_code', 'referrer_name', 'leader_account_id', 'owner_vendedor_account_id']
+      ).catch(() => {});
+    }
+    if (updatedQrMap.size > 0 || updatedLeadMap.size > 0) {
+      saveSupabaseOverlay();
+    }
+    return { updatedQrsCount: updatedQrMap.size, updatedLeadsCount: updatedLeadMap.size };
+  }
+
+  if (updatedQrMap.size > 0) {
+    store.qrHistory = currentQrs.map((qr) =>
+      qr && updatedQrMap.has(qr.id) ? updatedQrMap.get(qr.id) : qr
+    );
+  }
+  if (updatedLeadMap.size > 0) {
+    store.leads = currentLeads.map((lead) =>
+      lead && updatedLeadMap.has(lead.id) ? updatedLeadMap.get(lead.id) : lead
+    );
+  }
+  return { updatedQrsCount: updatedQrMap.size, updatedLeadsCount: updatedLeadMap.size };
+}
+
 function getFallbackReferrers() {
   if (Array.isArray(memoryReferrersFallback)) {
     return memoryReferrersFallback;
@@ -5070,6 +5391,39 @@ function mapLeadRow(row) {
           ? qualification.reposoHistory
           : []
   );
+  const priorityLevel = sanitizePriorityLevel(
+    row.priority_level ?? row.priorityLevel ?? qualification?.priorityLevel
+  );
+  const rawTeleNote =
+    row.telemarketing_note ?? row.telemarketingNote ?? qualification?.telemarketingNote ?? null;
+  const telemarketingNote =
+    typeof rawTeleNote === 'string' && rawTeleNote.trim()
+      ? rawTeleNote.trim().slice(0, 800)
+      : null;
+  const rawTeleNoteBy =
+    row.telemarketing_note_by ?? row.telemarketingNoteBy ?? qualification?.telemarketingNoteBy ?? null;
+  const telemarketingNoteBy =
+    telemarketingNote && typeof rawTeleNoteBy === 'string' && rawTeleNoteBy.trim()
+      ? rawTeleNoteBy.trim().slice(0, 120)
+      : null;
+  const rawTeleNoteAt =
+    row.telemarketing_note_at ?? row.telemarketingNoteAt ?? qualification?.telemarketingNoteAt ?? null;
+  const telemarketingNoteAt =
+    telemarketingNote && typeof rawTeleNoteAt === 'string' && rawTeleNoteAt.trim()
+      ? rawTeleNoteAt.trim().slice(0, 64)
+      : null;
+  const captureChannel = sanitizeCaptureChannel(
+    row.capture_channel ?? row.captureChannel ?? qualification?.captureChannel
+  );
+  const rawGcalEventId =
+    row.google_calendar_event_id ??
+    row.googleCalendarEventId ??
+    qualification?.googleCalendarEventId ??
+    null;
+  const googleCalendarEventId =
+    typeof rawGcalEventId === 'string' && rawGcalEventId.trim()
+      ? rawGcalEventId.trim().slice(0, 160)
+      : null;
 
   return {
     id: row.id,
@@ -5161,6 +5515,12 @@ function mapLeadRow(row) {
         : memWorkflow?.orderVerifiedBy ?? null,
     reposoReason,
     reposoHistory,
+    priorityLevel,
+    telemarketingNote,
+    telemarketingNoteBy,
+    telemarketingNoteAt,
+    captureChannel,
+    googleCalendarEventId,
     createdAt: row.created_at,
   };
 }
@@ -6300,6 +6660,36 @@ function getPropietarioEligibleDistribuidorIds(propietarioId, accounts = []) {
     .map((a) => a.id);
 }
 
+function getPropietarioEmbajadorQrEligibleOrgIds(
+  propietarioId,
+  accounts = [],
+  authorizedCrossDistribuidorTransferIds = []
+) {
+  const propStr = typeof propietarioId === 'string' ? propietarioId.trim() : '';
+  if (!propStr) return new Set();
+  const eligible = new Set([propStr]);
+  const list = Array.isArray(accounts) ? accounts : [];
+  for (const acc of list) {
+    if (!acc || acc.active === false || acc.role !== 'admin') continue;
+    const parentLeaderId =
+      typeof acc.leaderAccountId === 'string' && acc.leaderAccountId.trim()
+        ? acc.leaderAccountId.trim()
+        : null;
+    if (parentLeaderId === propStr) {
+      eligible.add(acc.id);
+    }
+  }
+  if (
+    Array.isArray(authorizedCrossDistribuidorTransferIds) &&
+    authorizedCrossDistribuidorTransferIds.includes(propStr)
+  ) {
+    for (const distId of getPropietarioEligibleDistribuidorIds(propStr, list)) {
+      eligible.add(distId);
+    }
+  }
+  return eligible;
+}
+
 function filterVisibleAccountsForAdmin(
   accounts,
   session,
@@ -6319,6 +6709,17 @@ function filterVisibleAccountsForAdmin(
     const canCrossDist =
       Array.isArray(authorizedCrossDistribuidorTransferIds) &&
       authorizedCrossDistribuidorTransferIds.includes(selfUserId);
+    const explicitSubordinateDistIds = new Set(
+      accounts
+        .filter(
+          (a) =>
+            a &&
+            a.role === 'admin' &&
+            typeof a.leaderAccountId === 'string' &&
+            a.leaderAccountId.trim() === selfUserId
+        )
+        .map((a) => a.id)
+    );
     const eligibleDistribuidorIds = canCrossDist
       ? new Set(getPropietarioEligibleDistribuidorIds(selfUserId, accounts))
       : null;
@@ -6333,6 +6734,12 @@ function filterVisibleAccountsForAdmin(
         isDistribuidorSupervisedByPropietario(a, selfUserId)
       ) {
         return true;
+      }
+      // When Distribuidor management is enabled, also expose vendedores of explicitly subordinate Distribuidores for Embajador/QR linking
+      if (canManageDistribuidores && a.role === 'vendedor') {
+        for (const subDistId of explicitSubordinateDistIds) {
+          if (accountBelongsToLeader(a, subDistId, accounts)) return true;
+        }
       }
       // When authorized for cross-Distribuidor transfers, also expose vendedores/telemarketing under eligible Distribuidores
       if (eligibleDistribuidorIds && (a.role === 'vendedor' || a.role === 'telemarketing')) {
@@ -6394,6 +6801,559 @@ function leadBelongsToVendedor(lead, session, linkedReferrer, allReferrers = [],
     if (leadCode && emb.code && leadCode === emb.code) return true;
   }
   return false;
+}
+
+function getTelemarketingScopedOrgIds(session, accounts = [], lookupIndex = null) {
+  const teleLeaderId =
+    typeof session?.leaderAccountId === 'string' && session.leaderAccountId.trim()
+      ? session.leaderAccountId.trim()
+      : null;
+  if (!teleLeaderId) return null; // Global telemarketing sees all
+  const teleLeaderAcc = lookupIndex
+    ? lookupIndex.accountsById.get(teleLeaderId) || null
+    : Array.isArray(accounts)
+      ? accounts.find((a) => a && a.id === teleLeaderId) || null
+      : null;
+  if (teleLeaderAcc?.role === 'lider') {
+    const scopedIds = new Set([teleLeaderId]);
+    const allAccounts = Array.isArray(accounts) ? accounts : [];
+    for (const acc of allAccounts) {
+      if (!acc || acc.role !== 'admin') continue;
+      const accParentLeaderId =
+        typeof acc.leaderAccountId === 'string' && acc.leaderAccountId.trim()
+          ? acc.leaderAccountId.trim()
+          : null;
+      if (accParentLeaderId !== teleLeaderId) continue;
+      const hasDedicatedTele = allAccounts.some(
+        (t) =>
+          t &&
+          t.role === 'telemarketing' &&
+          t.active !== false &&
+          typeof t.leaderAccountId === 'string' &&
+          t.leaderAccountId.trim() === acc.id
+      );
+      if (!hasDedicatedTele) {
+        scopedIds.add(acc.id);
+      }
+    }
+    return scopedIds;
+  }
+  return new Set([teleLeaderId]);
+}
+
+// ----------------------------------------------------------------------------
+// Google Calendar Integration Engine (Pure node:crypto + fetch, Zero SQL Changes)
+// ----------------------------------------------------------------------------
+
+const GOOGLE_CALENDAR_TIMEZONE = 'America/New_York';
+const GOOGLE_CALENDAR_SLOT_DEFAULT_TIMES = {
+  manana: '10:00',
+  tarde: '14:30',
+  noche: '19:00',
+};
+let googleCalendarTokenCache = null;
+
+function resetGoogleCalendarTokenCache() {
+  googleCalendarTokenCache = null;
+}
+
+function getGoogleCalendarFetch() {
+  if (typeof globalThis.__GOOGLE_CALENDAR_FETCH_OVERRIDE__ === 'function') {
+    return globalThis.__GOOGLE_CALENDAR_FETCH_OVERRIDE__;
+  }
+  return fetch;
+}
+
+function getGoogleCalendarServiceAccountConfig() {
+  let clientEmail = '';
+  let privateKey = '';
+
+  const rawJson =
+    typeof process.env.GOOGLE_SERVICE_ACCOUNT_JSON === 'string'
+      ? process.env.GOOGLE_SERVICE_ACCOUNT_JSON.trim()
+      : '';
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.client_email === 'string') clientEmail = parsed.client_email.trim();
+        if (typeof parsed.private_key === 'string') privateKey = parsed.private_key;
+      }
+    } catch {
+      // Fall back to individual env vars if JSON is malformed
+    }
+  }
+
+  if (!clientEmail && typeof process.env.GOOGLE_CLIENT_EMAIL === 'string') {
+    clientEmail = process.env.GOOGLE_CLIENT_EMAIL.trim();
+  }
+  if (!privateKey && typeof process.env.GOOGLE_PRIVATE_KEY === 'string') {
+    privateKey = process.env.GOOGLE_PRIVATE_KEY;
+  }
+
+  if (privateKey) {
+    privateKey = privateKey.replace(/\\n/g, '\n').trim();
+  }
+
+  const configured = Boolean(clientEmail && privateKey);
+  return {
+    configured,
+    clientEmail: clientEmail || null,
+    privateKey: privateKey || null,
+  };
+}
+
+function base64UrlEncodeBuffer(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function getGoogleCalendarAccessToken(config) {
+  if (!config || !config.configured || !config.clientEmail || !config.privateKey) {
+    throw new Error('Google Service Account no configurado.');
+  }
+  const cacheKey = `${config.clientEmail}:${crypto
+    .createHash('sha256')
+    .update(config.privateKey)
+    .digest('hex')
+    .slice(0, 16)}`;
+  const nowMs = Date.now();
+  if (
+    googleCalendarTokenCache &&
+    googleCalendarTokenCache.cacheKey === cacheKey &&
+    googleCalendarTokenCache.expiresAtMs - 60_000 > nowMs
+  ) {
+    return googleCalendarTokenCache.token;
+  }
+
+  const nowSec = Math.floor(nowMs / 1000);
+  const headerB64 = base64UrlEncodeBuffer(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claimB64 = base64UrlEncodeBuffer(
+    JSON.stringify({
+      iss: config.clientEmail,
+      scope: 'https://www.googleapis.com/auth/calendar.events',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+  const signingInput = `${headerB64}.${claimB64}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(signingInput);
+  signer.end();
+  const signature = signer.sign(config.privateKey);
+  const jwt = `${signingInput}.${base64UrlEncodeBuffer(signature)}`;
+
+  const fetchImpl = getGoogleCalendarFetch();
+  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt,
+    }).toString(),
+  });
+  const tokenData = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new Error(
+      tokenData.error_description ||
+        tokenData.error ||
+        `Error de autenticación Google OAuth (${tokenRes.status}).`
+    );
+  }
+  const expiresInSec = Number(tokenData.expires_in) || 3500;
+  googleCalendarTokenCache = {
+    cacheKey,
+    token: String(tokenData.access_token),
+    expiresAtMs: nowMs + Math.max(120, expiresInSec) * 1000,
+  };
+  return googleCalendarTokenCache.token;
+}
+
+function resolveGoogleCalendarLinkForLeader(leaderId, processControls, accounts = []) {
+  if (!leaderId || typeof leaderId !== 'string') return null;
+  const links =
+    processControls &&
+    typeof processControls.googleCalendarLinks === 'object' &&
+    processControls.googleCalendarLinks
+      ? processControls.googleCalendarLinks
+      : {};
+  const direct = links[leaderId];
+  if (direct && direct.calendarId) {
+    return { linkAccountId: leaderId, link: direct };
+  }
+  const leaderAcc = Array.isArray(accounts)
+    ? accounts.find((a) => a && a.id === leaderId) || null
+    : null;
+  if (
+    leaderAcc &&
+    leaderAcc.role === 'admin' &&
+    typeof leaderAcc.leaderAccountId === 'string' &&
+    leaderAcc.leaderAccountId.trim()
+  ) {
+    const parentId = leaderAcc.leaderAccountId.trim();
+    const parentLink = links[parentId];
+    if (parentLink && parentLink.calendarId) {
+      return { linkAccountId: parentId, link: parentLink };
+    }
+  }
+  return null;
+}
+
+function addMinutesToLocalDateTime(dateStr, timeStr, minutesToAdd = 60) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const baseUtc = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+  const endUtc = new Date(baseUtc.getTime() + minutesToAdd * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const startIsoLocal = `${dateStr}T${pad(hh)}:${pad(mm)}:00`;
+  const endIsoLocal = `${endUtc.getUTCFullYear()}-${pad(endUtc.getUTCMonth() + 1)}-${pad(
+    endUtc.getUTCDate()
+  )}T${pad(endUtc.getUTCHours())}:${pad(endUtc.getUTCMinutes())}:00`;
+  return { startIsoLocal, endIsoLocal };
+}
+
+function buildGoogleCalendarEventPayload(lead, link, accounts = [], referrers = []) {
+  const slotKey = VALID_TIME_SLOTS.has(lead.appointmentSlot) ? lead.appointmentSlot : 'manana';
+  const startTime =
+    sanitizeAppointmentTime(lead.appointmentTime) ||
+    GOOGLE_CALENDAR_SLOT_DEFAULT_TIMES[slotKey] ||
+    '10:00';
+  const { startIsoLocal, endIsoLocal } = addMinutesToLocalDateTime(
+    lead.appointmentDate,
+    startTime,
+    60
+  );
+
+  const qual = lead.qualification && typeof lead.qualification === 'object' ? lead.qualification : {};
+  const priorityLabel =
+    lead.priorityLevel === 1
+      ? 'Nivel 1 · Prioridad Alta (Caliente)'
+      : lead.priorityLevel === 2
+        ? 'Nivel 2 · Prioridad Estándar'
+        : 'Sin prioridad asignada';
+  const channelLabel =
+    lead.captureChannel === 'qr'
+      ? 'Por QR Oficial'
+      : lead.captureChannel === 'manual'
+        ? 'Registro Manual'
+        : lead.captureChannel === 'web'
+          ? 'Formulario Web'
+          : lead.referralCode
+            ? 'Por QR Oficial'
+            : 'Formulario Web';
+
+  const ownerVendedor = lead.ownerVendedorAccountId
+    ? (Array.isArray(accounts) ? accounts : []).find((a) => a && a.id === lead.ownerVendedorAccountId) ||
+      null
+    : null;
+  const matchedRef =
+    lead.referrerId && Array.isArray(referrers)
+      ? referrers.find((r) => r && r.id === lead.referrerId) || null
+      : null;
+
+  const coords = qual.addressCoords;
+  const mapsQuery =
+    coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)
+      ? `${coords.lat},${coords.lng}`
+      : lead.address || '';
+  const mapsLink = mapsQuery
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`
+    : '';
+
+  const descLines = [
+    `🔥 Cita Royal Prestige · QR Caliente`,
+    `Prioridad: ${priorityLabel}`,
+    `Cliente: ${lead.name}`,
+    `Teléfono: ${lead.phone || 'No registrado'}`,
+    `Dirección: ${lead.address || 'No registrada'}${mapsLink ? `\nGoogle Maps: ${mapsLink}` : ''}`,
+    `Canal: ${channelLabel}`,
+  ];
+
+  if (ownerVendedor || lead.referrerName || lead.referralCode) {
+    const attrParts = [];
+    if (ownerVendedor) attrParts.push(`Vendedor: ${ownerVendedor.displayName || ownerVendedor.username}`);
+    if (matchedRef?.partnerType === 'embajador') {
+      attrParts.push(`Embajador: ${matchedRef.name} (${matchedRef.code})`);
+    } else if (lead.referrerName) {
+      attrParts.push(`Referido/QR: ${lead.referrerName}${lead.referralCode ? ` (${lead.referralCode})` : ''}`);
+    } else if (lead.referralCode) {
+      attrParts.push(`QR: ${lead.referralCode}`);
+    }
+    descLines.push(attrParts.join(' · '));
+  }
+
+  if (lead.leadSourceType === 'event' && lead.eventName) {
+    descLines.push(`Evento: ${lead.eventName}`);
+  }
+
+  const qualParts = [];
+  if (qual.whoCooks) qualParts.push(`Cocina: ${qual.whoCooks}`);
+  if (qual.preferredTimeSlot) qualParts.push(`Horario pref.: ${qual.preferredTimeSlot}`);
+  if (qual.decisionMaker) qualParts.push(`Decisiones: ${qual.decisionMaker}`);
+  if (qual.usCreditLabel) qualParts.push(`Crédito EE.UU.: ${qual.usCreditLabel}`);
+  if (qual.usCreditScore) qualParts.push(`Score: ${qual.usCreditScore}`);
+  if (qual.desiredProduct) qualParts.push(`Interés: ${qual.desiredProduct}`);
+  if (qual.usesGoldenTicket) {
+    const articles = Array.isArray(qual.goldenTicketArticles) && qual.goldenTicketArticles.length > 0
+      ? qual.goldenTicketArticles.join(' + ')
+      : qual.goldenTicketArticle || 'Sí';
+    qualParts.push(`Boleto Dorado: ${articles}`);
+  }
+  if (qualParts.length > 0) {
+    descLines.push(`Cualificación: ${qualParts.join(' | ')}`);
+  }
+
+  if (lead.notes && lead.notes.trim()) {
+    descLines.push(`Nota del cliente: ${lead.notes.trim()}`);
+  }
+  if (lead.telemarketingNote && lead.telemarketingNote.trim()) {
+    descLines.push(
+      `Nota de Telemarketing${lead.telemarketingNoteBy ? ` (${lead.telemarketingNoteBy})` : ''}: ${lead.telemarketingNote.trim()}`
+    );
+  }
+  if (lead.claimCode) {
+    descLines.push(`Código de reclamo: ${lead.claimCode}`);
+  }
+
+  const primaryReminder = Number(link.reminderMinutes) || 30;
+  const overrides = [{ method: 'popup', minutes: primaryReminder }];
+  if (primaryReminder !== 10) {
+    overrides.push({ method: 'popup', minutes: 10 });
+  }
+
+  const priorityTag = lead.priorityLevel ? ` · Nivel ${lead.priorityLevel}` : '';
+  return {
+    summary: `Cita Royal Prestige · ${lead.name}${priorityTag}`,
+    location: lead.address || undefined,
+    description: descLines.join('\n'),
+    start: {
+      dateTime: startIsoLocal,
+      timeZone: GOOGLE_CALENDAR_TIMEZONE,
+    },
+    end: {
+      dateTime: endIsoLocal,
+      timeZone: GOOGLE_CALENDAR_TIMEZONE,
+    },
+    reminders: {
+      useDefault: false,
+      overrides,
+    },
+  };
+}
+
+function updateStoreGoogleCalendarLinkStatus(store, linkAccountId, patch) {
+  if (!store || !linkAccountId) return null;
+  const currentControls = sanitizeProcessControls(
+    store.settings?.processControls,
+    DEFAULT_PROCESS_CONTROLS
+  );
+  const existing = currentControls.googleCalendarLinks?.[linkAccountId];
+  if (!existing) return null;
+  const updatedLink = sanitizeGoogleCalendarLinkRecord({
+    ...existing,
+    ...patch,
+  });
+  if (!updatedLink) return null;
+  const nextControls = sanitizeProcessControls(
+    {
+      ...currentControls,
+      googleCalendarLinks: {
+        ...currentControls.googleCalendarLinks,
+        [linkAccountId]: updatedLink,
+      },
+    },
+    currentControls
+  );
+  store.settings = {
+    ...store.settings,
+    processControls: nextControls,
+  };
+  if (USE_SUPABASE) {
+    memoryProcessControls = nextControls;
+    memorySettingsFallback.processControls = nextControls;
+  }
+  return updatedLink;
+}
+
+async function syncLeadAppointmentToGoogleCalendar(lead, store, accounts = [], options = {}) {
+  try {
+    if (!lead || !store) return { skipped: true, reason: 'invalid_args' };
+    const config = getGoogleCalendarServiceAccountConfig();
+    if (!config.configured) return { skipped: true, reason: 'not_configured' };
+
+    const controls = sanitizeProcessControls(
+      store.settings?.processControls,
+      DEFAULT_PROCESS_CONTROLS
+    );
+    const leaderId =
+      options.overrideLeaderId ||
+      getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+    const resolved = resolveGoogleCalendarLinkForLeader(leaderId, controls, accounts);
+    if (!resolved || !resolved.link.calendarId || (!options.allowDisabled && !resolved.link.enabled)) {
+      return { skipped: true, reason: 'not_linked' };
+    }
+
+    const { linkAccountId, link } = resolved;
+    const nowIso = new Date().toISOString();
+    const shouldDelete =
+      options.forceDelete === true ||
+      lead.callOutcome !== 'scheduled' ||
+      !isValidAppointmentDate(lead.appointmentDate);
+
+    const existingEventId =
+      lead.googleCalendarEventId || lead.qualification?.googleCalendarEventId || null;
+
+    if (shouldDelete) {
+      if (!existingEventId) return { skipped: true, reason: 'no_event_to_delete' };
+      const accessToken = await getGoogleCalendarAccessToken(config);
+      const fetchImpl = getGoogleCalendarFetch();
+      const delUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+        link.calendarId
+      )}/events/${encodeURIComponent(existingEventId)}`;
+      const delRes = await fetchImpl(delUrl, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!delRes.ok && delRes.status !== 404 && delRes.status !== 410) {
+        const errText = await delRes.text().catch(() => '');
+        throw new Error(`Google Calendar DELETE error (${delRes.status}): ${errText.slice(0, 160)}`);
+      }
+      applyLeadMetaToQualification(lead, { googleCalendarEventId: null });
+      updateStoreGoogleCalendarLinkStatus(store, linkAccountId, {
+        lastSyncAt: nowIso,
+        lastSyncStatus: 'ok',
+        lastSyncError: null,
+      });
+      return { ok: true, action: 'deleted', eventId: null, linkAccountId };
+    }
+
+    const accessToken = await getGoogleCalendarAccessToken(config);
+    const fetchImpl = getGoogleCalendarFetch();
+    const payload = buildGoogleCalendarEventPayload(lead, link, accounts, store.referrers || []);
+    const baseUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+      link.calendarId
+    )}/events`;
+
+    let apiRes;
+    if (existingEventId) {
+      apiRes = await fetchImpl(`${baseUrl}/${encodeURIComponent(existingEventId)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      if (apiRes.status === 404 || apiRes.status === 410) {
+        apiRes = await fetchImpl(baseUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+      }
+    } else {
+      apiRes = await fetchImpl(baseUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+    }
+
+    const apiData = await apiRes.json().catch(() => ({}));
+    if (!apiRes.ok) {
+      const errMsg =
+        apiData?.error?.message ||
+        `Google Calendar API error (${apiRes.status}).`;
+      throw new Error(errMsg);
+    }
+
+    const savedEventId =
+      typeof apiData.id === 'string' && apiData.id.trim()
+        ? apiData.id.trim().slice(0, 160)
+        : existingEventId;
+    if (savedEventId) {
+      applyLeadMetaToQualification(lead, { googleCalendarEventId: savedEventId });
+    }
+    updateStoreGoogleCalendarLinkStatus(store, linkAccountId, {
+      lastSyncAt: nowIso,
+      lastSyncStatus: 'ok',
+      lastSyncError: null,
+    });
+    return { ok: true, action: 'upserted', eventId: savedEventId, linkAccountId };
+  } catch (err) {
+    try {
+      const controls = sanitizeProcessControls(
+        store?.settings?.processControls,
+        DEFAULT_PROCESS_CONTROLS
+      );
+      const leaderId =
+        options.overrideLeaderId ||
+        getEffectiveLeadLeaderId(lead, accounts, store?.referrers || []);
+      const resolved = resolveGoogleCalendarLinkForLeader(leaderId, controls, accounts);
+      if (resolved) {
+        updateStoreGoogleCalendarLinkStatus(store, resolved.linkAccountId, {
+          lastSyncAt: new Date().toISOString(),
+          lastSyncStatus: 'error',
+          lastSyncError: String(err?.message || err || 'Error de sincronización').slice(0, 300),
+        });
+      }
+    } catch {
+      // Never propagate sync errors into CRM mutations
+    }
+    return { ok: false, error: String(err?.message || err || 'Error de sincronización') };
+  }
+}
+
+async function sendGoogleCalendarTestEvent(link, targetAccount, config) {
+  const accessToken = await getGoogleCalendarAccessToken(config);
+  const fetchImpl = getGoogleCalendarFetch();
+  const startMs = Date.now() + 30 * 60 * 1000;
+  const endMs = startMs + 30 * 60 * 1000;
+  const primaryReminder = Number(link.reminderMinutes) || 30;
+  const overrides = [{ method: 'popup', minutes: primaryReminder }];
+  if (primaryReminder !== 10) overrides.push({ method: 'popup', minutes: 10 });
+
+  const payload = {
+    summary: `Prueba de Conexión · QR Caliente (${targetAccount.displayName || targetAccount.username})`,
+    description:
+      'Evento de prueba enviado desde Centro AI de QR Caliente para confirmar las notificaciones móviles de citas en Google Calendar.',
+    start: {
+      dateTime: new Date(startMs).toISOString(),
+      timeZone: GOOGLE_CALENDAR_TIMEZONE,
+    },
+    end: {
+      dateTime: new Date(endMs).toISOString(),
+      timeZone: GOOGLE_CALENDAR_TIMEZONE,
+    },
+    reminders: {
+      useDefault: false,
+      overrides,
+    },
+  };
+
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+    link.calendarId
+  )}/events`;
+  const apiRes = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const apiData = await apiRes.json().catch(() => ({}));
+  if (!apiRes.ok) {
+    throw new Error(apiData?.error?.message || `Google Calendar API error (${apiRes.status}).`);
+  }
+  return apiData;
 }
 
 function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) {
@@ -6495,15 +7455,12 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   });
 
   if (role === 'telemarketing') {
-    const teleLeaderId =
-      typeof session.leaderAccountId === 'string' && session.leaderAccountId.trim()
-        ? session.leaderAccountId.trim()
-        : null;
+    const teleScopedOrgIds = getTelemarketingScopedOrgIds(session, accounts, enrichedIndex);
     const queueLeads = [];
     for (const l of normalizedLeads) {
       if (l.callOutcome !== 'pending' && l.callOutcome !== 'not_scheduled') continue;
       const effectiveLeaderId = getEffectiveLeadLeaderId(l, accounts, enrichedReferrers, enrichedIndex);
-      if (teleLeaderId && effectiveLeaderId !== teleLeaderId) continue;
+      if (teleScopedOrgIds && (!effectiveLeaderId || !teleScopedOrgIds.has(effectiveLeaderId))) continue;
       queueLeads.push({
         id: l.id,
         name: l.name,
@@ -6534,13 +7491,21 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         callOutcome: l.callOutcome,
         reposoReason: l.reposoReason ?? null,
         reposoHistory: Array.isArray(l.reposoHistory) ? l.reposoHistory : [],
+        priorityLevel: l.priorityLevel ?? null,
+        telemarketingNote: l.telemarketingNote ?? null,
+        telemarketingNoteBy: l.telemarketingNoteBy ?? null,
+        telemarketingNoteAt: l.telemarketingNoteAt ?? null,
+        captureChannel: l.captureChannel ?? null,
       });
     }
-    const scopedReferrers = teleLeaderId
-      ? enrichedReferrers.filter((r) => r.leaderAccountId === teleLeaderId)
+    const scopedReferrers = teleScopedOrgIds
+      ? enrichedReferrers.filter((r) => r.leaderAccountId && teleScopedOrgIds.has(r.leaderAccountId))
       : enrichedReferrers;
-    const scopedEvents = teleLeaderId
-      ? normalizedEvents.filter((ev) => getEffectiveEventLeaderId(ev, accounts, enrichedIndex) === teleLeaderId)
+    const scopedEvents = teleScopedOrgIds
+      ? normalizedEvents.filter((ev) => {
+          const evLeader = getEffectiveEventLeaderId(ev, accounts, enrichedIndex);
+          return Boolean(evLeader && teleScopedOrgIds.has(evLeader));
+        })
       : normalizedEvents;
 
     return {
@@ -6735,9 +7700,17 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
       : leaderId
         ? new Set([leaderId])
         : null;
+  const embQrOrgIds =
+    effectiveRole === 'lider' && leaderId
+      ? getPropietarioEmbajadorQrEligibleOrgIds(
+          leaderId,
+          accounts,
+          authorizedCrossDistribuidorTransferIds
+        )
+      : eligibleOrgIds;
 
-  const leaderReferrers = eligibleOrgIds
-    ? enrichedReferrers.filter((r) => eligibleOrgIds.has(r.leaderAccountId))
+  const leaderReferrers = embQrOrgIds
+    ? enrichedReferrers.filter((r) => embQrOrgIds.has(r.leaderAccountId))
     : enrichedReferrers;
   const leaderReferrerIds = new Set(leaderReferrers.map((r) => r.id));
   const leaderReferrerCodes = new Set(
@@ -6750,9 +7723,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
   const leaderEvents = eligibleOrgIds
     ? enrichedEvents.filter((ev) => eligibleOrgIds.has(ev.leaderAccountId))
     : enrichedEvents;
-  const leaderQrs = eligibleOrgIds
+  const leaderQrs = embQrOrgIds
     ? (Array.isArray(store.qrHistory) ? store.qrHistory : []).filter((qr) =>
-        eligibleOrgIds.has(getEffectiveQrLeaderId(qr, accounts, enrichedReferrers, enrichedIndex))
+        embQrOrgIds.has(getEffectiveQrLeaderId(qr, accounts, enrichedReferrers, enrichedIndex))
       )
     : Array.isArray(store.qrHistory)
       ? store.qrHistory
@@ -6827,7 +7800,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
@@ -9957,6 +10930,12 @@ app.post('/api/leads', async (req, res) => {
       'orderVerificationStatus',
       'orderVerifiedAt',
       'orderVerifiedBy',
+      'priorityLevel',
+      'telemarketingNote',
+      'telemarketingNoteBy',
+      'telemarketingNoteAt',
+      'captureChannel',
+      'googleCalendarEventId',
       'adminPassword',
       'masterPassword',
       'role',
@@ -10313,7 +11292,23 @@ app.post('/api/leads', async (req, res) => {
           resolvedLeaderAccountId = getEffectiveAccountLeaderId(matchedVendedor, accounts);
           resolvedOwnerVendedorAccountId = matchedVendedor.id;
         } else {
-          resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+          const matchedQr =
+            normalizedRefCode && Array.isArray(store.qrHistory)
+              ? store.qrHistory.find(
+                  (qr) => qr && normalizeReferralCode(qr.referralCode) === normalizedRefCode
+                ) || null
+              : null;
+          if (matchedQr) {
+            resolvedLeaderAccountId = getEffectiveQrLeaderId(matchedQr, accounts, referrers);
+            if (matchedQr.accountId) {
+              const qrOwnerAcc =
+                accounts.find((a) => a && a.id === matchedQr.accountId && a.role === 'vendedor') ||
+                null;
+              resolvedOwnerVendedorAccountId = qrOwnerAcc ? qrOwnerAcc.id : null;
+            }
+          } else {
+            resolvedLeaderAccountId = resolveDefaultLegacyLeaderId(accounts);
+          }
         }
       }
 
@@ -10457,18 +11452,36 @@ app.post('/api/leads', async (req, res) => {
       );
       const isHotScheduled = Boolean(isManualAuthed && wantsScheduleNow);
       const hotActorName = isAuthed ? session.displayName || session.user || 'Usuario' : null;
+      const resolvedCaptureChannel = isManualAuthed
+        ? 'manual'
+        : Boolean(matchedPartner) || Boolean(matchedVendedor) || Boolean(normalizedRefCode)
+          ? 'qr'
+          : 'web';
       const baseQualification = sanitizeQualification(qualification);
       if (baseQualification) {
         delete baseQualification.appointmentTime;
         delete baseQualification.scheduledInHot;
+        if (!session) {
+          delete baseQualification.priorityLevel;
+          delete baseQualification.telemarketingNote;
+          delete baseQualification.telemarketingNoteBy;
+          delete baseQualification.telemarketingNoteAt;
+          delete baseQualification.captureChannel;
+          delete baseQualification.googleCalendarEventId;
+          delete baseQualification.reposoReason;
+          delete baseQualification.reposoHistory;
+        }
       }
-      const finalQualification = isHotScheduled
-        ? {
-            ...(baseQualification || {}),
-            appointmentTime: hotAppointmentTime,
-            scheduledInHot: true,
-          }
-        : baseQualification;
+      const finalQualification = {
+        ...(baseQualification || {}),
+        captureChannel: resolvedCaptureChannel,
+        ...(isHotScheduled
+          ? {
+              appointmentTime: hotAppointmentTime,
+              scheduledInHot: true,
+            }
+          : {}),
+      };
 
       // Public & normal manual prospects enter strictly neutral (pending, called: false, category: 'none').
       // Authenticated "Agendar en caliente" (scheduleNow === true) creates directly as scheduled Cita.
@@ -10519,8 +11532,18 @@ app.post('/api/leads', async (req, res) => {
         orderVerifiedBy: null,
         reposoReason: null,
         reposoHistory: [],
+        priorityLevel: null,
+        telemarketingNote: null,
+        telemarketingNoteBy: null,
+        telemarketingNoteAt: null,
+        captureChannel: resolvedCaptureChannel,
+        googleCalendarEventId: null,
         createdAt: nowIso,
       };
+
+      if (isHotScheduled && newLead.appointmentDate) {
+        await syncLeadAppointmentToGoogleCalendar(newLead, store, accounts);
+      }
 
       const fraudAlertsToRecord = [];
       const currentProcessControls = sanitizeProcessControls(
@@ -10904,11 +11927,8 @@ app.patch('/api/leads/:id', async (req, res) => {
       const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
 
       if (role === 'telemarketing') {
-        const teleLeaderId =
-          typeof session.leaderAccountId === 'string' && session.leaderAccountId.trim()
-            ? session.leaderAccountId.trim()
-            : null;
-        if (teleLeaderId && currentLeadLeaderId && currentLeadLeaderId !== teleLeaderId) {
+        const teleScopedOrgIds = getTelemarketingScopedOrgIds(session, accounts);
+        if (teleScopedOrgIds && (!currentLeadLeaderId || !teleScopedOrgIds.has(currentLeadLeaderId))) {
           return res.status(403).json({
             error: 'Acceso denegado. Este prospecto pertenece a otro Distribuidor.',
           });
@@ -10919,6 +11939,8 @@ app.patch('/api/leads/:id', async (req, res) => {
           'appointmentSlot',
           'appointmentTime',
           'reposoReason',
+          'priorityLevel',
+          'telemarketingNote',
         ]);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
@@ -10951,11 +11973,6 @@ app.patch('/api/leads/:id', async (req, res) => {
             error: 'Acceso denegado. Telemarketing solo puede registrar si el prospecto fue agendado o puesto en reposo.',
           });
         }
-        if (updates.callOutcome !== 'scheduled' && updates.callOutcome !== 'not_scheduled') {
-          return res.status(400).json({
-            error: 'Debes seleccionar un estado válido: "scheduled" (agendado) o "not_scheduled" (en reposo).',
-          });
-        }
         if (current.callOutcome !== 'pending' && current.callOutcome !== 'not_scheduled') {
           return res.status(409).json({
             error: 'Este prospecto ya fue agendado y transferido al vendedor.',
@@ -10963,174 +11980,251 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
 
         const teleActor = buildActorFromSession(session, 'telemarketing', 'Telemarketing');
-        let recordedReposoReason = '';
+        const hasCallOutcomeUpdate = updates.callOutcome !== undefined;
+        const hasTeleNoteUpdate = updates.telemarketingNote !== undefined;
 
-        if (updates.callOutcome === 'scheduled') {
-          const cleanDate =
-            typeof updates.appointmentDate === 'string' ? updates.appointmentDate.trim() : '';
-          const cleanSlot =
-            typeof updates.appointmentSlot === 'string'
-              ? updates.appointmentSlot.trim().toLowerCase()
-              : '';
-          if (!isValidAppointmentDate(cleanDate)) {
-            return res.status(400).json({
-              error: 'Debes seleccionar una fecha válida (YYYY-MM-DD) para agendar la cita.',
-            });
-          }
-          if (!VALID_TIME_SLOTS.has(cleanSlot)) {
-            return res.status(400).json({
-              error: 'Debes seleccionar una franja horaria válida (Mañana, Tarde o Noche) para agendar la cita.',
-            });
-          }
-          let nextApptTime = null;
-          if (
-            updates.appointmentTime !== undefined &&
-            updates.appointmentTime !== null &&
-            updates.appointmentTime !== ''
-          ) {
-            const cleanTime = sanitizeAppointmentTime(updates.appointmentTime);
-            if (!cleanTime) {
-              return res.status(400).json({
-                error: 'Formato de hora inválido. Usa HH:MM en formato de 24 horas (ej. 14:30).',
-              });
-            }
-            nextApptTime = cleanTime;
-          }
-          next.callOutcome = 'scheduled';
-          next.called = true;
-          next.calledAt = nowIso;
-          next.calledBy = session.user;
-          next.scheduledAt = nowIso;
-          next.appointmentDate = cleanDate;
-          next.appointmentSlot = cleanSlot;
-          applyAppointmentMetaToLead(next, { appointmentTime: nextApptTime });
-          next.category = 'cita';
-          next.promoCodeInvalidated = true;
-          next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
-        } else {
-          const rawReason = typeof updates.reposoReason === 'string' ? updates.reposoReason.trim() : '';
-          if (rawReason.length < 3) {
-            return res.status(400).json({
-              error: 'Debes escribir el motivo por el cual pones este prospecto en reposo (mínimo 3 caracteres).',
-            });
-          }
-          next.callOutcome = 'not_scheduled';
-          next.called = true;
-          next.calledAt = nowIso;
-          next.calledBy = session.user;
-          next.scheduledAt = null;
-          next.appointmentDate = null;
-          next.appointmentSlot = null;
-          applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
-          recordedReposoReason = applyReposoReasonToLead(
-            next,
-            current,
-            rawReason,
-            teleActor.actorName,
-            nowIso
-          );
+        if (
+          hasTeleNoteUpdate &&
+          updates.telemarketingNote !== null &&
+          typeof updates.telemarketingNote !== 'string'
+        ) {
+          return res.status(400).json({
+            error: 'La nota de Telemarketing debe ser un texto válido.',
+          });
         }
 
-        const teleFromState = formatCallOutcomeLabel(current.callOutcome);
-        const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
-        const teleTimeLabel =
-          updates.callOutcome === 'scheduled' ? formatAppointmentTimeLabel(next.appointmentTime) : '';
-        postMutationActivity = {
-          action: 'telemarketing_called',
-          category: 'telemarketing',
-          ...teleActor,
-          leaderAccountId: currentLeadLeaderId,
-          summary:
-            updates.callOutcome === 'scheduled'
-              ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot})${teleTimeLabel ? ` a las ${teleTimeLabel}` : ''}.`
-              : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
-          fromState: teleFromState,
-          toState: teleToState,
-          targetType: 'lead',
-          targetId: next.id,
-          targetLabel: `${next.name} (${next.claimCode})`,
-          metadata: {
-            callOutcome: next.callOutcome,
-            appointmentDate: next.appointmentDate ?? null,
-            appointmentSlot: next.appointmentSlot ?? null,
-            appointmentTime: next.appointmentTime ?? null,
-            ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
-            referralCode: next.referralCode ?? null,
-            claimCode: next.claimCode,
-          },
-        };
-
-        if (updates.callOutcome === 'not_scheduled') {
-          const reposoEntries = recordSlidingWindowEntry(
-            teleReposoTracker,
-            session.userId,
-            nowMs,
-            2 * 60 * 1000,
-            nowMs
-          );
-          if (reposoEntries.length >= 3) {
-            postMutationAlerts.push({
-              alert: {
-                code: 'telemarketing_rapid_reposo',
-                severity: 'high',
-                category: 'telemarketing',
-                title: 'Envío masivo acelerado a En Reposo',
-                description: `${session.displayName || session.user} envió ${reposoEntries.length} prospectos a En Reposo en menos de 2 minutos (último: "${next.name}", ${next.claimCode}).`,
-                actorRole: 'telemarketing',
-                actorName: session.displayName || session.user,
-                actorTag: session.tag || null,
-                leadId: next.id,
-                leadName: next.name,
-                claimCode: next.claimCode,
-                phoneMasked: maskPhone(next.phone),
-                referralCode: next.referralCode,
-                ipMasked,
-                metadata: {
-                  reposoCountIn2m: reposoEntries.length,
-                  windowSeconds: 120,
-                },
-              },
-              options: {
-                dedupKey: `telemarketing_rapid_reposo:${session.userId}`,
-                dedupWindowMs: 60 * 1000,
-              },
+        const applyOptionalTeleNote = () => {
+          if (!hasTeleNoteUpdate) return;
+          const trimmedNote =
+            typeof updates.telemarketingNote === 'string'
+              ? updates.telemarketingNote.trim().slice(0, 800)
+              : '';
+          if (trimmedNote) {
+            applyLeadMetaToQualification(next, {
+              telemarketingNote: trimmedNote,
+              telemarketingNoteBy: teleActor.actorName,
+              telemarketingNoteAt: nowIso,
+            });
+          } else {
+            applyLeadMetaToQualification(next, {
+              telemarketingNote: null,
+              telemarketingNoteBy: null,
+              telemarketingNoteAt: null,
             });
           }
-        } else if (updates.callOutcome === 'scheduled') {
-          const schedEntries = recordSlidingWindowEntry(
-            teleScheduleTracker,
-            session.userId,
-            nowMs,
-            90 * 1000,
-            nowMs
-          );
-          if (schedEntries.length >= 4) {
-            postMutationAlerts.push({
-              alert: {
-                code: 'telemarketing_rapid_schedule',
-                severity: 'medium',
-                category: 'telemarketing',
-                title: 'Agendamiento masivo inusualmente rápido',
-                description: `${session.displayName || session.user} marcó ${schedEntries.length} prospectos como Agendados en menos de 90 segundos (último: "${next.name}", ${next.claimCode}).`,
-                actorRole: 'telemarketing',
-                actorName: session.displayName || session.user,
-                actorTag: session.tag || null,
-                leadId: next.id,
-                leadName: next.name,
-                claimCode: next.claimCode,
-                phoneMasked: maskPhone(next.phone),
-                referralCode: next.referralCode,
-                ipMasked,
-                metadata: {
-                  scheduledCountIn90s: schedEntries.length,
-                  windowSeconds: 90,
-                },
-              },
-              options: {
-                dedupKey: `telemarketing_rapid_schedule:${session.userId}`,
-                dedupWindowMs: 60 * 1000,
-              },
+        };
+
+        if (!hasCallOutcomeUpdate && hasTeleNoteUpdate) {
+          applyOptionalTeleNote();
+          const clearedNote = !next.telemarketingNote;
+          postMutationActivity = {
+            action: 'lead_updated',
+            category: 'telemarketing',
+            ...teleActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary: clearedNote
+              ? `${teleActor.actorName} eliminó la nota de telemarketing de "${next.name}" (${next.claimCode}).`
+              : `${teleActor.actorName} guardó una nota de telemarketing en "${next.name}" (${next.claimCode}).`,
+            fromState: formatCallOutcomeLabel(current.callOutcome),
+            toState: formatCallOutcomeLabel(next.callOutcome),
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              callOutcome: next.callOutcome,
+              telemarketingNote: next.telemarketingNote ?? null,
+              referralCode: next.referralCode ?? null,
+              claimCode: next.claimCode,
+            },
+          };
+        } else {
+          if (updates.callOutcome !== 'scheduled' && updates.callOutcome !== 'not_scheduled') {
+            return res.status(400).json({
+              error: 'Debes seleccionar un estado válido: "scheduled" (agendado) o "not_scheduled" (en reposo).',
             });
+          }
+
+          let recordedReposoReason = '';
+
+          if (updates.callOutcome === 'scheduled') {
+            const cleanDate =
+              typeof updates.appointmentDate === 'string' ? updates.appointmentDate.trim() : '';
+            const cleanSlot =
+              typeof updates.appointmentSlot === 'string'
+                ? updates.appointmentSlot.trim().toLowerCase()
+                : '';
+            if (!isValidAppointmentDate(cleanDate)) {
+              return res.status(400).json({
+                error: 'Debes seleccionar una fecha válida (YYYY-MM-DD) para agendar la cita.',
+              });
+            }
+            if (!VALID_TIME_SLOTS.has(cleanSlot)) {
+              return res.status(400).json({
+                error: 'Debes seleccionar una franja horaria válida (Mañana, Tarde o Noche) para agendar la cita.',
+              });
+            }
+            let nextApptTime = null;
+            if (
+              updates.appointmentTime !== undefined &&
+              updates.appointmentTime !== null &&
+              updates.appointmentTime !== ''
+            ) {
+              const cleanTime = sanitizeAppointmentTime(updates.appointmentTime);
+              if (!cleanTime) {
+                return res.status(400).json({
+                  error: 'Formato de hora inválido. Usa HH:MM en formato de 24 horas (ej. 14:30).',
+                });
+              }
+              nextApptTime = cleanTime;
+            }
+            const parsedPriority = sanitizePriorityLevel(updates.priorityLevel);
+            if (parsedPriority !== 1 && parsedPriority !== 2) {
+              return res.status(400).json({
+                error: 'Debes asignar Nivel de prioridad 1 o 2 antes de agendar y transferir el prospecto.',
+                code: 'PRIORITY_LEVEL_REQUIRED',
+              });
+            }
+            next.callOutcome = 'scheduled';
+            next.called = true;
+            next.calledAt = nowIso;
+            next.calledBy = session.user;
+            next.scheduledAt = nowIso;
+            next.appointmentDate = cleanDate;
+            next.appointmentSlot = cleanSlot;
+            applyAppointmentMetaToLead(next, { appointmentTime: nextApptTime });
+            applyLeadMetaToQualification(next, { priorityLevel: parsedPriority });
+            applyOptionalTeleNote();
+            next.category = 'cita';
+            next.promoCodeInvalidated = true;
+            next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+          } else {
+            const rawReason = typeof updates.reposoReason === 'string' ? updates.reposoReason.trim() : '';
+            if (rawReason.length < 3) {
+              return res.status(400).json({
+                error: 'Debes escribir el motivo por el cual pones este prospecto en reposo (mínimo 3 caracteres).',
+              });
+            }
+            next.callOutcome = 'not_scheduled';
+            next.called = true;
+            next.calledAt = nowIso;
+            next.calledBy = session.user;
+            next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            recordedReposoReason = applyReposoReasonToLead(
+              next,
+              current,
+              rawReason,
+              teleActor.actorName,
+              nowIso
+            );
+            applyOptionalTeleNote();
+          }
+
+          const teleFromState = formatCallOutcomeLabel(current.callOutcome);
+          const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
+          const teleTimeLabel =
+            updates.callOutcome === 'scheduled' ? formatAppointmentTimeLabel(next.appointmentTime) : '';
+          postMutationActivity = {
+            action: 'telemarketing_called',
+            category: 'telemarketing',
+            ...teleActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary:
+              updates.callOutcome === 'scheduled'
+                ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot})${teleTimeLabel ? ` a las ${teleTimeLabel}` : ''} · Prioridad Nivel ${next.priorityLevel}.`
+                : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
+            fromState: teleFromState,
+            toState: teleToState,
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              callOutcome: next.callOutcome,
+              appointmentDate: next.appointmentDate ?? null,
+              appointmentSlot: next.appointmentSlot ?? null,
+              appointmentTime: next.appointmentTime ?? null,
+              priorityLevel: next.priorityLevel ?? null,
+              ...(next.telemarketingNote ? { telemarketingNote: next.telemarketingNote } : {}),
+              ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
+              referralCode: next.referralCode ?? null,
+              claimCode: next.claimCode,
+            },
+          };
+
+          if (updates.callOutcome === 'not_scheduled') {
+            const reposoEntries = recordSlidingWindowEntry(
+              teleReposoTracker,
+              session.userId,
+              nowMs,
+              2 * 60 * 1000,
+              nowMs
+            );
+            if (reposoEntries.length >= 3) {
+              postMutationAlerts.push({
+                alert: {
+                  code: 'telemarketing_rapid_reposo',
+                  severity: 'high',
+                  category: 'telemarketing',
+                  title: 'Envío masivo acelerado a En Reposo',
+                  description: `${session.displayName || session.user} envió ${reposoEntries.length} prospectos a En Reposo en menos de 2 minutos (último: "${next.name}", ${next.claimCode}).`,
+                  actorRole: 'telemarketing',
+                  actorName: session.displayName || session.user,
+                  actorTag: session.tag || null,
+                  leadId: next.id,
+                  leadName: next.name,
+                  claimCode: next.claimCode,
+                  phoneMasked: maskPhone(next.phone),
+                  referralCode: next.referralCode,
+                  ipMasked,
+                  metadata: {
+                    reposoCountIn2m: reposoEntries.length,
+                    windowSeconds: 120,
+                  },
+                },
+                options: {
+                  dedupKey: `telemarketing_rapid_reposo:${session.userId}`,
+                  dedupWindowMs: 60 * 1000,
+                },
+              });
+            }
+          } else if (updates.callOutcome === 'scheduled') {
+            const schedEntries = recordSlidingWindowEntry(
+              teleScheduleTracker,
+              session.userId,
+              nowMs,
+              90 * 1000,
+              nowMs
+            );
+            if (schedEntries.length >= 4) {
+              postMutationAlerts.push({
+                alert: {
+                  code: 'telemarketing_rapid_schedule',
+                  severity: 'medium',
+                  category: 'telemarketing',
+                  title: 'Agendamiento masivo inusualmente rápido',
+                  description: `${session.displayName || session.user} marcó ${schedEntries.length} prospectos como Agendados en menos de 90 segundos (último: "${next.name}", ${next.claimCode}).`,
+                  actorRole: 'telemarketing',
+                  actorName: session.displayName || session.user,
+                  actorTag: session.tag || null,
+                  leadId: next.id,
+                  leadName: next.name,
+                  claimCode: next.claimCode,
+                  phoneMasked: maskPhone(next.phone),
+                  referralCode: next.referralCode,
+                  ipMasked,
+                  metadata: {
+                    scheduledCountIn90s: schedEntries.length,
+                    windowSeconds: 90,
+                  },
+                },
+                options: {
+                  dedupKey: `telemarketing_rapid_schedule:${session.userId}`,
+                  dedupWindowMs: 60 * 1000,
+                },
+              });
+            }
           }
         }
       } else if (role === 'vendedor') {
@@ -11942,6 +13036,48 @@ app.patch('/api/leads/:id', async (req, res) => {
         if (typeof updates.notes === 'string') {
           next.notes = updates.notes;
         }
+        if (updates.priorityLevel !== undefined) {
+          if (updates.priorityLevel === null || updates.priorityLevel === '') {
+            applyLeadMetaToQualification(next, { priorityLevel: null });
+          } else {
+            const parsedPrio = sanitizePriorityLevel(updates.priorityLevel);
+            if (parsedPrio !== 1 && parsedPrio !== 2) {
+              return res.status(400).json({
+                error: 'El Nivel de prioridad debe ser 1 o 2.',
+              });
+            }
+            applyLeadMetaToQualification(next, { priorityLevel: parsedPrio });
+          }
+        }
+        if (updates.telemarketingNote !== undefined) {
+          if (updates.telemarketingNote === null) {
+            applyLeadMetaToQualification(next, {
+              telemarketingNote: null,
+              telemarketingNoteBy: null,
+              telemarketingNoteAt: null,
+            });
+          } else if (typeof updates.telemarketingNote === 'string') {
+            const trimmedTeleNote = updates.telemarketingNote.trim().slice(0, 800);
+            if (trimmedTeleNote) {
+              applyLeadMetaToQualification(next, {
+                telemarketingNote: trimmedTeleNote,
+                telemarketingNoteBy:
+                  session.displayName || session.user || getRoleDisplayLabelEs(session.role),
+                telemarketingNoteAt: nowIso,
+              });
+            } else {
+              applyLeadMetaToQualification(next, {
+                telemarketingNote: null,
+                telemarketingNoteBy: null,
+                telemarketingNoteAt: null,
+              });
+            }
+          } else {
+            return res.status(400).json({
+              error: 'La nota de Telemarketing debe ser un texto válido.',
+            });
+          }
+        }
         if (typeof updates.claimCode === 'string' && updates.claimCode.trim()) {
           next.claimCode = updates.claimCode.trim();
         }
@@ -12558,6 +13694,12 @@ app.patch('/api/leads/:id', async (req, res) => {
             delete sanitizedIncomingQual.scheduledInHot;
             delete sanitizedIncomingQual.reposoReason;
             delete sanitizedIncomingQual.reposoHistory;
+            delete sanitizedIncomingQual.priorityLevel;
+            delete sanitizedIncomingQual.telemarketingNote;
+            delete sanitizedIncomingQual.telemarketingNoteBy;
+            delete sanitizedIncomingQual.telemarketingNoteAt;
+            delete sanitizedIncomingQual.captureChannel;
+            delete sanitizedIncomingQual.googleCalendarEventId;
           }
           const existingReposoReason = next.reposoReason ?? next.qualification?.reposoReason ?? null;
           const existingReposoHistory =
@@ -12572,9 +13714,47 @@ app.patch('/api/leads/:id', async (req, res) => {
           const existingScheduledInHot = Boolean(
             next.scheduledInHot ?? next.qualification?.scheduledInHot
           );
+          const existingAddressCoords = next.qualification?.addressCoords ?? null;
+          const existingPriorityLevel = sanitizePriorityLevel(
+            next.priorityLevel ?? next.qualification?.priorityLevel
+          );
+          const existingTeleNote =
+            next.telemarketingNote ?? next.qualification?.telemarketingNote ?? null;
+          const existingTeleNoteBy =
+            existingTeleNote
+              ? next.telemarketingNoteBy ?? next.qualification?.telemarketingNoteBy ?? null
+              : null;
+          const existingTeleNoteAt =
+            existingTeleNote
+              ? next.telemarketingNoteAt ?? next.qualification?.telemarketingNoteAt ?? null
+              : null;
+          const existingCaptureChannel = sanitizeCaptureChannel(
+            next.captureChannel ?? next.qualification?.captureChannel
+          );
+          const existingGcalEventId =
+            next.googleCalendarEventId ?? next.qualification?.googleCalendarEventId ?? null;
+
+          const preservedMeta = {
+            ...(existingReposoReason ? { reposoReason: existingReposoReason } : {}),
+            ...(existingReposoHistory.length > 0 ? { reposoHistory: existingReposoHistory } : {}),
+            ...(existingAppointmentTime ? { appointmentTime: existingAppointmentTime } : {}),
+            ...(existingScheduledInHot ? { scheduledInHot: existingScheduledInHot } : {}),
+            ...(existingAddressCoords ? { addressCoords: existingAddressCoords } : {}),
+            ...(existingPriorityLevel !== null ? { priorityLevel: existingPriorityLevel } : {}),
+            ...(existingTeleNote ? { telemarketingNote: existingTeleNote } : {}),
+            ...(existingTeleNoteBy ? { telemarketingNoteBy: existingTeleNoteBy } : {}),
+            ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
+            ...(existingCaptureChannel ? { captureChannel: existingCaptureChannel } : {}),
+            ...(existingGcalEventId ? { googleCalendarEventId: existingGcalEventId } : {}),
+          };
+
           if (sanitizedIncomingQual) {
             next.qualification = {
+              ...preservedMeta,
               ...sanitizedIncomingQual,
+              ...(sanitizedIncomingQual.addressCoords === undefined && existingAddressCoords
+                ? { addressCoords: existingAddressCoords }
+                : {}),
               ...(sanitizedIncomingQual.reposoReason === undefined && existingReposoReason
                 ? { reposoReason: existingReposoReason }
                 : {}),
@@ -12587,20 +13767,25 @@ app.patch('/api/leads/:id', async (req, res) => {
               ...(sanitizedIncomingQual.scheduledInHot === undefined && existingScheduledInHot
                 ? { scheduledInHot: existingScheduledInHot }
                 : {}),
+              ...(sanitizedIncomingQual.priorityLevel === undefined && existingPriorityLevel !== null
+                ? { priorityLevel: existingPriorityLevel }
+                : {}),
+              ...(sanitizedIncomingQual.telemarketingNote === undefined && existingTeleNote
+                ? {
+                    telemarketingNote: existingTeleNote,
+                    ...(existingTeleNoteBy ? { telemarketingNoteBy: existingTeleNoteBy } : {}),
+                    ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
+                  }
+                : {}),
+              ...(sanitizedIncomingQual.captureChannel === undefined && existingCaptureChannel
+                ? { captureChannel: existingCaptureChannel }
+                : {}),
+              ...(sanitizedIncomingQual.googleCalendarEventId === undefined && existingGcalEventId
+                ? { googleCalendarEventId: existingGcalEventId }
+                : {}),
             };
           } else {
-            next.qualification =
-              existingReposoReason ||
-              existingReposoHistory.length > 0 ||
-              existingAppointmentTime ||
-              existingScheduledInHot
-                ? {
-                    ...(existingReposoReason ? { reposoReason: existingReposoReason } : {}),
-                    ...(existingReposoHistory.length > 0 ? { reposoHistory: existingReposoHistory } : {}),
-                    ...(existingAppointmentTime ? { appointmentTime: existingAppointmentTime } : {}),
-                    ...(existingScheduledInHot ? { scheduledInHot: existingScheduledInHot } : {}),
-                  }
-                : null;
+            next.qualification = Object.keys(preservedMeta).length > 0 ? preservedMeta : null;
           }
           if (isElevatedAdminRole(role) && next.qualification) {
             if (next.qualification.appointmentTime !== undefined && updates.appointmentTime === undefined) {
@@ -12608,6 +13793,15 @@ app.patch('/api/leads/:id', async (req, res) => {
             }
           }
         }
+      }
+
+      // Best-effort Google Calendar sync when scheduled/updated or cancelled (reposo/pending)
+      const gcalRelevantChange =
+        (next.callOutcome === 'scheduled' && Boolean(next.appointmentDate)) ||
+        (Boolean(next.googleCalendarEventId || current.googleCalendarEventId) &&
+          (next.callOutcome !== 'scheduled' || !next.appointmentDate));
+      if (isAuthed && gcalRelevantChange) {
+        await syncLeadAppointmentToGoogleCalendar(next, store, accounts);
       }
 
       const responseLead =
@@ -12642,6 +13836,11 @@ app.patch('/api/leads/:id', async (req, res) => {
                 category: next.category,
                 reposoReason: next.reposoReason ?? null,
                 reposoHistory: Array.isArray(next.reposoHistory) ? next.reposoHistory : [],
+                priorityLevel: next.priorityLevel ?? null,
+                telemarketingNote: next.telemarketingNote ?? null,
+                telemarketingNoteBy: next.telemarketingNoteBy ?? null,
+                telemarketingNoteAt: next.telemarketingNoteAt ?? null,
+                captureChannel: next.captureChannel ?? null,
               }
             : {
                 id: next.id,
@@ -13219,6 +14418,29 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
           }
         }
 
+        // Preserve protected operational metadata inside qualification (never drop on /details edit)
+        if (current.priorityLevel !== null && current.priorityLevel !== undefined) {
+          mergedQual.priorityLevel = current.priorityLevel;
+        }
+        if (current.telemarketingNote) {
+          mergedQual.telemarketingNote = current.telemarketingNote;
+          if (current.telemarketingNoteBy) mergedQual.telemarketingNoteBy = current.telemarketingNoteBy;
+          if (current.telemarketingNoteAt) mergedQual.telemarketingNoteAt = current.telemarketingNoteAt;
+        }
+        if (current.captureChannel) {
+          mergedQual.captureChannel = current.captureChannel;
+        }
+        if (current.googleCalendarEventId) {
+          mergedQual.googleCalendarEventId = current.googleCalendarEventId;
+        }
+        if (
+          !('addressCoords' in rawQual) &&
+          current.qualification &&
+          current.qualification.addressCoords
+        ) {
+          mergedQual.addressCoords = current.qualification.addressCoords;
+        }
+
         nextQualification = sanitizeQualification(mergedQual);
       }
 
@@ -13360,6 +14582,9 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
 
       const current = normalizeLeadRecord(store.leads[index]);
       const currentLeadLeaderId = getEffectiveLeadLeaderId(current, accounts, store.referrers || []);
+      if (current.googleCalendarEventId) {
+        await syncLeadAppointmentToGoogleCalendar(current, store, accounts, { forceDelete: true });
+      }
       const prevQual =
         current.qualification && typeof current.qualification === 'object'
           ? { ...current.qualification }
@@ -13370,6 +14595,8 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
         delete prevQual.scheduledInHot;
         delete prevQual.reposoReason;
         delete prevQual.reposoHistory;
+        delete prevQual.priorityLevel;
+        delete prevQual.googleCalendarEventId;
       }
 
       const nextQualification =
@@ -13400,6 +14627,8 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
         promoCodeInvalidatedAt: null,
         reposoReason: null,
         reposoHistory: [],
+        priorityLevel: null,
+        googleCalendarEventId: null,
         qualification: nextQualification,
         leaderAccountId: current.leaderAccountId ?? currentLeadLeaderId ?? null,
       });
@@ -13615,6 +14844,14 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
           referralCode: targetLead.referralCode || null,
         },
       };
+
+      const normalizedTargetLead = normalizeLeadRecord(targetLead);
+      if (normalizedTargetLead.googleCalendarEventId) {
+        await syncLeadAppointmentToGoogleCalendar(normalizedTargetLead, store, accounts, {
+          forceDelete: true,
+          overrideLeaderId: targetLeadLeaderId,
+        });
+      }
 
       if (USE_SUPABASE) {
         await supabaseRest(`leads?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -14684,12 +15921,452 @@ async function handleDeleteQrCode(req, res) {
   });
 }
 
+async function handleUpdateQrCode(req, res) {
+  applyNoStoreHeaders(res);
+  const session = req.dsbSession;
+  if (!session || (session.role !== 'lider' && session.role !== 'ai_manager')) {
+    return res.status(403).json({
+      error: 'Acceso denegado. Solo Propietarios y AI Manager pueden editar códigos QR guardados.',
+    });
+  }
+
+  const { id } = req.params;
+  const updates = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+
+  return withStoreMutationLock(async () => {
+    try {
+      const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+      const history = Array.isArray(store.qrHistory) ? store.qrHistory : [];
+      const qrIndex = history.findIndex((item) => item && item.id === id);
+      if (qrIndex === -1) {
+        return res.status(404).json({ error: 'Código QR no encontrado.' });
+      }
+
+      const targetQr = history[qrIndex];
+      const referrers = Array.isArray(store.referrers)
+        ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+        : [];
+      const currentQrLeaderId = getEffectiveQrLeaderId(targetQr, accounts, referrers);
+      const isAiManager = session.role === 'ai_manager';
+      const liderEligibleOrgIds = !isAiManager
+        ? getPropietarioEmbajadorQrEligibleOrgIds(
+            session.userId,
+            accounts,
+            getAuthorizedCrossDistribuidorTransferIds(store)
+          )
+        : null;
+
+      if (!isAiManager && currentQrLeaderId && !liderEligibleOrgIds.has(currentQrLeaderId)) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Este código QR pertenece a otro Propietario o a una organización fuera de tu alcance.',
+        });
+      }
+
+      if (!isAiManager) {
+        const headerPassword =
+          typeof req.headers['x-admin-password'] === 'string'
+            ? req.headers['x-admin-password']
+            : '';
+        const bodyPassword =
+          typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
+        const candidatePassword = bodyPassword || headerPassword;
+        if (!candidatePassword) {
+          return res.status(401).json({
+            error: 'Se requiere tu contraseña de Propietario para editar este código QR.',
+            code: 'ADMIN_PASSWORD_REQUIRED',
+          });
+        }
+        const okPass = await verifyLeaderPasswordWithRateLimit(req, res, {
+          candidatePassword,
+          targetLeaderId: session.userId,
+          accounts,
+          scope: 'admin_action',
+          errorMessage: 'Contraseña de Propietario incorrecta.',
+          errorCode: 'INVALID_ADMIN_PASSWORD',
+        });
+        if (!okPass) return;
+      }
+
+      // Validate editable visual/text QR fields
+      let nextName = targetQr.name;
+      if (updates.name !== undefined) {
+        const cleanName = typeof updates.name === 'string' ? updates.name.trim() : '';
+        if (cleanName.length < 2 || cleanName.length > 120) {
+          return res.status(400).json({
+            error: 'El nombre del código QR debe tener entre 2 y 120 caracteres.',
+          });
+        }
+        nextName = cleanName;
+      }
+
+      let nextFrameText = targetQr.frameText;
+      if (updates.frameText !== undefined) {
+        if (updates.frameText === null || updates.frameText === '') {
+          nextFrameText = undefined;
+        } else if (typeof updates.frameText === 'string') {
+          const cleanFrame = updates.frameText.trim().slice(0, 120);
+          nextFrameText = cleanFrame || undefined;
+        } else {
+          return res.status(400).json({ error: 'El texto del marco debe ser un texto válido.' });
+        }
+      }
+
+      let nextStyleId = targetQr.styleId || 'classic-gold';
+      if (updates.styleId !== undefined) {
+        if (typeof updates.styleId !== 'string' || !VALID_QR_STYLE_IDS.has(updates.styleId)) {
+          return res.status(400).json({ error: 'Estilo de código QR inválido.' });
+        }
+        nextStyleId = updates.styleId;
+      }
+
+      let nextDotShape = targetQr.dotShape || 'rounded';
+      if (updates.dotShape !== undefined) {
+        if (typeof updates.dotShape !== 'string' || !VALID_QR_DOT_SHAPES.has(updates.dotShape)) {
+          return res.status(400).json({ error: 'Forma de puntos de QR inválida.' });
+        }
+        nextDotShape = updates.dotShape;
+      }
+
+      let nextForegroundColor = targetQr.foregroundColor || '#22150E';
+      if (updates.foregroundColor !== undefined) {
+        if (
+          typeof updates.foregroundColor !== 'string' ||
+          !HEX_COLOR_RE.test(updates.foregroundColor.trim())
+        ) {
+          return res.status(400).json({
+            error: 'El color principal debe ser un color hexadecimal válido (ej. #22150E).',
+          });
+        }
+        nextForegroundColor = updates.foregroundColor.trim();
+      }
+
+      let nextBackgroundColor = targetQr.backgroundColor || '#FFFDF9';
+      if (updates.backgroundColor !== undefined) {
+        if (
+          typeof updates.backgroundColor !== 'string' ||
+          !HEX_COLOR_RE.test(updates.backgroundColor.trim())
+        ) {
+          return res.status(400).json({
+            error: 'El color de fondo debe ser un color hexadecimal válido (ej. #FFFDF9).',
+          });
+        }
+        nextBackgroundColor = updates.backgroundColor.trim();
+      }
+
+      let nextIncludeLogo = targetQr.includeLogo !== false;
+      if (updates.includeLogo !== undefined) {
+        if (typeof updates.includeLogo !== 'boolean') {
+          return res.status(400).json({ error: 'includeLogo debe ser booleano.' });
+        }
+        nextIncludeLogo = updates.includeLogo;
+      }
+
+      const qrCodeNorm = normalizeReferralCode(targetQr.referralCode);
+      const linkedRefIndex = referrers.findIndex(
+        (r) =>
+          (targetQr.referrerId && r.id === targetQr.referrerId) ||
+          Boolean(qrCodeNorm && normalizeReferralCode(r.code) === qrCodeNorm)
+      );
+      const linkedReferrer = linkedRefIndex !== -1 ? referrers[linkedRefIndex] : null;
+      let updatedReferrer = linkedReferrer;
+
+      let nextQrLeaderId = targetQr.leaderAccountId ?? currentQrLeaderId ?? null;
+      let nextQrAccountId = targetQr.accountId ?? null;
+
+      const wantsRelink =
+        updates.leaderAccountId !== undefined || updates.ownerVendedorAccountId !== undefined;
+
+      if (wantsRelink) {
+        if (!linkedReferrer || linkedReferrer.partnerType !== 'embajador') {
+          return res.status(400).json({
+            error: 'Solo los códigos QR vinculados a un Embajador pueden cambiar de Propietario/Distribuidor o Vendedor.',
+          });
+        }
+
+        const currentEmbLeaderId = getEffectiveReferrerLeaderId(linkedReferrer, accounts);
+        let resolvedTargetLeaderId = currentEmbLeaderId;
+
+        if (updates.leaderAccountId !== undefined) {
+          const reqLeaderId =
+            typeof updates.leaderAccountId === 'string' ? updates.leaderAccountId.trim() : '';
+          if (!reqLeaderId) {
+            return res.status(400).json({
+              error: 'Debes seleccionar un Propietario o Distribuidor válido.',
+            });
+          }
+          const targetLeaderAcc =
+            accounts.find(
+              (a) => a && a.id === reqLeaderId && isOrgLeaderRole(a.role) && a.active !== false
+            ) || null;
+          if (!targetLeaderAcc) {
+            return res.status(400).json({
+              error: 'El Propietario o Distribuidor seleccionado no existe o está inactivo.',
+            });
+          }
+          if (!isAiManager && !liderEligibleOrgIds.has(targetLeaderAcc.id)) {
+            return res.status(403).json({
+              error: 'Acceso denegado. Solo puedes enlazar este QR a tu propia cuenta o a tus Distribuidores supervisados.',
+            });
+          }
+          resolvedTargetLeaderId = targetLeaderAcc.id;
+        }
+
+        let nextOwnerId = linkedReferrer.ownerVendedorAccountId ?? null;
+        let nextOwnerName = linkedReferrer.ownerVendedorName ?? null;
+        let nextOwnerTag = linkedReferrer.ownerVendedorTag ?? null;
+
+        if (updates.ownerVendedorAccountId !== undefined) {
+          const reqOwnerId =
+            typeof updates.ownerVendedorAccountId === 'string'
+              ? updates.ownerVendedorAccountId.trim()
+              : '';
+          if (!reqOwnerId) {
+            nextOwnerId = null;
+            nextOwnerName = null;
+            nextOwnerTag = null;
+          } else {
+            const ownerAcc =
+              accounts.find(
+                (a) => a && a.id === reqOwnerId && a.role === 'vendedor' && a.active !== false
+              ) || null;
+            if (!ownerAcc) {
+              return res.status(400).json({
+                error: 'El vendedor seleccionado no existe o está inactivo.',
+              });
+            }
+            const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
+            if (!isAiManager && ownerLeaderId && !liderEligibleOrgIds.has(ownerLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. El vendedor seleccionado pertenece a otra organización.',
+              });
+            }
+            if (
+              updates.leaderAccountId !== undefined &&
+              ownerLeaderId &&
+              resolvedTargetLeaderId &&
+              ownerLeaderId !== resolvedTargetLeaderId
+            ) {
+              return res.status(400).json({
+                error: 'El vendedor seleccionado no pertenece al Propietario o Distribuidor elegido.',
+              });
+            }
+            if (updates.leaderAccountId === undefined && ownerLeaderId) {
+              resolvedTargetLeaderId = ownerLeaderId;
+            }
+            nextOwnerId = ownerAcc.id;
+            nextOwnerName = String(ownerAcc.displayName || ownerAcc.username || 'Vendedor')
+              .trim()
+              .slice(0, 120);
+            nextOwnerTag = ownerAcc.tag || null;
+          }
+        } else if (
+          resolvedTargetLeaderId &&
+          resolvedTargetLeaderId !== currentEmbLeaderId &&
+          nextOwnerId
+        ) {
+          const existingOwnerAcc = accounts.find((a) => a && a.id === nextOwnerId) || null;
+          const existingOwnerLeader = existingOwnerAcc
+            ? getEffectiveAccountLeaderId(existingOwnerAcc, accounts)
+            : null;
+          if (existingOwnerLeader !== resolvedTargetLeaderId) {
+            nextOwnerId = null;
+            nextOwnerName = null;
+            nextOwnerTag = null;
+          }
+        }
+
+        const resolvedLeaderAcc = resolvedTargetLeaderId
+          ? accounts.find((a) => a && a.id === resolvedTargetLeaderId) || null
+          : null;
+        const resolvedLeaderName = resolvedTargetLeaderId
+          ? resolvedLeaderAcc?.displayName || getLeaderNameById(resolvedTargetLeaderId, accounts)
+          : null;
+
+        updatedReferrer = normalizeReferrerRecord({
+          ...linkedReferrer,
+          accountId: null,
+          partnerType: 'embajador',
+          leaderAccountId: resolvedTargetLeaderId ?? null,
+          leaderName: resolvedLeaderName ?? null,
+          ownerVendedorAccountId: nextOwnerId,
+          ownerVendedorName: nextOwnerName,
+          ownerVendedorTag: nextOwnerTag,
+          qrStyleId: nextStyleId,
+        });
+
+        nextQrLeaderId = updatedReferrer.leaderAccountId ?? null;
+        nextQrAccountId = updatedReferrer.ownerVendedorAccountId ?? null;
+
+        if (USE_SUPABASE) {
+          cacheReferrerMeta(updatedReferrer);
+          try {
+            await supabaseWriteWithOptionalColumns(
+              `referrers?id=eq.${encodeURIComponent(updatedReferrer.id)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              {
+                partner_type: 'embajador',
+                leader_account_id: updatedReferrer.leaderAccountId ?? null,
+                leader_name: updatedReferrer.leaderName ?? null,
+                owner_vendedor_account_id: updatedReferrer.ownerVendedorAccountId ?? null,
+                owner_vendedor_name: updatedReferrer.ownerVendedorName ?? null,
+                owner_vendedor_tag: updatedReferrer.ownerVendedorTag ?? null,
+                qr_style_id: updatedReferrer.qrStyleId,
+              },
+              REFERRER_OPTIONAL_COLUMNS
+            );
+          } catch (err) {
+            if (!isMissingReferrersTableError(err)) throw err;
+            const fallback = getFallbackReferrers();
+            const fbIdx = fallback.findIndex((p) => p.id === updatedReferrer.id);
+            if (fbIdx !== -1) {
+              fallback[fbIdx] = updatedReferrer;
+              saveFallbackReferrers(fallback);
+            }
+          }
+        } else {
+          referrers[linkedRefIndex] = updatedReferrer;
+          store.referrers = referrers;
+        }
+
+        await cascadeEmbajadorUpdatesToQrsAndLeads(store, {
+          prevEmbajador: linkedReferrer,
+          nextEmbajador: updatedReferrer,
+          updateQrNameAndStyle: false,
+          skipQrId: targetQr.id,
+        });
+      }
+
+      const nextQr = {
+        ...targetQr,
+        name: nextName,
+        styleId: nextStyleId,
+        dotShape: nextDotShape,
+        foregroundColor: nextForegroundColor,
+        backgroundColor: nextBackgroundColor,
+        includeLogo: nextIncludeLogo,
+        ...(nextFrameText ? { frameText: nextFrameText } : {}),
+        leaderAccountId: nextQrLeaderId,
+        accountId: nextQrAccountId,
+      };
+      if (!nextFrameText) {
+        delete nextQr.frameText;
+      }
+
+      const qrActor = buildActorFromSession(
+        session,
+        session.role,
+        getRoleDisplayLabelEs(session.role)
+      );
+      const qrUpdateActivity = {
+        action: 'qr_updated',
+        category: 'qr',
+        ...qrActor,
+        leaderAccountId: nextQr.leaderAccountId ?? currentQrLeaderId ?? null,
+        summary: `${qrActor.actorName} editó el código QR "${nextQr.name}"${nextQr.referralCode ? ` (${nextQr.referralCode})` : ''}.`,
+        fromState: targetQr.name,
+        toState: nextQr.name,
+        targetType: 'qr',
+        targetId: nextQr.id,
+        targetLabel: nextQr.name,
+        metadata: {
+          referralCode: nextQr.referralCode ?? null,
+          referrerId: nextQr.referrerId ?? null,
+          styleId: nextQr.styleId,
+          dotShape: nextQr.dotShape,
+          leaderAccountId: nextQr.leaderAccountId ?? null,
+          accountId: nextQr.accountId ?? null,
+        },
+      };
+
+      if (USE_SUPABASE) {
+        if (nextQr.accountId) {
+          memoryQrAccountIds.set(nextQr.id, nextQr.accountId);
+        } else {
+          memoryQrAccountIds.delete(nextQr.id);
+        }
+        saveSupabaseOverlay();
+        try {
+          await supabaseWriteWithOptionalColumns(
+            `qr_codes?id=eq.${encodeURIComponent(id)}`,
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              name: nextQr.name,
+              style_id: nextQr.styleId,
+              dot_shape: nextQr.dotShape,
+              foreground_color: nextQr.foregroundColor,
+              background_color: nextQr.backgroundColor,
+              include_logo: nextQr.includeLogo,
+              frame_text: nextFrameText || null,
+              account_id: nextQr.accountId ?? null,
+              leader_account_id: nextQr.leaderAccountId ?? null,
+            },
+            ['account_id', 'leader_account_id']
+          );
+          await recordActivityLog(qrUpdateActivity);
+          const updatedStore = await getActiveStore();
+          const sanitized = sanitizeStateForClient(updatedStore, session, session.role, accounts);
+          return res.json({
+            ok: true,
+            qr: nextQr,
+            referrer: updatedReferrer || null,
+            state: sanitized,
+          });
+        } catch (err) {
+          if (!isMissingQrTableError(err)) throw err;
+          if (Array.isArray(memoryQrFallback)) {
+            memoryQrFallback = memoryQrFallback.map((item) =>
+              item && item.id === id ? nextQr : item
+            );
+            if (!IS_VERCEL) {
+              const local = ensureStore();
+              local.qrHistory = memoryQrFallback;
+              writeStore(local);
+            }
+          }
+          await recordActivityLog(qrUpdateActivity);
+          const updatedStore = await getActiveStore();
+          const sanitized = sanitizeStateForClient(
+            { ...updatedStore, qrHistory: getFallbackQrHistory() },
+            session,
+            session.role,
+            accounts
+          );
+          return res.json({
+            ok: true,
+            qr: nextQr,
+            referrer: updatedReferrer || null,
+            state: sanitized,
+          });
+        }
+      }
+
+      store.qrHistory = history.map((item, idx) => (idx === qrIndex ? nextQr : item));
+      await recordActivityLog(qrUpdateActivity, { store });
+      writeStore(store);
+      const sanitized = sanitizeStateForClient(store, session, session.role, accounts);
+      return res.json({
+        ok: true,
+        qr: nextQr,
+        referrer: updatedReferrer || null,
+        state: sanitized,
+      });
+    } catch (err) {
+      logServerError('PATCH /api/qr/:id', err);
+      return res.status(503).json({ error: 'No se pudo actualizar el código QR.' });
+    }
+  });
+}
+
 app.get('/api/qr', requireDsbAuth, requireAdminRole, handleGetQrHistory);
 app.post('/api/qr', requireDsbAuth, handleCreateQrCode);
+app.patch('/api/qr/:id', requireDsbAuth, requireAdminRole, handleUpdateQrCode);
 app.delete('/api/qr/:id', requireDsbAuth, requireAdminRole, handleDeleteQrCode);
 
 app.get('/api/qr-codes', requireDsbAuth, requireAdminRole, handleGetQrHistory);
 app.post('/api/qr-codes', requireDsbAuth, handleCreateQrCode);
+app.patch('/api/qr-codes/:id', requireDsbAuth, requireAdminRole, handleUpdateQrCode);
 app.delete('/api/qr-codes/:id', requireDsbAuth, requireAdminRole, handleDeleteQrCode);
 
 // ----------------------------------------------------------------------------
@@ -14951,12 +16628,9 @@ app.get('/api/referrals', requireDsbAuth, async (req, res) => {
     } else if (isOrgLeaderRole(req.dsbSession?.role)) {
       referrers = referrers.filter((r) => r.leaderAccountId === req.dsbSession.userId);
     } else if (req.dsbSession?.role === 'telemarketing') {
-      const teleLeaderId =
-        typeof req.dsbSession.leaderAccountId === 'string' && req.dsbSession.leaderAccountId.trim()
-          ? req.dsbSession.leaderAccountId.trim()
-          : null;
-      if (teleLeaderId) {
-        referrers = referrers.filter((r) => r.leaderAccountId === teleLeaderId);
+      const teleScopedOrgIds = getTelemarketingScopedOrgIds(req.dsbSession, accounts, lookupIndex);
+      if (teleScopedOrgIds) {
+        referrers = referrers.filter((r) => r.leaderAccountId && teleScopedOrgIds.has(r.leaderAccountId));
       }
       referrers = referrers.map((r) => ({
         id: r.id,
@@ -15831,14 +17505,36 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
 
       const current = existing[index];
       const currentRefLeaderId = getEffectiveReferrerLeaderId(current, accounts);
-      if (
-        isOrgLeaderRole(req.dsbSession.role) &&
-        currentRefLeaderId &&
-        currentRefLeaderId !== req.dsbSession.userId
-      ) {
-        return res.status(403).json({
-          error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
-        });
+      const isAiManager = session.role === 'ai_manager';
+      const isPropietario = session.role === 'lider';
+      const liderEligibleOrgIds = isPropietario
+        ? getPropietarioEmbajadorQrEligibleOrgIds(
+            session.userId,
+            accounts,
+            getAuthorizedCrossDistribuidorTransferIds(store)
+          )
+        : null;
+
+      if (isPropietario) {
+        if (currentRefLeaderId && !liderEligibleOrgIds.has(currentRefLeaderId)) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este embajador pertenece a otro Propietario o a una organización fuera de tu alcance.',
+          });
+        }
+      } else if (session.role === 'admin') {
+        if (currentRefLeaderId && currentRefLeaderId !== session.userId) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Este embajador/referido pertenece a otro Distribuidor.',
+          });
+        }
+        if (
+          updates.leaderAccountId !== undefined &&
+          String(updates.leaderAccountId || '').trim() !== session.userId
+        ) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Un Distribuidor no puede reenlazar un embajador a otra organización.',
+          });
+        }
       }
       if (current.partnerType !== 'embajador') {
         return res.status(400).json({
@@ -15873,8 +17569,9 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
           });
         }
         if (
-          updates.ownerVendedorAccountId !== undefined &&
-          updates.ownerVendedorAccountId !== session.userId
+          updates.leaderAccountId !== undefined ||
+          (updates.ownerVendedorAccountId !== undefined &&
+            updates.ownerVendedorAccountId !== session.userId)
         ) {
           await recordSecurityAlert(
             {
@@ -15967,6 +17664,32 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
             : undefined;
       }
 
+      let nextLeaderId = currentRefLeaderId ?? null;
+      if ((isAiManager || isPropietario) && updates.leaderAccountId !== undefined) {
+        const requestedLeaderId =
+          typeof updates.leaderAccountId === 'string' ? updates.leaderAccountId.trim() : '';
+        if (!requestedLeaderId) {
+          return res.status(400).json({
+            error: 'Debes seleccionar un Propietario o Distribuidor válido.',
+          });
+        }
+        const targetLeaderAcc =
+          accounts.find(
+            (a) => a && a.id === requestedLeaderId && isOrgLeaderRole(a.role) && a.active !== false
+          ) || null;
+        if (!targetLeaderAcc) {
+          return res.status(400).json({
+            error: 'El Propietario o Distribuidor seleccionado no existe o está inactivo.',
+          });
+        }
+        if (isPropietario && !liderEligibleOrgIds.has(targetLeaderAcc.id)) {
+          return res.status(403).json({
+            error: 'Acceso denegado. Solo puedes enlazar embajadores a tu propia cuenta o a tus Distribuidores supervisados.',
+          });
+        }
+        nextLeaderId = targetLeaderAcc.id;
+      }
+
       let nextOwnerId = current.ownerVendedorAccountId ?? null;
       let nextOwnerName = current.ownerVendedorName ?? null;
       let nextOwnerTag = current.ownerVendedorTag ?? null;
@@ -15989,21 +17712,93 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
             });
           }
           const ownerLeaderId = getEffectiveAccountLeaderId(ownerAcc, accounts);
-          if (isOrgLeaderRole(session.role) && ownerLeaderId && ownerLeaderId !== session.userId) {
+          if (isPropietario) {
+            if (ownerLeaderId && !liderEligibleOrgIds.has(ownerLeaderId)) {
+              return res.status(403).json({
+                error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otra organización.',
+              });
+            }
+          } else if (session.role === 'admin' && ownerLeaderId && ownerLeaderId !== session.userId) {
             return res.status(403).json({
               error: 'Acceso denegado. No puedes reasignar un embajador a un vendedor de otro Distribuidor.',
             });
+          }
+          if (
+            updates.leaderAccountId !== undefined &&
+            ownerLeaderId &&
+            nextLeaderId &&
+            ownerLeaderId !== nextLeaderId
+          ) {
+            return res.status(400).json({
+              error: 'El vendedor seleccionado no pertenece al Propietario o Distribuidor elegido.',
+            });
+          }
+          if (updates.leaderAccountId === undefined && ownerLeaderId) {
+            nextLeaderId = ownerLeaderId;
           }
           nextOwnerId = ownerAcc.id;
           nextOwnerName = ownerAcc.displayName.slice(0, 120);
           nextOwnerTag = ownerAcc.tag;
         }
+      } else if (
+        (isAiManager || isPropietario) &&
+        updates.leaderAccountId !== undefined &&
+        nextLeaderId !== currentRefLeaderId &&
+        nextOwnerId
+      ) {
+        const prevOwnerAcc = accounts.find((a) => a && a.id === nextOwnerId) || null;
+        const prevOwnerLeaderId = prevOwnerAcc
+          ? getEffectiveAccountLeaderId(prevOwnerAcc, accounts)
+          : null;
+        if (prevOwnerLeaderId !== nextLeaderId) {
+          nextOwnerId = null;
+          nextOwnerName = null;
+          nextOwnerTag = null;
+        }
+      }
+
+      const leaderChanged = (currentRefLeaderId ?? null) !== (nextLeaderId ?? null);
+      const ownerChanged = (current.ownerVendedorAccountId ?? null) !== (nextOwnerId ?? null);
+      const targetsSupervisedDist = Boolean(
+        isPropietario && currentRefLeaderId && currentRefLeaderId !== session.userId
+      );
+
+      if (isPropietario && (leaderChanged || ownerChanged || targetsSupervisedDist)) {
+        const headerPassword =
+          typeof req.headers['x-admin-password'] === 'string'
+            ? req.headers['x-admin-password']
+            : '';
+        const bodyPassword =
+          typeof updates.adminPassword === 'string' ? updates.adminPassword : '';
+        const candidatePassword = bodyPassword || headerPassword;
+        if (!candidatePassword) {
+          return res.status(401).json({
+            error: 'Se requiere tu contraseña de Propietario para reenlazar o editar este embajador.',
+            code: 'ADMIN_PASSWORD_REQUIRED',
+          });
+        }
+        const okPass = await verifyLeaderPasswordWithRateLimit(req, res, {
+          candidatePassword,
+          targetLeaderId: session.userId,
+          accounts,
+          scope: 'admin_action',
+          errorMessage: 'Contraseña de Propietario incorrecta.',
+          errorCode: 'INVALID_ADMIN_PASSWORD',
+        });
+        if (!okPass) return;
       }
 
       const nextActive = typeof updates.active === 'boolean' ? updates.active : current.active;
       const nextQrStyleId = VALID_QR_STYLE_IDS.has(updates.qrStyleId)
         ? updates.qrStyleId
         : current.qrStyleId || 'classic-gold';
+
+      const nextLeaderAcc = nextLeaderId
+        ? accounts.find((a) => a && a.id === nextLeaderId) || null
+        : null;
+      const nextLeaderName = nextLeaderId
+        ? nextLeaderAcc?.displayName || getLeaderNameById(nextLeaderId, accounts)
+        : null;
 
       if (nextCode !== current.code) {
         renameReferralVisitorBucket(current.code, nextCode);
@@ -16013,6 +17808,8 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
         ...current,
         accountId: null,
         partnerType: 'embajador',
+        leaderAccountId: nextLeaderId ?? null,
+        leaderName: nextLeaderName ?? null,
         ownerVendedorAccountId: nextOwnerId,
         ownerVendedorName: nextOwnerName,
         ownerVendedorTag: nextOwnerTag,
@@ -16029,12 +17826,13 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
       const actor = buildActorFromSession(
         session,
         session.role,
-        session.role === 'vendedor' ? 'Vendedor' : 'Administrador'
+        session.role === 'vendedor' ? 'Vendedor' : getRoleDisplayLabelEs(session.role)
       );
       const updateActivity = {
         action: 'embajador_updated',
         category: 'qr',
         ...actor,
+        leaderAccountId: nextEmbajador.leaderAccountId ?? currentRefLeaderId ?? null,
         summary: `${actor.actorName} actualizó al embajador "${nextEmbajador.name}" (${nextEmbajador.code})${current.active !== nextEmbajador.active ? ` (${nextEmbajador.active ? 'reactivado' : 'pausado'})` : ''}.`,
         fromState: current.active ? 'Activo' : 'Pausado',
         toState: nextEmbajador.active ? 'Activo' : 'Pausado',
@@ -16045,13 +17843,18 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
           code: nextEmbajador.code,
           partnerType: 'embajador',
           active: Boolean(nextEmbajador.active),
+          leaderAccountId: nextEmbajador.leaderAccountId ?? null,
           ownerVendedorAccountId: nextEmbajador.ownerVendedorAccountId ?? null,
         },
       };
 
       const stateAccounts = isElevatedAdminRole(session.role) ? accounts : [];
-      const ownerChanged =
-        (current.ownerVendedorAccountId ?? null) !== (nextEmbajador.ownerVendedorAccountId ?? null);
+      const shouldCascade =
+        leaderChanged ||
+        ownerChanged ||
+        nextCode !== current.code ||
+        nextName !== current.name ||
+        nextQrStyleId !== (current.qrStyleId || 'classic-gold');
 
       if (USE_SUPABASE) {
         cacheReferrerMeta(nextEmbajador);
@@ -16062,6 +17865,8 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
             { Prefer: 'return=minimal' },
             {
               partner_type: 'embajador',
+              leader_account_id: nextEmbajador.leaderAccountId ?? null,
+              leader_name: nextEmbajador.leaderName ?? null,
               owner_vendedor_account_id: nextEmbajador.ownerVendedorAccountId ?? null,
               owner_vendedor_name: nextEmbajador.ownerVendedorName ?? null,
               owner_vendedor_tag: nextEmbajador.ownerVendedorTag ?? null,
@@ -16090,11 +17895,12 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
             saveFallbackReferrers(fallback);
           }
         }
-        if (ownerChanged) {
-          await syncEmbajadorQrsOwner(store, nextEmbajador, nextEmbajador.ownerVendedorAccountId ?? null, [
-            current.code,
-            nextEmbajador.code,
-          ]);
+        if (shouldCascade) {
+          await cascadeEmbajadorUpdatesToQrsAndLeads(store, {
+            prevEmbajador: current,
+            nextEmbajador,
+            updateQrNameAndStyle: true,
+          });
         }
         await recordActivityLog(updateActivity);
         const updatedStore = await getActiveStore();
@@ -16107,11 +17913,12 @@ app.patch('/api/embajadores/:id', requireDsbAuth, async (req, res) => {
 
       existing[index] = nextEmbajador;
       store.referrers = existing;
-      if (ownerChanged) {
-        await syncEmbajadorQrsOwner(store, nextEmbajador, nextEmbajador.ownerVendedorAccountId ?? null, [
-          current.code,
-          nextEmbajador.code,
-        ]);
+      if (shouldCascade) {
+        await cascadeEmbajadorUpdatesToQrsAndLeads(store, {
+          prevEmbajador: current,
+          nextEmbajador,
+          updateQrNameAndStyle: true,
+        });
       }
       await recordActivityLog(updateActivity, { store });
       writeStore(store);
@@ -19301,6 +21108,23 @@ app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
         eventName: nextEventName,
       };
 
+      if (
+        currentLeadLeaderId &&
+        targetLeaderId &&
+        currentLeadLeaderId !== targetLeaderId &&
+        updatedLead.googleCalendarEventId
+      ) {
+        await syncLeadAppointmentToGoogleCalendar(updatedLead, store, accounts, {
+          forceDelete: true,
+          overrideLeaderId: currentLeadLeaderId,
+        });
+      }
+      if (updatedLead.callOutcome === 'scheduled' && updatedLead.appointmentDate) {
+        await syncLeadAppointmentToGoogleCalendar(updatedLead, store, accounts, {
+          overrideLeaderId: targetLeaderId,
+        });
+      }
+
       const prevLeaderName = currentLeadLeaderId
         ? getLeaderNameById(currentLeadLeaderId, accounts) || currentLeadLeaderId
         : 'Sin organización';
@@ -19374,6 +21198,7 @@ app.post('/api/leads/:id/reassign', requireDsbAuth, async (req, res) => {
             lead_source_type: nextLeadSourceType,
             event_id: nextEventId,
             event_name: nextEventName,
+            qualification: updatedLead.qualification ?? null,
           },
           [
             'leader_account_id',
@@ -20102,6 +21927,380 @@ app.patch(
   }
 );
 
+// ----------------------------------------------------------------------------
+// AI Manager Google Calendar Integration Endpoints (Zero SQL Migration)
+// ----------------------------------------------------------------------------
+
+app.get('/api/ai-manager/google-calendar/status', requireAiManagerRole, async (_req, res) => {
+  applyNoStoreHeaders(res);
+  try {
+    const store = await getActiveStore();
+    const controls = sanitizeProcessControls(
+      store.settings?.processControls,
+      DEFAULT_PROCESS_CONTROLS
+    );
+    const config = getGoogleCalendarServiceAccountConfig();
+    return res.json({
+      ok: true,
+      configured: config.configured,
+      serviceAccountEmail: config.clientEmail,
+      links: controls.googleCalendarLinks || {},
+    });
+  } catch (err) {
+    logServerError('GET /api/ai-manager/google-calendar/status', err);
+    return res.status(503).json({
+      error: 'No se pudo consultar el estado de Google Calendar.',
+    });
+  }
+});
+
+app.patch(
+  '/api/ai-manager/accounts/:id/google-calendar',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (!isOrgLeaderRole(target.role)) {
+          return res.status(400).json({
+            error:
+              'Solo se puede vincular Google Calendar a cuentas de Propietario o Distribuidor.',
+          });
+        }
+
+        const rawCalendarId =
+          typeof body.calendarId === 'string' ? body.calendarId.trim().slice(0, 256) : '';
+        const enabled = typeof body.enabled === 'boolean' ? body.enabled : Boolean(rawCalendarId);
+
+        if (enabled && !rawCalendarId) {
+          return res.status(400).json({
+            error: 'Debes ingresar el correo Gmail o ID de Google Calendar para activar la sincronización.',
+          });
+        }
+
+        const parsedReminder =
+          body.reminderMinutes !== undefined ? Number(body.reminderMinutes) : 30;
+        const reminderMinutes =
+          Number.isFinite(parsedReminder) && parsedReminder >= 5 && parsedReminder <= 1440
+            ? Math.round(parsedReminder)
+            : 30;
+        const label =
+          typeof body.label === 'string' && body.label.trim()
+            ? body.label.trim().slice(0, 120)
+            : target.displayName || target.username || null;
+
+        const prevControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const prevLinks = { ...(prevControls.googleCalendarLinks || {}) };
+        const prevLink = prevLinks[target.id] || null;
+        const nowIso = new Date().toISOString();
+        const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+
+        let savedLink = null;
+        if (rawCalendarId) {
+          savedLink = sanitizeGoogleCalendarLinkRecord({
+            calendarId: rawCalendarId,
+            label,
+            enabled,
+            reminderMinutes,
+            linkedAt: prevLink?.linkedAt || nowIso,
+            linkedBy: actor.actorName,
+            lastSyncAt: prevLink?.lastSyncAt ?? null,
+            lastSyncStatus: prevLink?.lastSyncStatus ?? null,
+            lastSyncError: prevLink?.lastSyncError ?? null,
+          });
+          prevLinks[target.id] = savedLink;
+        } else {
+          delete prevLinks[target.id];
+        }
+
+        const nextControls = sanitizeProcessControls(
+          {
+            ...prevControls,
+            googleCalendarLinks: prevLinks,
+          },
+          prevControls
+        );
+        const config = getGoogleCalendarServiceAccountConfig();
+
+        const gcalActivity = {
+          action: 'google_calendar_updated',
+          category: 'system',
+          ...actor,
+          actorRole: 'ai_manager',
+          leaderAccountId: target.id,
+          summary: savedLink
+            ? `${actor.actorName} ${savedLink.enabled ? 'activó' : 'guardó (pausado)'} Google Calendar (${savedLink.calendarId}) para "${target.displayName}" (@${target.username}).`
+            : `${actor.actorName} desvinculó Google Calendar de "${target.displayName}" (@${target.username}).`,
+          fromState: prevLink?.calendarId
+            ? `${prevLink.calendarId} (${prevLink.enabled ? 'Activo' : 'Pausado'})`
+            : 'Sin vincular',
+          toState: savedLink
+            ? `${savedLink.calendarId} (${savedLink.enabled ? 'Activo' : 'Pausado'})`
+            : 'Sin vincular',
+          targetType: 'account',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (@${target.username})`,
+          metadata: {
+            calendarId: savedLink?.calendarId ?? null,
+            enabled: Boolean(savedLink?.enabled),
+            reminderMinutes: savedLink?.reminderMinutes ?? null,
+          },
+        };
+
+        if (USE_SUPABASE) {
+          memoryProcessControls = nextControls;
+          memorySettingsFallback.processControls = nextControls;
+          saveSupabaseOverlay();
+          await supabaseWriteWithOptionalColumns(
+            'app_settings?id=eq.default',
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              process_controls: nextControls,
+              updated_at: nowIso,
+            },
+            [
+              'gift_theme',
+              'custom_box_color',
+              'showcase_style',
+              'randomize_gifts',
+              'referral_prize_rule',
+              'process_controls',
+            ]
+          );
+          await recordActivityLog(gcalActivity);
+          const updatedStore = await getActiveStore();
+          return res.json({
+            ok: true,
+            accountId: target.id,
+            link: savedLink,
+            configured: config.configured,
+            serviceAccountEmail: config.clientEmail,
+            state: sanitizeStateForClient(updatedStore, req.dsbSession, 'ai_manager', accounts),
+          });
+        }
+
+        store.settings = {
+          ...store.settings,
+          processControls: nextControls,
+        };
+        await recordActivityLog(gcalActivity, { store });
+        writeStore(store);
+
+        return res.json({
+          ok: true,
+          accountId: target.id,
+          link: savedLink,
+          configured: config.configured,
+          serviceAccountEmail: config.clientEmail,
+          state: sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts),
+        });
+      } catch (err) {
+        logServerError('PATCH /api/ai-manager/accounts/:id/google-calendar', err);
+        return res.status(503).json({
+          error: 'No se pudo guardar la vinculación de Google Calendar.',
+        });
+      }
+    });
+  }
+);
+
+app.post(
+  '/api/ai-manager/accounts/:id/google-calendar/sync',
+  requireAiManagerRole,
+  async (req, res) => {
+    applyNoStoreHeaders(res);
+    const { id } = req.params;
+    const sendTestEvent = req.body?.sendTestEvent === true;
+
+    return withStoreMutationLock(async () => {
+      try {
+        const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+        const target = accounts.find((a) => a && a.id === id) || null;
+        if (!target) {
+          return res.status(404).json({ error: 'Cuenta no encontrada.' });
+        }
+        if (!isOrgLeaderRole(target.role)) {
+          return res.status(400).json({
+            error:
+              'Solo se puede sincronizar Google Calendar para cuentas de Propietario o Distribuidor.',
+          });
+        }
+
+        const config = getGoogleCalendarServiceAccountConfig();
+        if (!config.configured) {
+          return res.json({
+            ok: false,
+            configured: false,
+            serviceAccountEmail: null,
+            error:
+              'Faltan las credenciales de Google Service Account en Vercel (GOOGLE_SERVICE_ACCOUNT_JSON).',
+          });
+        }
+
+        const controls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const link = controls.googleCalendarLinks?.[target.id] || null;
+        if (!link || !link.calendarId) {
+          return res.status(400).json({
+            error: 'Primero guarda el correo de Google Calendar para esta cuenta.',
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        let syncedCount = 0;
+        let failedCount = 0;
+        let lastError = null;
+        const touchedLeads = [];
+
+        if (sendTestEvent) {
+          try {
+            await sendGoogleCalendarTestEvent(link, target, config);
+            syncedCount = 1;
+            updateStoreGoogleCalendarLinkStatus(store, target.id, {
+              lastSyncAt: nowIso,
+              lastSyncStatus: 'ok',
+              lastSyncError: null,
+            });
+          } catch (err) {
+            failedCount = 1;
+            lastError = String(err?.message || err || 'Error al enviar cita de prueba').slice(0, 300);
+            updateStoreGoogleCalendarLinkStatus(store, target.id, {
+              lastSyncAt: nowIso,
+              lastSyncStatus: 'error',
+              lastSyncError: lastError,
+            });
+          }
+        } else {
+          const linksMap = controls.googleCalendarLinks || {};
+          const eligibleLeaderIds = new Set([target.id]);
+          if (target.role === 'lider') {
+            for (const acc of accounts) {
+              if (
+                acc &&
+                acc.role === 'admin' &&
+                acc.leaderAccountId === target.id &&
+                !linksMap[acc.id]?.calendarId
+              ) {
+                eligibleLeaderIds.add(acc.id);
+              }
+            }
+          }
+
+          const leadsList = Array.isArray(store.leads) ? store.leads : [];
+          for (let i = 0; i < leadsList.length; i += 1) {
+            const lead = normalizeLeadRecord(leadsList[i]);
+            if (lead.callOutcome !== 'scheduled' || !isValidAppointmentDate(lead.appointmentDate)) {
+              continue;
+            }
+            const effLeader = getEffectiveLeadLeaderId(lead, accounts, store.referrers || []);
+            if (!effLeader || !eligibleLeaderIds.has(effLeader)) continue;
+
+            // Force sync even if link.enabled is false during manual sync button? Use enabled check or allow manual sync with saved calendarId:
+            const result = await syncLeadAppointmentToGoogleCalendar(lead, store, accounts, {
+              overrideLeaderId: target.id,
+              allowDisabled: true,
+            });
+            if (result.ok) {
+              syncedCount += 1;
+              leadsList[i] = lead;
+              touchedLeads.push(lead);
+            } else if (!result.skipped) {
+              failedCount += 1;
+              lastError = result.error || 'Error de sincronización';
+            }
+          }
+
+          updateStoreGoogleCalendarLinkStatus(store, target.id, {
+            lastSyncAt: nowIso,
+            lastSyncStatus: failedCount > 0 && syncedCount === 0 ? 'error' : 'ok',
+            lastSyncError: lastError,
+          });
+        }
+
+        const updatedControls = sanitizeProcessControls(
+          store.settings?.processControls,
+          DEFAULT_PROCESS_CONTROLS
+        );
+        const updatedLink = updatedControls.googleCalendarLinks?.[target.id] || link;
+
+        if (USE_SUPABASE) {
+          memoryProcessControls = updatedControls;
+          memorySettingsFallback.processControls = updatedControls;
+          saveSupabaseOverlay();
+          for (const touched of touchedLeads) {
+            await supabaseWriteWithOptionalColumns(
+              `leads?id=eq.${encodeURIComponent(touched.id)}`,
+              'PATCH',
+              { Prefer: 'return=minimal' },
+              { qualification: touched.qualification ?? null },
+              []
+            ).catch(() => {});
+          }
+          await supabaseWriteWithOptionalColumns(
+            'app_settings?id=eq.default',
+            'PATCH',
+            { Prefer: 'return=minimal' },
+            {
+              process_controls: updatedControls,
+              updated_at: nowIso,
+            },
+            [
+              'gift_theme',
+              'custom_box_color',
+              'showcase_style',
+              'randomize_gifts',
+              'referral_prize_rule',
+              'process_controls',
+            ]
+          ).catch(() => {});
+          const updatedStore = await getActiveStore();
+          return res.json({
+            ok: failedCount === 0 || syncedCount > 0,
+            configured: true,
+            serviceAccountEmail: config.clientEmail,
+            syncedCount,
+            failedCount,
+            lastError,
+            link: updatedLink,
+            state: sanitizeStateForClient(updatedStore, req.dsbSession, 'ai_manager', accounts),
+          });
+        }
+
+        writeStore(store);
+        return res.json({
+          ok: failedCount === 0 || syncedCount > 0,
+          configured: true,
+          serviceAccountEmail: config.clientEmail,
+          syncedCount,
+          failedCount,
+          lastError,
+          link: updatedLink,
+          state: sanitizeStateForClient(store, req.dsbSession, 'ai_manager', accounts),
+        });
+      } catch (err) {
+        logServerError('POST /api/ai-manager/accounts/:id/google-calendar/sync', err);
+        return res.status(503).json({
+          error: 'No se pudo sincronizar Google Calendar.',
+        });
+      }
+    });
+  }
+);
+
 if (!IS_VERCEL && fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   app.use(express.static(DIST_DIR));
   app.get('*', (_req, res) => {
@@ -20155,7 +22354,15 @@ export {
   sanitizeAvatarUrl,
   sanitizeGiftImageUrl,
   sanitizeQualification,
+  sanitizePriorityLevel,
+  sanitizeCaptureChannel,
+  sanitizeGoogleCalendarLinks,
   sanitizeProcessControlsForRole,
+  getTelemarketingScopedOrgIds,
+  getGoogleCalendarServiceAccountConfig,
+  resetGoogleCalendarTokenCache,
+  buildGoogleCalendarEventPayload,
+  syncLeadAppointmentToGoogleCalendar,
   isValidQrTargetUrl,
   signToken,
   verifyToken,
@@ -20172,6 +22379,7 @@ export {
   getEffectiveReferrerLeaderId,
   getAuthorizedCrossDistribuidorTransferIds,
   getPropietarioEligibleDistribuidorIds,
+  getPropietarioEmbajadorQrEligibleOrgIds,
   filterVisibleAccountsForAdmin,
   normalizeEventRecord,
   enforceRefParamOnUrl,

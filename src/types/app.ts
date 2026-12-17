@@ -14,6 +14,27 @@ export type CallOutcome = 'pending' | 'scheduled' | 'not_scheduled';
 
 export type CreditTier = 'alto' | 'medio' | 'basico';
 
+export type LeadPriorityLevel = 1 | 2;
+
+export interface GoogleCalendarOrgLink {
+  calendarId: string;
+  label?: string | null;
+  enabled: boolean;
+  reminderMinutes: number;
+  linkedAt?: string | null;
+  linkedBy?: string | null;
+  lastSyncAt?: string | null;
+  lastSyncStatus?: 'ok' | 'error' | null;
+  lastSyncError?: string | null;
+}
+
+export interface GoogleCalendarStatusResponse {
+  ok: true;
+  configured: boolean;
+  serviceAccountEmail: string | null;
+  links: Record<string, GoogleCalendarOrgLink>;
+}
+
 export interface EventItem {
   id: string;
   name: string;
@@ -60,6 +81,12 @@ export interface LeadQualification {
   addressCoords?: { lat: number; lng: number } | null;
   appointmentTime?: string | null; // 'HH:MM' 24h
   scheduledInHot?: boolean | null;
+  priorityLevel?: LeadPriorityLevel | null;
+  telemarketingNote?: string | null;
+  telemarketingNoteBy?: string | null;
+  telemarketingNoteAt?: string | null;
+  captureChannel?: 'qr' | 'web' | 'manual' | null;
+  googleCalendarEventId?: string | null;
 }
 
 export type GiftVisualKey =
@@ -200,6 +227,12 @@ export interface Lead {
   orderVerifiedBy?: string | null;
   reposoReason?: string | null;
   reposoHistory?: ReposoHistoryEntry[] | null;
+  priorityLevel?: LeadPriorityLevel | null;
+  telemarketingNote?: string | null;
+  telemarketingNoteBy?: string | null;
+  telemarketingNoteAt?: string | null;
+  captureChannel?: 'qr' | 'web' | 'manual' | null;
+  googleCalendarEventId?: string | null;
   createdAt: string;
 }
 
@@ -265,6 +298,7 @@ export interface ProcessControls {
   demotedFromLiderIds?: string[];
   rapidLeadBypassAccountIds?: string[];
   rapidLeadBypassDisabledAccountIds?: string[];
+  googleCalendarLinks?: Record<string, GoogleCalendarOrgLink>;
 }
 
 export interface SystemHealthReport {
@@ -397,6 +431,8 @@ export type ActivityLogAction =
   | 'admin_password_change'
   | 'ai_manager_credentials_updated'
   | 'rapid_lead_bypass_updated'
+  | 'google_calendar_updated'
+  | 'qr_updated'
   | 'gift_changed'
   | 'master_reset'
   | (string & {});

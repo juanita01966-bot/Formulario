@@ -1,7 +1,7 @@
 import { create as createQrMatrix } from 'qrcode';
 import type { QrStyleId } from '../../types/app';
 
-export const LOGO_PUBLIC_PATH = '/images/logo%20ciprian.png';
+export const LOGO_PUBLIC_PATH = '/logo.png';
 const QR_QUIET_MARGIN = 3;
 
 export interface ReferralQrTheme {
@@ -19,7 +19,7 @@ export interface ReferralQrTheme {
 export const REFERRAL_QR_THEMES: Record<QrStyleId, ReferralQrTheme> = {
   'classic-gold': {
     id: 'classic-gold',
-    label: 'Dorado Ciprian',
+    label: 'Dorado Caliente',
     cardBg: '#FFFDF9',
     cardInnerBg: '#FFF9ED',
     fg: '#22150E',
@@ -151,7 +151,7 @@ export function buildReferralUrl(originUrl: string, code: string): string {
 export function buildWhatsAppShareUrl(
   partner: { name: string; code: string; phone?: string },
   referralUrl: string,
-  brandName = 'The Ciprian Company'
+  brandName = 'QR Caliente'
 ): string {
   const cleanDigits = (partner.phone || '').replace(/[^\d]/g, '');
   const message =
@@ -389,13 +389,13 @@ export async function renderReferralQrCardCanvas(
   ctx.fillStyle = theme.accent;
   ctx.font = '700 22px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.fillText(
-    (options.brandTitle || 'THE CIPRIAN COMPANY · EMBAJADOR OFICIAL').toUpperCase(),
+    (options.brandTitle || 'QR CALIENTE · EMBAJADOR OFICIAL').toUpperCase(),
     W / 2,
     102
   );
 
   // Ambassador Name (with optional circular gold-bordered portrait or emoji medallion beside name)
-  const nameText = options.partnerName.trim() || 'Embajador Ciprian';
+  const nameText = options.partnerName.trim() || 'Embajador QR Caliente';
   const nameFontSize = nameText.length > 26 ? 38 : nameText.length > 18 ? 44 : 50;
   const cleanEmoji = typeof options.emoji === 'string' ? options.emoji.trim() : '';
   ctx.fillStyle = theme.fg;
@@ -507,24 +507,37 @@ export async function renderReferralQrCardCanvas(
     ctx.restore();
   }
 
-  // Center Ciprian medallion
+  // Center QR Caliente medallion (crisp ivory circular backing so flame emblem stands out on every theme)
   const cx = offsetX + (QR_QUIET_MARGIN + size / 2) * unit;
   const cy = offsetY + (QR_QUIET_MARGIN + size / 2) * unit;
   const medallionR = size * 0.118 * unit;
-  const imgR = medallionR * 0.87;
+  const imgR = medallionR * 0.90;
 
   ctx.save();
+  // Quiet halo matching QR card background for high-contrast error-correction H scannability
   ctx.fillStyle = theme.cardInnerBg;
   ctx.beginPath();
   ctx.arc(cx, cy, medallionR + unit * 0.55, 0, Math.PI * 2);
   ctx.fill();
 
+  // Crisp ivory-white circular medallion backing behind /logo.png
+  ctx.fillStyle = '#FFFDF9';
+  ctx.beginPath();
+  ctx.arc(cx, cy, medallionR, 0, Math.PI * 2);
+  ctx.fill();
+
   if (logoImg) {
+    const natW = logoImg.naturalWidth || logoImg.width || 1;
+    const natH = logoImg.naturalHeight || logoImg.height || 1;
+    const fitBox = imgR * 1.94;
+    const ratio = Math.min(fitBox / natW, fitBox / natH);
+    const drawW = natW * ratio;
+    const drawH = natH * ratio;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, imgR, 0, Math.PI * 2);
     ctx.clip();
-    ctx.drawImage(logoImg, cx - imgR, cy - imgR, imgR * 2, imgR * 2);
+    ctx.drawImage(logoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
     ctx.restore();
   }
 
@@ -566,7 +579,7 @@ export async function renderReferralQrCardCanvas(
   ctx.fillText(codeText, W / 2, pillY + pillH / 2 + 1);
   ctx.restore();
 
-  // Footer invitation line
+  // Footer invitation line & QR Caliente brand seal
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -575,14 +588,23 @@ export async function renderReferralQrCardCanvas(
   ctx.fillText(
     options.subtitle || 'Escanea y reclama tu obsequio del Show de Cocina',
     W / 2,
-    1146,
+    1140,
     W - 140
   );
 
   ctx.fillStyle = theme.muted;
-  ctx.font = '500 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '500 19px ui-monospace, SFMono-Regular, Menlo, monospace';
   const displayUrl = options.referralUrl.replace(/^https?:\/\//i, '');
-  ctx.fillText(displayUrl, W / 2, 1196, W - 140);
+  ctx.fillText(displayUrl, W / 2, 1188, W - 140);
+
+  // Subtle QR Caliente watermark seal centered on bottom frame
+  const sealLabel = 'QR CALIENTE';
+  ctx.font = '800 16px Cinzel, Fraunces, Georgia, serif';
+  const sealW = ctx.measureText(sealLabel).width + 44;
+  ctx.fillStyle = theme.cardBg;
+  ctx.fillRect(W / 2 - sealW / 2, 1222, sealW, 30);
+  ctx.fillStyle = theme.accent;
+  ctx.fillText(sealLabel, W / 2, 1238);
   ctx.restore();
 
   return canvas;

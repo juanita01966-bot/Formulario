@@ -118,8 +118,8 @@ export function playDopamineChime(tierLevel = 1, prefersReduced = false): void {
 
 const CARD_W = 1080;
 const CARD_H = 1350;
-const LOGO_PATH = '/images/logo%20ciprian.png';
-const DEFAULT_QR_FILENAME = 'QR-The-Ciprian-Company.png';
+const LOGO_PATH = '/logo.png';
+const DEFAULT_QR_FILENAME = 'QR-Caliente-Royal-Prestige.png';
 const TARGET_REF_KEYS = ['ref', 'tag', 'r', 'qr'] as const;
 
 function extractRefCodeFromTargetUrl(rawUrl: string): string {
@@ -361,7 +361,7 @@ export async function generateShareQrAssets(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#F4CA73';
   ctx.font = '700 23px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText('✦  THE CIPRIAN COMPANY · ROYAL PRESTIGE  ✦', CARD_W / 2, 128);
+  ctx.fillText('✦  QR CALIENTE · ROYAL PRESTIGE  ✦', CARD_W / 2, 128);
 
   ctx.fillStyle = '#FFFDF9';
   ctx.font = '700 54px "Fraunces", Georgia, serif';
@@ -443,17 +443,23 @@ export async function generateShareQrAssets(
 
   ctx.beginPath();
   ctx.arc(cx, cy, medalRadius, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFDF9';
+  ctx.fill();
   ctx.clip();
-  if (logoImg) {
-    ctx.drawImage(logoImg, cx - medalRadius, cy - medalRadius, medalRadius * 2, medalRadius * 2);
+  if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+    const maxBox = medalRadius * 1.88;
+    const scale = Math.min(maxBox / logoImg.naturalWidth, maxBox / logoImg.naturalHeight);
+    const drawW = logoImg.naturalWidth * scale;
+    const drawH = logoImg.naturalHeight * scale;
+    ctx.drawImage(logoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
   } else {
     ctx.fillStyle = '#1B0E07';
     ctx.fillRect(cx - medalRadius, cy - medalRadius, medalRadius * 2, medalRadius * 2);
     ctx.fillStyle = '#F4CA73';
-    ctx.font = '700 34px Georgia, serif';
+    ctx.font = '700 32px "Cinzel", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('TCC', cx, cy);
+    ctx.fillText('QRC', cx, cy);
   }
   ctx.restore();
 

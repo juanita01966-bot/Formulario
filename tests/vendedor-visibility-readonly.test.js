@@ -269,6 +269,7 @@ describe('Vendedor Full Prospect Visibility & Strict Read-Only Lock While In Tel
         appointmentDate: '2026-12-28',
         appointmentSlot: 'tarde',
         appointmentTime: '15:30',
+        priorityLevel: 1,
       }),
     });
     assert.strictEqual(markSched.status, 200);
@@ -501,6 +502,7 @@ describe('Vendedor Full Prospect Visibility & Strict Read-Only Lock While In Tel
         appointmentDate: '2026-12-30',
         appointmentSlot: 'noche',
         appointmentTime: '19:00',
+        priorityLevel: 1,
       }),
     });
     assert.strictEqual(schedPending.status, 200);
@@ -536,6 +538,7 @@ describe('Vendedor Full Prospect Visibility & Strict Read-Only Lock While In Tel
         callOutcome: 'scheduled',
         appointmentDate: '2026-12-31',
         appointmentSlot: 'manana',
+        priorityLevel: 2,
       }),
     });
     assert.strictEqual(schedReposo.status, 200);

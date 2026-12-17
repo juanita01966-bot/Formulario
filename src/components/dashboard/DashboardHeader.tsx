@@ -232,16 +232,6 @@ function formatAlertActorTag(alert: SecurityAlert): string {
   return parts.length > 0 ? parts.join(' · ') : 'Sistema';
 }
 
-function getInitials(name: string): string {
-  const cleaned = name.trim();
-  if (!cleaned) return 'US';
-  const parts = cleaned.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
-  }
-  return cleaned.slice(0, 2).toUpperCase();
-}
-
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   leads,
   activeTab,
@@ -268,10 +258,28 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const isDarkSurface = surfaceTheme !== 'porcelain';
   const greetingName = (currentUser?.displayName || currentUser?.username || '').trim();
   const effectiveAvatarUrl = (avatarUrl !== undefined ? avatarUrl : currentUser?.avatarUrl) ?? null;
-  const userInitials = useMemo(() => getInitials(greetingName), [greetingName]);
   const canEditOwnAvatar =
     (userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') &&
     Boolean(onUpdateAvatar);
+  const renderAvatarContent = () =>
+    effectiveAvatarUrl ? (
+      <img
+        src={effectiveAvatarUrl}
+        alt={greetingName || 'Perfil'}
+        className="h-full w-full rounded-full object-cover"
+      />
+    ) : (
+      <span
+        data-preserve-surface="true"
+        className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#FFFDF9] p-0.5 sm:p-1 border border-[#D4A437]/75"
+      >
+        <img
+          src="/logo.png"
+          alt="QR Caliente"
+          className="h-full w-full rounded-full object-contain"
+        />
+      </span>
+    );
   const pendingLeads = useMemo(
     () =>
       leads.filter(
@@ -375,7 +383,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       <div className="mx-auto max-w-6xl pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-5 lg:px-6 py-1.5 sm:py-3.5">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
         <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-x-2 sm:gap-y-2 md:flex md:items-center md:justify-between md:gap-2.5 lg:gap-4">
-          {/* LEFT: User Profile Avatar Medallion + QR Ciprian + Inline Fraktur Role + Hola {greetingName} */}
+          {/* LEFT: User Profile Avatar Medallion + QR Caliente + Inline Fraktur Role + Hola {greetingName} */}
           <div className="sm:col-start-1 sm:row-start-1 flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1 sm:flex-initial">
             {canEditOwnAvatar ? (
               <motion.button
@@ -395,30 +403,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 }}
               >
                 <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full">
-                  {effectiveAvatarUrl ? (
-                    <img
-                      src={effectiveAvatarUrl}
-                      alt={greetingName || 'Perfil'}
-                      className="h-full w-full rounded-full object-cover"
-                    />
-                  ) : (
-                    <span
-                      data-preserve-surface="true"
-                      className={`flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider select-none ${
-                        userRole === 'lider' ? 'text-[#EDE9FE]' : 'text-[#F7DC88]'
-                      }`}
-                      style={{
-                        background:
-                          userRole === 'ai_manager'
-                            ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
-                            : userRole === 'lider'
-                              ? 'linear-gradient(135deg, #3B0764 0%, #1E0A47 100%)'
-                              : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
-                      }}
-                    >
-                      {userInitials}
-                    </span>
-                  )}
+                  {renderAvatarContent()}
                   <span
                     aria-hidden="true"
                     data-preserve-surface="true"
@@ -445,34 +430,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                     : `0 6px 16px -6px ${theme.glowRgba}`,
                 }}
               >
-                {effectiveAvatarUrl ? (
-                  <img
-                    src={effectiveAvatarUrl}
-                    alt={greetingName || 'Perfil'}
-                    className="h-full w-full rounded-full object-cover"
-                  />
-                ) : (
-                  <span
-                    data-preserve-surface="true"
-                    className={`flex h-full w-full items-center justify-center rounded-full text-[11px] sm:text-xs font-extrabold tracking-wider select-none ${
-                      userRole === 'lider' ? 'text-[#EDE9FE]' : 'text-[#F7DC88]'
-                    }`}
-                    style={{
-                      background:
-                        userRole === 'vendedor'
-                          ? 'linear-gradient(135deg, #23301D 0%, #141C10 100%)'
-                          : userRole === 'telemarketing'
-                            ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-                            : userRole === 'ai_manager'
-                              ? 'linear-gradient(135deg, #2A1D06 0%, #140E04 100%)'
-                              : userRole === 'lider'
-                                ? 'linear-gradient(135deg, #3B0764 0%, #1E0A47 100%)'
-                                : 'linear-gradient(135deg, #3B0A14 0%, #16070B 100%)',
-                    }}
-                  >
-                    {userInitials}
-                  </span>
-                )}
+                {renderAvatarContent()}
               </div>
             )}
 
@@ -480,15 +438,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 flex-nowrap min-w-0">
                 <h1
                   data-dsb-title="true"
-                  className="font-sans text-[13px] min-[380px]:text-[14.5px] sm:text-lg md:text-[16px] lg:text-[19px] xl:text-xl font-extrabold tracking-[-0.02em] leading-none sm:leading-tight shrink-0"
-                  style={{
-                    color: '#09090B',
-                    WebkitTextStroke: '2px #FFFFFF',
-                    paintOrder: 'stroke fill',
-                    textShadow: '0 2px 8px rgba(0,0,0,0.28)',
-                  }}
+                  className="font-brand-caliente brand-caliente-text text-[13px] min-[380px]:text-[14.5px] sm:text-lg md:text-[16px] lg:text-[19px] xl:text-xl font-extrabold tracking-[0.03em] leading-none sm:leading-tight shrink-0 whitespace-nowrap"
                 >
-                  QR Ciprian
+                  QR Caliente
                 </h1>
                 {/* Mobile (< 640px): Inline Fraktur Role Signature right beside title */}
                 <span

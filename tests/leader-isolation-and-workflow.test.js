@@ -656,6 +656,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-30',
           appointmentSlot: 'tarde',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(schedOk.status, 200);
@@ -691,6 +692,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-31',
           appointmentSlot: 'noche',
+          priorityLevel: 2,
         }),
       });
       assert.strictEqual(schedKev.status, 200);
@@ -941,6 +943,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-30',
           appointmentSlot: 'tarde',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(leaderBackToCita.status, 200);
@@ -1797,6 +1800,7 @@ describe('Multi-Leader Isolation, Events RBAC, Manual Prospects, Telemarketing &
           appointmentDate: '2026-12-26',
           appointmentSlot: 'manana',
           appointmentTime: '09:30',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(tmkSched.status, 200);

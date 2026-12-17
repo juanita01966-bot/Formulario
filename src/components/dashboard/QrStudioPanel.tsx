@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -8,13 +9,17 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Edit3,
   Eye,
+  EyeOff,
   FileCode2,
   History,
+  KeyRound,
   Layers,
   Link2,
   Palette,
   QrCode,
+  Save,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -23,9 +28,11 @@ import {
   Upload,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { create as createQrMatrix, type QRCode as QrCodeMatrix } from 'qrcode';
 import type {
+  AppState,
   Lead,
   QrCodeRecord,
   QrDotShape,
@@ -35,7 +42,11 @@ import type {
   UserAccount,
   UserRole,
 } from '../../types/app';
-import type { CreateQrPayload } from '../../services/storeClient';
+import {
+  updateQrCode,
+  type CreateQrPayload,
+  type UpdateQrPayload,
+} from '../../services/storeClient';
 import {
   buildReferralUrl,
   downloadReferralQrPng,
@@ -63,6 +74,14 @@ interface QrStudioPanelProps {
   defaultTicketAmount?: number;
   defaultUrl: string;
   userRole?: UserRole;
+  currentUser?: {
+    userId?: string;
+    displayName?: string;
+    username?: string;
+    tag?: string;
+    canTransferBetweenDistribuidores?: boolean;
+  } | null;
+  onStateUpdated?: (state: AppState) => void;
   onCreateQr: (payload: CreateQrPayload) => Promise<void>;
   onDeleteQr: (id: string) => Promise<void>;
   onGoToAccounts?: () => void;
@@ -83,7 +102,7 @@ interface QrPresetConfig {
 const QR_PRESETS: QrPresetConfig[] = [
   {
     id: 'classic-gold',
-    name: 'Dorado Ciprian',
+    name: 'Dorado Caliente',
     subtitle: 'Espresso & Champán',
     foregroundColor: '#22150E',
     backgroundColor: '#FFF9ED',
@@ -147,10 +166,10 @@ const DOT_SHAPES: Array<{ id: QrDotShape; label: string; hint: string }> = [
 const FRAME_SUGGESTIONS = [
   'Escanea y reclama tu obsequio',
   'Show de Cocina · Mesa VIP',
-  'Invitado Especial Ciprian',
+  'Invitado Especial QR Caliente',
 ];
 
-const LOGO_PUBLIC_PATH = '/images/logo%20ciprian.png';
+const LOGO_PUBLIC_PATH = '/logo.png';
 const QR_QUIET_MARGIN = 3;
 
 function isValidQrUrl(raw: string): boolean {
@@ -267,7 +286,7 @@ function slugifyFilename(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return base || 'ciprian-qr';
+  return base || 'qr-caliente';
 }
 
 function escapeXml(value: string): string {
@@ -346,7 +365,7 @@ const QrSvgArtwork: React.FC<QrSvgArtworkProps> = ({
   const { size, totalUnits, modulesPath } = computed;
   const center = QR_QUIET_MARGIN + size / 2;
   const medallionRadius = size * 0.118;
-  const imgRadius = medallionRadius * 0.87;
+  const imgRadius = medallionRadius * 0.90;
   const eyeOuterRx = dotShape === 'square' ? 0.2 : dotShape === 'rounded' ? 1.65 : 2.1;
 
   const finderOrigins: Array<[number, number]> = [
@@ -411,7 +430,7 @@ const QrSvgArtwork: React.FC<QrSvgArtworkProps> = ({
             cx={center}
             cy={center}
             r={medallionRadius}
-            fill={backgroundColor}
+            fill="#FFFDF9"
             stroke={`url(#qr-gold-ring-${uid})`}
             strokeWidth={Math.max(0.32, size * 0.013)}
           />
@@ -422,7 +441,7 @@ const QrSvgArtwork: React.FC<QrSvgArtworkProps> = ({
             width={imgRadius * 2}
             height={imgRadius * 2}
             clipPath={`url(#qr-logo-clip-${uid})`}
-            preserveAspectRatio="xMidYMid slice"
+            preserveAspectRatio="xMidYMid meet"
           />
         </g>
       )}
@@ -566,12 +585,12 @@ async function exportQrPngHd(
     ctx.restore();
   }
 
-  // Center Ciprian medallion
+  // Center QR Caliente medallion (crisp ivory backing so flame emblem stands out on all themes)
   if (params.includeLogo) {
     const cx = offsetX + (QR_QUIET_MARGIN + size / 2) * unit;
     const cy = offsetY + (QR_QUIET_MARGIN + size / 2) * unit;
     const medallionR = size * 0.118 * unit;
-    const imgR = medallionR * 0.87;
+    const imgR = medallionR * 0.90;
 
     ctx.save();
     ctx.fillStyle = params.backgroundColor;
@@ -579,12 +598,23 @@ async function exportQrPngHd(
     ctx.arc(cx, cy, medallionR + unit * 0.55, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.fillStyle = '#FFFDF9';
+    ctx.beginPath();
+    ctx.arc(cx, cy, medallionR, 0, Math.PI * 2);
+    ctx.fill();
+
     if (resolvedLogoImg) {
+      const natW = resolvedLogoImg.naturalWidth || resolvedLogoImg.width || 1;
+      const natH = resolvedLogoImg.naturalHeight || resolvedLogoImg.height || 1;
+      const fitBox = imgR * 1.94;
+      const ratio = Math.min(fitBox / natW, fitBox / natH);
+      const drawW = natW * ratio;
+      const drawH = natH * ratio;
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, imgR, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(resolvedLogoImg, cx - imgR, cy - imgR, imgR * 2, imgR * 2);
+      ctx.drawImage(resolvedLogoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
       ctx.restore();
     }
 
@@ -632,7 +662,7 @@ async function exportQrPngHd(
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), 'image/png', 1)
   );
-  const filename = `qr-${slugifyFilename(params.name || 'ciprian')}.png`;
+  const filename = `qr-${slugifyFilename(params.name || 'qr-caliente')}.png`;
 
   if (blob) {
     const url = URL.createObjectURL(blob);
@@ -668,7 +698,7 @@ function exportQrSvgFile(params: QrVisualParams, logoDataUri: string | null): vo
 
   const center = QR_QUIET_MARGIN + size / 2;
   const medallionRadius = size * 0.118;
-  const imgRadius = medallionRadius * 0.87;
+  const imgRadius = medallionRadius * 0.90;
   const eyeOuterRx = params.dotShape === 'square' ? 0.2 : params.dotShape === 'rounded' ? 1.65 : 2.1;
 
   const finderOrigins: Array<[number, number]> = [
@@ -698,14 +728,12 @@ function exportQrSvgFile(params: QrVisualParams, logoDataUri: string | null): vo
       <circle cx="${center}" cy="${center}" r="${(medallionRadius + 0.55).toFixed(3)}" fill="${escapeXml(
         params.backgroundColor
       )}" />
-      <circle cx="${center}" cy="${center}" r="${medallionRadius.toFixed(3)}" fill="${escapeXml(
-        params.backgroundColor
-      )}" stroke="url(#ciprianGoldRing)" stroke-width="${Math.max(0.32, size * 0.013).toFixed(3)}" />
+      <circle cx="${center}" cy="${center}" r="${medallionRadius.toFixed(3)}" fill="#FFFDF9" stroke="url(#qrCalienteGoldRing)" stroke-width="${Math.max(0.32, size * 0.013).toFixed(3)}" />
       <image href="${escapeXml(logoHref)}" x="${(center - imgRadius).toFixed(3)}" y="${(
         center - imgRadius
       ).toFixed(3)}" width="${(imgRadius * 2).toFixed(3)}" height="${(
         imgRadius * 2
-      ).toFixed(3)}" clip-path="url(#ciprianLogoClip)" preserveAspectRatio="xMidYMid slice" />`
+      ).toFixed(3)}" clip-path="url(#qrCalienteLogoClip)" preserveAspectRatio="xMidYMid meet" />`
     : '';
 
   const fontSize = caption.length > 36 ? 28 : caption.length > 26 ? 32 : 36;
@@ -720,10 +748,10 @@ function exportQrSvgFile(params: QrVisualParams, logoDataUri: string | null): vo
   const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <clipPath id="ciprianLogoClip">
+    <clipPath id="qrCalienteLogoClip">
       <circle cx="${center}" cy="${center}" r="${imgRadius.toFixed(3)}" />
     </clipPath>
-    <linearGradient id="ciprianGoldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="qrCalienteGoldRing" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#FDE68A" />
       <stop offset="50%" stop-color="#C88A2B" />
       <stop offset="100%" stop-color="#8B550E" />
@@ -741,7 +769,7 @@ function exportQrSvgFile(params: QrVisualParams, logoDataUri: string | null): vo
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `qr-${slugifyFilename(params.name || 'ciprian')}.svg`;
+  link.download = `qr-${slugifyFilename(params.name || 'qr-caliente')}.svg`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -757,6 +785,8 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
   defaultTicketAmount = 0,
   defaultUrl,
   userRole = 'admin',
+  currentUser = null,
+  onStateUpdated,
   onCreateQr,
   onDeleteQr,
   onGoToAccounts,
@@ -767,10 +797,277 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
   const [historyPage, setHistoryPage] = useState(1);
   const HISTORY_PAGE_SIZE = 9;
 
+  const isAiManager = userRole === 'ai_manager';
+  const isLiderRank = userRole === 'lider';
+  const canEditEmbajadorQrs = isAiManager || isLiderRank;
+
+  const [historyBanner, setHistoryBanner] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Portaled "Editar QR de Embajador" modal state (Propietario & AI Manager)
+  const [editingQrState, setEditingQrState] = useState<{
+    item: QrCodeRecord;
+    referrer: ReferralPartner;
+  } | null>(null);
+  const [editQrName, setEditQrName] = useState('');
+  const [editQrFrameText, setEditQrFrameText] = useState('');
+  const [editQrStyleId, setEditQrStyleId] = useState<QrStyleId>('classic-gold');
+  const [editQrDotShape, setEditQrDotShape] = useState<QrDotShape>('rounded');
+  const [editQrFg, setEditQrFg] = useState('#22150E');
+  const [editQrBg, setEditQrBg] = useState('#FFF9ED');
+  const [editQrIncludeLogo, setEditQrIncludeLogo] = useState(true);
+  const [editQrLeaderId, setEditQrLeaderId] = useState('');
+  const [editQrOwnerVendedorId, setEditQrOwnerVendedorId] = useState('');
+  const [editQrPassword, setEditQrPassword] = useState('');
+  const [showEditQrPassword, setShowEditQrPassword] = useState(false);
+  const [savingEditQr, setSavingEditQr] = useState(false);
+  const [editQrError, setEditQrError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!historyBanner) return;
+    const timer = window.setTimeout(() => setHistoryBanner(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [historyBanner]);
+
+  useEffect(() => {
+    if (!editingQrState) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !savingEditQr) {
+        setEditingQrState(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [editingQrState, savingEditQr]);
+
   const activeVendedores = useMemo(
     () => accounts.filter((a) => a.role === 'vendedor' && a.active),
     [accounts]
   );
+
+  const eligibleEditLeaders = useMemo<
+    Array<{ id: string; displayName: string; username: string; role: 'lider' | 'admin'; active: boolean }>
+  >(() => {
+    if (!canEditEmbajadorQrs) return [];
+    if (isAiManager) {
+      return accounts
+        .filter((a) => (a.role === 'lider' || a.role === 'admin') && a.active)
+        .sort((a, b) => {
+          if (a.role !== b.role) return a.role === 'lider' ? -1 : 1;
+          return (a.displayName || a.username).localeCompare(b.displayName || b.username, 'es', {
+            sensitivity: 'base',
+          });
+        })
+        .map((a) => ({
+          id: a.id,
+          displayName: a.displayName || a.username,
+          username: a.username,
+          role: a.role === 'lider' ? 'lider' : 'admin',
+          active: a.active,
+        }));
+    }
+
+    // Propietario (lider): self + active supervised Distribuidores (NEVER other Propietarios!)
+    const selfId = currentUser?.userId || '';
+    const list: Array<{
+      id: string;
+      displayName: string;
+      username: string;
+      role: 'lider' | 'admin';
+      active: boolean;
+    }> = [];
+    const selfAcc = selfId ? accounts.find((a) => a.id === selfId) : null;
+    if (selfAcc) {
+      list.push({
+        id: selfAcc.id,
+        displayName: selfAcc.displayName || selfAcc.username,
+        username: selfAcc.username,
+        role: 'lider',
+        active: selfAcc.active,
+      });
+    } else if (selfId) {
+      list.push({
+        id: selfId,
+        displayName: currentUser?.displayName || currentUser?.username || 'Mi organización',
+        username: currentUser?.username || '',
+        role: 'lider',
+        active: true,
+      });
+    }
+    const canCrossDist = Boolean(currentUser?.canTransferBetweenDistribuidores);
+    const supervised = accounts
+      .filter(
+        (a) =>
+          a.role === 'admin' &&
+          a.active &&
+          a.id !== selfId &&
+          (canCrossDist
+            ? !a.leaderAccountId || a.leaderAccountId === selfId
+            : a.leaderAccountId === selfId)
+      )
+      .sort((a, b) =>
+        (a.displayName || a.username).localeCompare(b.displayName || b.username, 'es', {
+          sensitivity: 'base',
+        })
+      );
+    for (const dist of supervised) {
+      list.push({
+        id: dist.id,
+        displayName: dist.displayName || dist.username,
+        username: dist.username,
+        role: 'admin',
+        active: dist.active,
+      });
+    }
+    return list;
+  }, [canEditEmbajadorQrs, isAiManager, accounts, currentUser]);
+
+  const editLeaderFallback = useMemo(() => {
+    if (!editingQrState || !editQrLeaderId) return null;
+    if (eligibleEditLeaders.some((l) => l.id === editQrLeaderId)) return null;
+    const found = accounts.find((a) => a.id === editQrLeaderId);
+    if (found) {
+      const roleLbl = found.role === 'lider' ? 'Propietario' : 'Distribuidor';
+      return {
+        id: found.id,
+        label: `[${roleLbl}] ${found.displayName || found.username}${found.active ? '' : ' (inactivo)'}`,
+        displayName: found.displayName || found.username,
+      };
+    }
+    if (editingQrState.referrer.leaderName) {
+      return {
+        id: editQrLeaderId,
+        label: editingQrState.referrer.leaderName,
+        displayName: editingQrState.referrer.leaderName,
+      };
+    }
+    return null;
+  }, [editingQrState, editQrLeaderId, eligibleEditLeaders, accounts]);
+
+  const editVendedoresForLeader = useMemo(() => {
+    if (!editQrLeaderId) return activeVendedores;
+    return activeVendedores.filter((v) => (v.leaderAccountId || '') === editQrLeaderId);
+  }, [activeVendedores, editQrLeaderId]);
+
+  const editVendedorFallback = useMemo(() => {
+    if (!editQrOwnerVendedorId) return null;
+    if (editVendedoresForLeader.some((v) => v.id === editQrOwnerVendedorId)) return null;
+    const found = accounts.find((a) => a.id === editQrOwnerVendedorId);
+    if (found) {
+      return {
+        id: found.id,
+        label: `${found.displayName} ${found.active ? '(otra organización)' : '(inactivo)'}`,
+      };
+    }
+    if (editingQrState?.referrer.ownerVendedorAccountId === editQrOwnerVendedorId) {
+      return {
+        id: editQrOwnerVendedorId,
+        label: editingQrState.referrer.ownerVendedorName || editQrOwnerVendedorId,
+      };
+    }
+    return null;
+  }, [editQrOwnerVendedorId, editVendedoresForLeader, accounts, editingQrState]);
+
+  const editDirectLeaderLabel = useMemo(() => {
+    const matched = eligibleEditLeaders.find((l) => l.id === editQrLeaderId);
+    if (matched) {
+      const roleTag = matched.role === 'lider' ? 'Propietario' : 'Distribuidor';
+      return `Directo a ${matched.displayName} (${roleTag})`;
+    }
+    if (editLeaderFallback) {
+      return `Directo a ${editLeaderFallback.displayName}`;
+    }
+    return 'Directo (sin vendedor)';
+  }, [eligibleEditLeaders, editQrLeaderId, editLeaderFallback]);
+
+  const openEditQrModal = (item: QrCodeRecord, referrer: ReferralPartner) => {
+    const ownerAcc = referrer.ownerVendedorAccountId
+      ? accounts.find((a) => a.id === referrer.ownerVendedorAccountId)
+      : null;
+    const resolvedLeaderId =
+      item.leaderAccountId ||
+      referrer.leaderAccountId ||
+      ownerAcc?.leaderAccountId ||
+      (!isAiManager && currentUser?.userId ? currentUser.userId : '') ||
+      '';
+    setEditingQrState({ item, referrer });
+    setEditQrName(item.name || referrer.name);
+    setEditQrFrameText(item.frameText || '');
+    setEditQrStyleId(item.styleId || referrer.qrStyleId || 'classic-gold');
+    setEditQrDotShape(item.dotShape || 'rounded');
+    setEditQrFg(item.foregroundColor || '#22150E');
+    setEditQrBg(item.backgroundColor || '#FFF9ED');
+    setEditQrIncludeLogo(item.includeLogo !== false);
+    setEditQrLeaderId(resolvedLeaderId);
+    setEditQrOwnerVendedorId(referrer.ownerVendedorAccountId || '');
+    setEditQrPassword('');
+    setShowEditQrPassword(false);
+    setEditQrError(null);
+  };
+
+  const handleEditQrPresetSelect = (preset: QrPresetConfig) => {
+    setEditQrStyleId(preset.id);
+    setEditQrDotShape(preset.dotShape);
+    setEditQrFg(preset.foregroundColor);
+    setEditQrBg(preset.backgroundColor);
+    setEditQrError(null);
+  };
+
+  const handleSubmitEditQr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQrState || savingEditQr) return;
+    setEditQrError(null);
+
+    const trimmedName = editQrName.trim();
+    if (trimmedName.length < 2) {
+      setEditQrError('El nombre del QR debe tener al menos 2 caracteres.');
+      return;
+    }
+
+    if (isLiderRank && !editQrPassword.trim()) {
+      setEditQrError('Ingresa tu contraseña de Propietario para guardar los cambios del QR.');
+      return;
+    }
+
+    const matchedPreset = QR_PRESETS.find((p) => p.id === editQrStyleId) || QR_PRESETS[0];
+    const payload: UpdateQrPayload = {
+      name: trimmedName,
+      frameText: editQrFrameText.trim(),
+      styleId: editQrStyleId,
+      dotShape: editQrDotShape,
+      foregroundColor: normalizeHex(editQrFg, matchedPreset.foregroundColor),
+      backgroundColor: normalizeHex(editQrBg, matchedPreset.backgroundColor),
+      includeLogo: editQrIncludeLogo,
+      leaderAccountId: editQrLeaderId || null,
+      ownerVendedorAccountId: editQrOwnerVendedorId || null,
+      ...(isLiderRank ? { adminPassword: editQrPassword.trim() } : {}),
+    };
+
+    setSavingEditQr(true);
+    try {
+      const res = await updateQrCode(editingQrState.item.id, payload);
+      onStateUpdated?.(res.state);
+      const updatedName = res.qr?.name || trimmedName;
+      setEditingQrState(null);
+      setEditQrPassword('');
+      setHistoryBanner({
+        type: 'success',
+        text: `QR de Embajador "${updatedName}" actualizado correctamente.`,
+      });
+      setStatusBanner({
+        type: 'success',
+        text: `QR de Embajador "${updatedName}" actualizado correctamente.`,
+      });
+    } catch (err) {
+      setEditQrError(
+        err instanceof Error ? err.message : 'No se pudo actualizar el código QR.'
+      );
+    } finally {
+      setSavingEditQr(false);
+    }
+  };
 
   const activeEmbajadores = useMemo(
     () => referrers.filter((r) => r.partnerType === 'embajador' && r.active),
@@ -1400,7 +1697,7 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                 Estudio QR · Alta Definición
               </span>
               <h2 className="font-serif text-lg sm:text-xl font-bold text-[#22150E] leading-snug">
-                Generador de Códigos QR The Ciprian Company
+                Generador de Códigos QR Caliente
               </h2>
             </div>
           </div>
@@ -2017,13 +2314,13 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
               <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full p-[2px] bg-gradient-to-br from-[#F4CA73] via-[#C88A2B] to-[#6E450E] shadow-sm">
                 <img
                   src={LOGO_PUBLIC_PATH}
-                  alt="Logo The Ciprian Company"
-                  className="h-full w-full rounded-full object-cover bg-[#1A0E08]"
+                  alt="Logo QR Caliente"
+                  className="h-full w-full rounded-full object-contain bg-[#FFFDF9] p-0.5"
                 />
               </div>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold text-[#22150E]">
-                  Incluir logo The Ciprian Company en el centro
+                  Incluir logo QR Caliente en el centro
                 </p>
                 <p className="text-[11px] text-[#7B5D4A]">
                   Zona segura circular con aro dorado y redundancia de lectura Nivel H.
@@ -2110,7 +2407,7 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                   Vista Previa HD en Vivo
                 </span>
                 <h3 className="font-serif text-base sm:text-lg font-bold text-white truncate">
-                  {name.trim() || 'Código QR Ciprian'}
+                  {name.trim() || 'Código QR Caliente'}
                 </h3>
               </div>
               <span
@@ -2417,6 +2714,40 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
           </span>
         </div>
 
+        {/* History Feedback Toast */}
+        <AnimatePresence>
+          {historyBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              role="status"
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
+                historyBanner.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-rose-200 bg-rose-50 text-rose-900'
+              }`}
+            >
+              <span className="flex items-start gap-2 min-w-0 flex-1">
+                {historyBanner.type === 'success' ? (
+                  <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                )}
+                <span className="min-w-0 break-words">{historyBanner.text}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoryBanner(null)}
+                aria-label="Cerrar aviso"
+                className="shrink-0 p-1 opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {qrHistory.length === 0 ? (
           <div className="dsb-glass-subtle rounded-2xl border-dashed border-[#DEC9AE] px-5 py-10 text-center space-y-2">
             <QrCode className="mx-auto h-9 w-9 text-[#C88A2B]/80" />
@@ -2658,6 +2989,18 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
                         Cargar en editor
                       </button>
 
+                      {canEditEmbajadorQrs && isEmbajadorQr && linkedReferrer && (
+                        <button
+                          type="button"
+                          onClick={() => openEditQrModal(item, linkedReferrer)}
+                          title="Editar datos y enlace del QR de Embajador"
+                          className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5C17B] bg-amber-50 hover:bg-amber-100 px-2.5 sm:px-3 py-2 text-xs sm:text-[11px] font-bold text-[#8A5610] transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                          Editar QR
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
@@ -2766,6 +3109,439 @@ export const QrStudioPanel: React.FC<QrStudioPanelProps> = ({
         )}
       </section>
       )}
+
+      {/* Portaled "Editar QR de Embajador" Modal (Propietario & AI Manager) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {editingQrState && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Editar QR de Embajador"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => !savingEditQr && setEditingQrState(null)}
+                className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 px-3 py-4 backdrop-blur-sm overflow-y-auto overscroll-contain"
+              >
+                <motion.form
+                  initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleSubmitEditQr}
+                  autoComplete="off"
+                  className="dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[560px] max-h-[90dvh] overflow-y-auto overscroll-contain dsb-modal-scroll rounded-[24px] p-4 sm:p-5 space-y-4 shadow-2xl"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-1"
+                    style={{ background: adminTheme.headerStrip }}
+                  />
+
+                  {/* Modal Header */}
+                  <div className="flex items-start justify-between gap-3 pt-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div
+                        data-preserve-surface="true"
+                        className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[#DFCBB3] p-1 shadow-xs"
+                        style={{ backgroundColor: editQrBg }}
+                      >
+                        <QrSvgArtwork
+                          targetUrl={editingQrState.item.targetUrl}
+                          dotShape={editQrDotShape}
+                          foregroundColor={editQrFg}
+                          backgroundColor={editQrBg}
+                          includeLogo={editQrIncludeLogo}
+                          decorativeRingColor={
+                            (QR_PRESETS.find((p) => p.id === editQrStyleId) || QR_PRESETS[0])
+                              .ringColor
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8A5610]">
+                          <Edit3 className="h-3 w-3 shrink-0" />
+                          Editar QR de Embajador
+                        </span>
+                        <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] truncate">
+                          {editingQrState.referrer.name}
+                        </h3>
+                        <span className="inline-flex items-center rounded-md border border-[#E5C17B] bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-[#8A5610]">
+                          ?ref={editingQrState.referrer.code}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={savingEditQr}
+                      onClick={() => setEditingQrState(null)}
+                      aria-label="Cerrar editor de QR"
+                      className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white text-[#594133] hover:text-[#22150E] transition-colors cursor-pointer"
+                    >
+                      <X className="h-4.5 w-4.5" />
+                    </button>
+                  </div>
+
+                  {/* Nombre & Texto del marco */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="edit-qr-name"
+                        className="block text-xs font-semibold text-[#594133] mb-1"
+                      >
+                        Nombre del QR *
+                      </label>
+                      <input
+                        id="edit-qr-name"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={70}
+                        value={editQrName}
+                        onChange={(e) => {
+                          setEditQrName(e.target.value);
+                          setEditQrError(null);
+                        }}
+                        placeholder="Ej. María · Mesa VIP"
+                        className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#A8917D] focus:bg-white focus:border-[#C88A2B] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="edit-qr-frame-text"
+                        className="block text-xs font-semibold text-[#594133] mb-1"
+                      >
+                        Texto del marco
+                      </label>
+                      <input
+                        id="edit-qr-frame-text"
+                        type="text"
+                        maxLength={54}
+                        value={editQrFrameText}
+                        onChange={(e) => setEditQrFrameText(e.target.value)}
+                        placeholder="Escanea y reclama tu obsequio"
+                        className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-[#FCF8F2] px-3 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#A8917D] focus:bg-white focus:border-[#C88A2B] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Estilo / Preset */}
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-[#594133]">
+                      Estilo / Preset visual
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {QR_PRESETS.map((preset) => {
+                        const selected = editQrStyleId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleEditQrPresetSelect(preset)}
+                            className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all cursor-pointer min-w-0 ${
+                              selected
+                                ? 'border-[#C88A2B] bg-amber-50/85 ring-2 ring-[#C88A2B]/30'
+                                : 'border-[#E6D5BF] bg-white/75 hover:bg-white'
+                            }`}
+                          >
+                            <span
+                              data-preserve-surface="true"
+                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border"
+                              style={{
+                                backgroundColor: preset.backgroundColor,
+                                borderColor: preset.ringColor,
+                              }}
+                            >
+                              <span
+                                className={`h-2 w-2 ${
+                                  preset.dotShape === 'dots' ? 'rounded-full' : 'rounded-[2px]'
+                                }`}
+                                style={{ backgroundColor: preset.foregroundColor }}
+                              />
+                            </span>
+                            <span className="truncate text-[11px] font-bold text-[#22150E] flex-1">
+                              {preset.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Dot Shape + Colors + Include Logo */}
+                  <div className="dsb-glass-subtle rounded-2xl border border-[#DFCBB3] p-3 space-y-3">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {DOT_SHAPES.map((shape) => {
+                        const active = editQrDotShape === shape.id;
+                        return (
+                          <button
+                            key={shape.id}
+                            type="button"
+                            onClick={() => setEditQrDotShape(shape.id)}
+                            className={`min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                              active
+                                ? 'border-[#C88A2B] bg-amber-50/85 text-amber-900'
+                                : 'border-[#DFCBB3] bg-white/75 text-[#594133] hover:bg-white'
+                            }`}
+                          >
+                            {shape.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="flex items-center gap-2 rounded-xl border border-[#DFCBB3] bg-white/80 px-2.5 py-1.5 cursor-pointer min-w-0">
+                        <input
+                          type="color"
+                          value={editQrFg}
+                          onChange={(e) => setEditQrFg(e.target.value)}
+                          className="h-7 w-7 shrink-0 rounded-lg border-0 bg-transparent cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <span className="block text-[10px] font-semibold text-[#7B5D4A]">
+                            Color QR
+                          </span>
+                          <span className="block font-mono text-[11px] font-bold text-[#22150E] truncate">
+                            {editQrFg.toUpperCase()}
+                          </span>
+                        </div>
+                      </label>
+
+                      <label className="flex items-center gap-2 rounded-xl border border-[#DFCBB3] bg-white/80 px-2.5 py-1.5 cursor-pointer min-w-0">
+                        <input
+                          type="color"
+                          value={editQrBg}
+                          onChange={(e) => setEditQrBg(e.target.value)}
+                          className="h-7 w-7 shrink-0 rounded-lg border-0 bg-transparent cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <span className="block text-[10px] font-semibold text-[#7B5D4A]">
+                            Fondo
+                          </span>
+                          <span className="block font-mono text-[11px] font-bold text-[#22150E] truncate">
+                            {editQrBg.toUpperCase()}
+                          </span>
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#EFE3D2]">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-[#22150E]">
+                          Incluir logo QR Caliente en el centro
+                        </span>
+                        <span className="block text-[10.5px] text-[#7B5D4A]">
+                          Medallón circular con lectura Nivel H
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={editQrIncludeLogo}
+                        onClick={() => setEditQrIncludeLogo((prev) => !prev)}
+                        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                          editQrIncludeLogo
+                            ? 'bg-[#22150E] border-[#C88A2B]'
+                            : 'bg-[#E5D7C4] border-[#CDBAA1]'
+                        }`}
+                      >
+                        <span
+                          data-preserve-surface="true"
+                          className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
+                            editQrIncludeLogo
+                              ? 'translate-x-6 bg-[#F4CA73]'
+                              : 'translate-x-1 bg-white'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Enlazado a: Cascading Propietario / Distribuidor -> Vendedor */}
+                  <div className="dsb-glass-subtle rounded-2xl border border-[#DFCBB3] p-3 sm:p-3.5 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <span
+                        data-dsb-icon-tile="amber"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-100/85 text-amber-800"
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-[#22150E]">
+                          Enlazado a (Propietario / Distribuidor → Vendedor)
+                        </span>
+                        <span className="block text-[10.5px] text-[#7B5D4A]">
+                          Actualiza en cascada al Embajador, su QR y sus prospectos.
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="edit-qr-leader-select"
+                          className="block text-[11px] font-semibold text-[#594133] mb-1"
+                        >
+                          1. Propietario / Distribuidor
+                        </label>
+                        <DsbSelect
+                          id="edit-qr-leader-select"
+                          ariaLabel="Propietario o Distribuidor enlazado"
+                          value={editQrLeaderId}
+                          onChange={(nextLeaderId) => {
+                            setEditQrLeaderId(nextLeaderId);
+                            setEditQrError(null);
+                            if (editQrOwnerVendedorId) {
+                              const stillMatches = activeVendedores.some(
+                                (v) =>
+                                  v.id === editQrOwnerVendedorId &&
+                                  (v.leaderAccountId || '') === nextLeaderId
+                              );
+                              if (!stillMatches) {
+                                setEditQrOwnerVendedorId('');
+                              }
+                            }
+                          }}
+                          searchable
+                          size="sm"
+                          placeholder="Seleccionar..."
+                          options={[
+                            ...(editLeaderFallback
+                              ? [
+                                  {
+                                    value: editLeaderFallback.id,
+                                    label: editLeaderFallback.label,
+                                  },
+                                ]
+                              : []),
+                            ...eligibleEditLeaders.map((leader) => ({
+                              value: leader.id,
+                              label: `[${leader.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${leader.displayName}`,
+                            })),
+                          ]}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="edit-qr-vendedor-select"
+                          className="block text-[11px] font-semibold text-[#594133] mb-1"
+                        >
+                          2. Vendedor enlazado
+                        </label>
+                        <DsbSelect
+                          id="edit-qr-vendedor-select"
+                          ariaLabel="Vendedor enlazado"
+                          value={editQrOwnerVendedorId}
+                          onChange={(val) => {
+                            setEditQrOwnerVendedorId(val);
+                            setEditQrError(null);
+                          }}
+                          searchable
+                          size="sm"
+                          options={[
+                            { value: '', label: editDirectLeaderLabel },
+                            ...(editVendedorFallback
+                              ? [
+                                  {
+                                    value: editVendedorFallback.id,
+                                    label: editVendedorFallback.label,
+                                  },
+                                ]
+                              : []),
+                            ...editVendedoresForLeader.map((v) => ({
+                              value: v.id,
+                              label: `${v.displayName} (${v.tag})`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mandatory Propietario Password (ZERO password for AI Manager!) */}
+                  {isLiderRank && (
+                    <div className="rounded-2xl border border-amber-300 bg-amber-50/85 p-3 space-y-1.5">
+                      <label
+                        htmlFor="edit-qr-propietario-password"
+                        className="flex items-center gap-1.5 text-xs font-bold text-amber-900"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                        Contraseña de Propietario *
+                      </label>
+                      <p className="text-[11px] text-amber-800 leading-snug">
+                        Confirma tu contraseña de Propietario para guardar los cambios en este QR.
+                      </p>
+                      <div className="relative">
+                        <input
+                          id="edit-qr-propietario-password"
+                          type={showEditQrPassword ? 'text' : 'password'}
+                          required
+                          value={editQrPassword}
+                          onChange={(e) => {
+                            setEditQrPassword(e.target.value);
+                            setEditQrError(null);
+                          }}
+                          placeholder="Tu contraseña de Propietario"
+                          className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white pl-3 pr-10 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#A8917D] focus:border-[#C88A2B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowEditQrPassword((p) => !p)}
+                          aria-label={
+                            showEditQrPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'
+                          }
+                          className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[#7B5D4A] hover:text-[#22150E] cursor-pointer"
+                        >
+                          {showEditQrPassword ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {editQrError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-900">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{editQrError}</span>
+                    </div>
+                  )}
+
+                  {/* Footer Actions */}
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={savingEditQr}
+                      onClick={() => setEditingQrState(null)}
+                      className="min-h-[44px] sm:min-h-[40px] w-full sm:w-auto rounded-full border border-[#DFCBB3] bg-white/80 hover:bg-white px-5 py-2 text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingEditQr || editQrName.trim().length < 2}
+                      data-preserve-surface="true"
+                      style={{ background: adminTheme.heroGradient }}
+                      className="inline-flex min-h-[44px] sm:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold text-white border border-[#E2C275]/45 shadow-md hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5 shrink-0" />
+                      {savingEditQr ? 'Guardando cambios...' : 'Guardar cambios del QR'}
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          (document.querySelector('.dsb-theme-root') as HTMLElement | null) || document.body
+        )}
     </div>
   );
 };

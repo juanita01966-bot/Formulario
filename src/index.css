@@ -5,10 +5,12 @@
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-fraktur: "Dancing Script", "Great Vibes", Georgia, cursive;
+  --font-brand-caliente: "Cinzel", "Fraunces", Georgia, serif;
 }
 
 :root {
   --font-fraktur: 'Dancing Script', 'Great Vibes', Georgia, cursive;
+  --font-brand-caliente: 'Cinzel', 'Fraunces', Georgia, serif;
   --autumn-cream: #faf3e8;
   --autumn-parchment: #f4e4ce;
   --autumn-card: #fffdf9;
@@ -108,6 +110,36 @@ a {
   color: transparent;
 }
 
+/* QR Caliente — Fiery Royal Display Typography */
+.font-brand-caliente {
+  font-family: var(--font-brand-caliente);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.08;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.brand-caliente-text {
+  background-image: linear-gradient(125deg, #7c1d18 0%, #b84a27 50%, #c88a2b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(124, 29, 24, 0.14));
+}
+
+.brand-caliente-text-molten,
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] .brand-caliente-text,
+.dsb-theme-root[data-dsb-surface="royal-blue"] .brand-caliente-text {
+  background-image: linear-gradient(125deg, #fff4c8 0%, #f5cf6b 38%, #ea8d35 74%, #e0532c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(234, 141, 53, 0.24));
+}
+
 /* Subtle diagonal autumn shimmer */
 @keyframes autumnShimmer {
   0% {
@@ -139,7 +171,7 @@ a {
 }
 
 /* ==========================================================================
-   QR Ciprian (#/dsb) — Crystalline Frosted Porcelain Glass & Motion
+   QR Caliente (#/dsb) — Crystalline Frosted Porcelain Glass & Motion
    ========================================================================== */
 
 .dsb-glass {
@@ -249,7 +281,7 @@ a {
 }
 
 /* ==========================================================================
-   QR Ciprian (#/dsb) — Luxury Dark Surface Themes (Scoped ONLY)
+   QR Caliente (#/dsb) — Luxury Dark Surface Themes (Scoped ONLY)
    1) obsidian-marble (Nero Marquina Black Marble + Champagne Gold Veining)
    2) royal-blue      (Imperial Royal Blue / Sapphire Crystal)
    Public ReferralFlow is 100% untouched.
@@ -2287,8 +2319,8 @@ a {
 
 /* ---------- 6. EXPLICIT HEADER TITLE & GREETING PROTECTION ---------- */
 
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-title],
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-title] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-title]:not(.brand-caliente-text),
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-title]:not(.brand-caliente-text) {
   color: #09090b !important;
   -webkit-text-stroke: 2px #ffffff;
   paint-order: stroke fill;

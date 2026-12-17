@@ -12,7 +12,9 @@ import {
   Download,
   Edit3,
   Eye,
+  EyeOff,
   KeyRound,
+  Link2,
   MessageCircle,
   PauseCircle,
   PlayCircle,
@@ -78,6 +80,7 @@ export interface EmbajadoresHubPanelProps {
     displayName?: string;
     username?: string;
     tag?: string;
+    canTransferBetweenDistribuidores?: boolean;
   } | null;
   referrers: ReferralPartner[];
   accounts?: UserAccount[];
@@ -104,7 +107,7 @@ interface EmbajadorStylePreset {
 const QR_STYLE_PRESETS: EmbajadorStylePreset[] = [
   {
     id: 'classic-gold',
-    name: 'Dorado Ciprian',
+    name: 'Dorado Caliente',
     foregroundColor: '#22150E',
     backgroundColor: '#FFF9ED',
     dotShape: 'rounded',
@@ -248,7 +251,7 @@ const LiveEmbajadorQrSvg: React.FC<{
   const { size, totalUnits, modulesPath } = computed;
   const center = QR_QUIET_MARGIN + size / 2;
   const medallionRadius = size * 0.118;
-  const imgRadius = medallionRadius * 0.87;
+  const imgRadius = medallionRadius * 0.90;
   const eyeOuterRx =
     preset.dotShape === 'square'
       ? 0.2
@@ -338,7 +341,7 @@ const LiveEmbajadorQrSvg: React.FC<{
           cx={center}
           cy={center}
           r={medallionRadius}
-          fill={preset.backgroundColor}
+          fill="#FFFDF9"
           stroke={`url(#emb-qr-ring-${uid})`}
           strokeWidth={Math.max(0.32, size * 0.013)}
         />
@@ -349,7 +352,7 @@ const LiveEmbajadorQrSvg: React.FC<{
           width={imgRadius * 2}
           height={imgRadius * 2}
           clipPath={`url(#emb-qr-clip-${uid})`}
-          preserveAspectRatio="xMidYMid slice"
+          preserveAspectRatio="xMidYMid meet"
         />
       </g>
     </svg>
@@ -431,6 +434,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 }) => {
   const isAiManager = userRole === 'ai_manager';
   const isLiderRank = userRole === 'lider';
+  const canManageLeaderLink = isAiManager || isLiderRank;
   const orgRoleLabel = isLiderRank ? 'Propietario' : 'Distribuidor';
   const roleTheme = getRoleTheme(userRole || mode);
   const [currentPage, setCurrentPage] = useState(1);
@@ -522,10 +526,14 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
   const [formCode, setFormCode] = useState<string>('');
   const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
   const [formQrStyleId, setFormQrStyleId] = useState<QrStyleId>('classic-gold');
+  const [formLeaderAccountId, setFormLeaderAccountId] = useState<string>('');
   const [formOwnerVendedorId, setFormOwnerVendedorId] = useState<string>('');
+  const [formActive, setFormActive] = useState<boolean>(true);
   const [formPhone, setFormPhone] = useState('');
   const [formNotes, setFormNotes] = useState('');
   const [showOptionalDetails, setShowOptionalDetails] = useState(false);
+  const [editAdminPassword, setEditAdminPassword] = useState('');
+  const [showEditPassword, setShowEditPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [formBanner, setFormBanner] = useState<{
@@ -570,6 +578,168 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     [embajadores, editingId]
   );
 
+  const resolveCurrentLeaderIdForPartner = (partner?: ReferralPartner | null): string => {
+    if (!partner) return '';
+    if (partner.leaderAccountId) return partner.leaderAccountId;
+    if (partner.ownerVendedorAccountId) {
+      const vend = accounts.find((a) => a.id === partner.ownerVendedorAccountId);
+      if (vend?.leaderAccountId) return vend.leaderAccountId;
+    }
+    if (!isAiManager && currentUser?.userId) return currentUser.userId;
+    return '';
+  };
+
+  // Eligible Propietarios / Distribuidores for cascading link selector in Edit Mode
+  const eligibleLeaderAccounts = useMemo<
+    Array<{ id: string; displayName: string; username: string; role: 'lider' | 'admin'; active: boolean }>
+  >(() => {
+    if (!canManageLeaderLink) return [];
+
+    if (isAiManager) {
+      return accounts
+        .filter((a) => (a.role === 'lider' || a.role === 'admin') && a.active)
+        .sort((a, b) => {
+          if (a.role !== b.role) return a.role === 'lider' ? -1 : 1;
+          return (a.displayName || a.username).localeCompare(b.displayName || b.username, 'es', {
+            sensitivity: 'base',
+          });
+        })
+        .map((a) => ({
+          id: a.id,
+          displayName: a.displayName || a.username,
+          username: a.username,
+          role: a.role === 'lider' ? 'lider' : 'admin',
+          active: a.active,
+        }));
+    }
+
+    // Propietario (lider): self + active supervised Distribuidores (NEVER other Propietarios!)
+    const selfId = currentUser?.userId || '';
+    const list: Array<{
+      id: string;
+      displayName: string;
+      username: string;
+      role: 'lider' | 'admin';
+      active: boolean;
+    }> = [];
+
+    const selfAcc = selfId ? accounts.find((a) => a.id === selfId) : null;
+    if (selfAcc) {
+      list.push({
+        id: selfAcc.id,
+        displayName: selfAcc.displayName || selfAcc.username,
+        username: selfAcc.username,
+        role: 'lider',
+        active: selfAcc.active,
+      });
+    } else if (selfId) {
+      list.push({
+        id: selfId,
+        displayName: currentUser?.displayName || currentUser?.username || 'Mi organización',
+        username: currentUser?.username || '',
+        role: 'lider',
+        active: true,
+      });
+    }
+
+    const canCrossDist = Boolean(currentUser?.canTransferBetweenDistribuidores);
+    const supervisedDistribuidores = accounts
+      .filter(
+        (a) =>
+          a.role === 'admin' &&
+          a.active &&
+          a.id !== selfId &&
+          (canCrossDist
+            ? !a.leaderAccountId || a.leaderAccountId === selfId
+            : a.leaderAccountId === selfId)
+      )
+      .sort((a, b) =>
+        (a.displayName || a.username).localeCompare(b.displayName || b.username, 'es', {
+          sensitivity: 'base',
+        })
+      );
+
+    for (const dist of supervisedDistribuidores) {
+      list.push({
+        id: dist.id,
+        displayName: dist.displayName || dist.username,
+        username: dist.username,
+        role: 'admin',
+        active: dist.active,
+      });
+    }
+
+    return list;
+  }, [canManageLeaderLink, isAiManager, accounts, currentUser]);
+
+  const leaderFallbackForEdit = useMemo(() => {
+    if (!canManageLeaderLink || !editingPartner || !formLeaderAccountId) return null;
+    if (eligibleLeaderAccounts.some((l) => l.id === formLeaderAccountId)) return null;
+    const found = accounts.find((a) => a.id === formLeaderAccountId);
+    if (found) {
+      const roleLbl = found.role === 'lider' ? 'Propietario' : 'Distribuidor';
+      return {
+        id: found.id,
+        label: `[${roleLbl}] ${found.displayName || found.username}${found.active ? '' : ' (inactivo)'}`,
+        displayName: found.displayName || found.username,
+      };
+    }
+    if (editingPartner.leaderAccountId === formLeaderAccountId && editingPartner.leaderName) {
+      return {
+        id: formLeaderAccountId,
+        label: editingPartner.leaderName,
+        displayName: editingPartner.leaderName,
+      };
+    }
+    return null;
+  }, [canManageLeaderLink, editingPartner, formLeaderAccountId, eligibleLeaderAccounts, accounts]);
+
+  const selectedLeaderMetaForEdit = useMemo(() => {
+    if (!formLeaderAccountId) return null;
+    const matched = eligibleLeaderAccounts.find((l) => l.id === formLeaderAccountId);
+    if (matched) return matched;
+    if (leaderFallbackForEdit) {
+      return {
+        id: leaderFallbackForEdit.id,
+        displayName: leaderFallbackForEdit.displayName,
+        username: '',
+        role: 'admin' as const,
+        active: false,
+      };
+    }
+    return null;
+  }, [formLeaderAccountId, eligibleLeaderAccounts, leaderFallbackForEdit]);
+
+  const vendedoresForSelectedLeader = useMemo(() => {
+    if (canManageLeaderLink && editingPartner && formLeaderAccountId) {
+      return activeVendedores.filter(
+        (v) => (v.leaderAccountId || '') === formLeaderAccountId
+      );
+    }
+    return activeVendedores;
+  }, [canManageLeaderLink, editingPartner, formLeaderAccountId, activeVendedores]);
+
+  const directTargetLabelForEdit = useMemo(() => {
+    if (canManageLeaderLink && editingPartner && selectedLeaderMetaForEdit) {
+      const roleTag =
+        selectedLeaderMetaForEdit.role === 'lider' ? 'Propietario' : 'Distribuidor';
+      return `Directo a ${selectedLeaderMetaForEdit.displayName} (${roleTag})`;
+    }
+    return `${directLeaderOptionLabel} (sin vendedor)`;
+  }, [canManageLeaderLink, editingPartner, selectedLeaderMetaForEdit, directLeaderOptionLabel]);
+
+  const requiresPropietarioPassword = useMemo(() => {
+    if (!editingPartner || !isLiderRank) return false;
+    const origLeaderId = resolveCurrentLeaderIdForPartner(editingPartner);
+    const origVendedorId = editingPartner.ownerVendedorAccountId || '';
+    const leaderChanged = formLeaderAccountId !== origLeaderId;
+    const vendedorChanged = formOwnerVendedorId !== origVendedorId;
+    const targetsSupervisedDistribuidor = Boolean(
+      origLeaderId && currentUser?.userId && origLeaderId !== currentUser.userId
+    );
+    return leaderChanged || vendedorChanged || targetsSupervisedDistribuidor;
+  }, [editingPartner, isLiderRank, formLeaderAccountId, formOwnerVendedorId, currentUser?.userId, accounts]);
+
   // Auto-suggest code slug while creating unless user manually edited it
   const autoSuggestedCode = useMemo(() => {
     if (!formName.trim()) return '';
@@ -592,10 +762,14 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     setFormCode('');
     setCodeManuallyEdited(false);
     setFormQrStyleId('classic-gold');
+    setFormLeaderAccountId('');
     setFormOwnerVendedorId('');
+    setFormActive(true);
     setFormPhone('');
     setFormNotes('');
     setShowOptionalDetails(false);
+    setEditAdminPassword('');
+    setShowEditPassword(false);
     setFormBanner(null);
   };
 
@@ -609,10 +783,14 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     setFormCode(partner.code);
     setCodeManuallyEdited(true);
     setFormQrStyleId(partner.qrStyleId || 'classic-gold');
+    setFormLeaderAccountId(resolveCurrentLeaderIdForPartner(partner));
     setFormOwnerVendedorId(partner.ownerVendedorAccountId || '');
+    setFormActive(partner.active);
     setFormPhone(partner.phone || '');
     setFormNotes(partner.notes || '');
-    setShowOptionalDetails(Boolean(partner.phone || partner.notes));
+    setShowOptionalDetails(canManageLeaderLink || Boolean(partner.phone || partner.notes));
+    setEditAdminPassword('');
+    setShowEditPassword(false);
     setFormBanner(null);
     setSelectedPreviewId(partner.id);
     setPreviewStyleOverride(partner.qrStyleId || 'classic-gold');
@@ -670,6 +848,14 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     setSubmitting(true);
     try {
       if (editingId) {
+        if (requiresPropietarioPassword && !editAdminPassword.trim()) {
+          setFormBanner({
+            type: 'error',
+            text: 'Ingresa tu contraseña de Propietario para confirmar el cambio de enlace o edición en un Distribuidor supervisado.',
+          });
+          setSubmitting(false);
+          return;
+        }
         const res = await updateEmbajadorRemote(editingId, {
           name: trimmedName,
           emoji: finalEmoji,
@@ -678,13 +864,24 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
           qrStyleId: formQrStyleId,
           phone: formPhone.trim(),
           notes: formNotes.trim(),
-          ...(mode === 'admin'
+          active: formActive,
+          ...(canManageLeaderLink
+            ? {
+                leaderAccountId: formLeaderAccountId || null,
+                ownerVendedorAccountId: formOwnerVendedorId || null,
+                ...(isLiderRank && editAdminPassword.trim()
+                  ? { adminPassword: editAdminPassword.trim() }
+                  : {}),
+              }
+            : mode === 'admin'
             ? { ownerVendedorAccountId: formOwnerVendedorId || null }
             : {}),
         });
         onStateUpdated(res.state);
         setSelectedPreviewId(res.referrer.id);
         setPreviewStyleOverride(res.referrer.qrStyleId || formQrStyleId);
+        setEditAdminPassword('');
+        setShowEditPassword(false);
         setFormBanner({
           type: 'success',
           text: `Embajador "${res.referrer.name}" actualizado (?ref=${res.referrer.code}).`,
@@ -955,7 +1152,10 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
           ? resolveEmbajadorOwner(editingPartner, effectiveAccounts, referrers)
           : {
               accountId: null,
-              name: directLeaderOptionLabel,
+              name:
+                canManageLeaderLink && editingPartner
+                  ? directTargetLabelForEdit
+                  : directLeaderOptionLabel,
               tag: null,
               avatarUrl: null,
               isDirect: true,
@@ -1003,6 +1203,9 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
     allRankedRows,
     formOwnerVendedorId,
     editingPartner,
+    canManageLeaderLink,
+    directTargetLabelForEdit,
+    directLeaderOptionLabel,
     formName,
     effectiveDraftCode,
     identityTab,
@@ -1128,10 +1331,17 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
 
   const ownerInactiveForEdit = useMemo(() => {
     if (!formOwnerVendedorId) return null;
-    const isActive = activeVendedores.some((v) => v.id === formOwnerVendedorId);
-    if (isActive) return null;
+    const isActiveInList = vendedoresForSelectedLeader.some(
+      (v) => v.id === formOwnerVendedorId
+    );
+    if (isActiveInList) return null;
     const acc = accounts.find((a) => a.id === formOwnerVendedorId);
-    if (acc) return { id: acc.id, label: `${acc.displayName} (inactivo)` };
+    if (acc) {
+      return {
+        id: acc.id,
+        label: `${acc.displayName} ${acc.active ? '(otra organización)' : '(inactivo)'}`,
+      };
+    }
     if (editingPartner?.ownerVendedorAccountId === formOwnerVendedorId) {
       return {
         id: formOwnerVendedorId,
@@ -1139,7 +1349,7 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
       };
     }
     return null;
-  }, [formOwnerVendedorId, activeVendedores, accounts, editingPartner]);
+  }, [formOwnerVendedorId, vendedoresForSelectedLeader, accounts, editingPartner]);
 
   return (
     <div className="space-y-4 sm:space-y-5 min-w-0">
@@ -1440,34 +1650,223 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                 </div>
               </div>
 
-              {/* Admin-only: Vendedor asignado */}
-              {mode === 'admin' && (
-                <div>
-                  <label
-                    htmlFor="embajador-owner-vendedor"
-                    className="block text-xs font-semibold text-[#594133] mb-1.5"
+              {/* Edit-Mode Status Toggle (Activo / Pausado) */}
+              {editingPartner && (
+                <div className="dsb-glass-subtle flex items-center justify-between gap-3 rounded-2xl border border-[#DFCBB3] px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-[#22150E]">
+                      Estado del Embajador
+                    </span>
+                    <span className="block text-[11px] text-[#7B5D4A]">
+                      {formActive
+                        ? 'Activo · su enlace y QR reciben registros'
+                        : 'Pausado · el código queda temporalmente inactivo'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={formActive}
+                    onClick={() => setFormActive((prev) => !prev)}
+                    data-preserve-surface={formActive ? 'true' : undefined}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      formActive
+                        ? 'bg-emerald-600 border-emerald-700'
+                        : 'bg-[#E5D7C4] border-[#CDBAA1]'
+                    }`}
                   >
-                    Vendedor asignado
-                  </label>
-                  <DsbSelect
-                    id="embajador-owner-vendedor"
-                    ariaLabel="Vendedor asignado"
-                    value={formOwnerVendedorId}
-                    onChange={setFormOwnerVendedorId}
-                    searchable
-                    size="md"
-                    options={[
-                      { value: '', label: `${directLeaderOptionLabel} (sin vendedor)` },
-                      ...(ownerInactiveForEdit
-                        ? [{ value: ownerInactiveForEdit.id, label: ownerInactiveForEdit.label }]
-                        : []),
-                      ...activeVendedores.map((v) => ({
-                        value: v.id,
-                        label: `${v.displayName} (@${v.username}) · ${v.tag}`,
-                      })),
-                    ]}
-                  />
+                    <span
+                      data-preserve-surface="true"
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        formActive ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
                 </div>
+              )}
+
+              {/* Admin-only: Enlazado a (2-step cascading for Propietario/AI Manager in Edit Mode, simple selector otherwise) */}
+              {mode === 'admin' && (
+                canManageLeaderLink && editingPartner ? (
+                  <div className="dsb-glass-subtle rounded-2xl border border-[#DFCBB3] p-3 sm:p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          data-dsb-icon-tile="amber"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-100/85 text-amber-800"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold text-[#22150E]">
+                            Enlazado a (Propietario / Distribuidor → Vendedor)
+                          </span>
+                          <span className="block text-[10.5px] text-[#7B5D4A]">
+                            {isAiManager
+                              ? 'Autoridad AI Manager · Reasigna en cascada a QRs y prospectos (sin contraseña)'
+                              : 'Propietario · Tu organización y Distribuidores supervisados'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 1: Propietario / Distribuidor enlazado */}
+                    <div>
+                      <label
+                        htmlFor="embajador-leader-account"
+                        className="block text-[11px] font-semibold text-[#594133] mb-1"
+                      >
+                        1. Propietario / Distribuidor enlazado
+                      </label>
+                      <DsbSelect
+                        id="embajador-leader-account"
+                        ariaLabel="Propietario o Distribuidor enlazado"
+                        value={formLeaderAccountId}
+                        onChange={(nextLeaderId) => {
+                          setFormLeaderAccountId(nextLeaderId);
+                          setFormBanner(null);
+                          // Reset Vendedor to Directo if current vendedor does not belong to new leader
+                          if (formOwnerVendedorId) {
+                            const stillMatches = activeVendedores.some(
+                              (v) =>
+                                v.id === formOwnerVendedorId &&
+                                (v.leaderAccountId || '') === nextLeaderId
+                            );
+                            if (!stillMatches) {
+                              setFormOwnerVendedorId('');
+                            }
+                          }
+                        }}
+                        searchable
+                        size="md"
+                        placeholder="Seleccionar Propietario o Distribuidor..."
+                        options={[
+                          ...(leaderFallbackForEdit
+                            ? [
+                                {
+                                  value: leaderFallbackForEdit.id,
+                                  label: leaderFallbackForEdit.label,
+                                },
+                              ]
+                            : []),
+                          ...eligibleLeaderAccounts.map((leader) => ({
+                            value: leader.id,
+                            label: `[${leader.role === 'lider' ? 'Propietario' : 'Distribuidor'}] ${leader.displayName}${leader.username ? ` (@${leader.username})` : ''}`,
+                          })),
+                        ]}
+                      />
+                    </div>
+
+                    {/* Step 2: Vendedor enlazado (filtered dynamically by chosen leader) */}
+                    <div>
+                      <label
+                        htmlFor="embajador-owner-vendedor"
+                        className="block text-[11px] font-semibold text-[#594133] mb-1"
+                      >
+                        2. Vendedor enlazado
+                      </label>
+                      <DsbSelect
+                        id="embajador-owner-vendedor"
+                        ariaLabel="Vendedor enlazado"
+                        value={formOwnerVendedorId}
+                        onChange={(val) => {
+                          setFormOwnerVendedorId(val);
+                          setFormBanner(null);
+                        }}
+                        searchable
+                        size="md"
+                        options={[
+                          { value: '', label: directTargetLabelForEdit },
+                          ...(ownerInactiveForEdit
+                            ? [
+                                {
+                                  value: ownerInactiveForEdit.id,
+                                  label: ownerInactiveForEdit.label,
+                                },
+                              ]
+                            : []),
+                          ...vendedoresForSelectedLeader.map((v) => ({
+                            value: v.id,
+                            label: `${v.displayName} (@${v.username}) · ${v.tag}`,
+                          })),
+                        ]}
+                      />
+                    </div>
+
+                    {/* Mandatory Propietario Password (ONLY when role === 'lider' changes owner/leader or edits supervised Distribuidor's Embajador) */}
+                    {requiresPropietarioPassword && (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50/85 p-3 space-y-1.5">
+                        <label
+                          htmlFor="embajador-propietario-password"
+                          className="flex items-center gap-1.5 text-xs font-bold text-amber-900"
+                        >
+                          <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                          Contraseña de Propietario *
+                        </label>
+                        <p className="text-[11px] text-amber-800 leading-snug">
+                          Requerida para confirmar cambios de enlace o ediciones sobre un Distribuidor supervisado.
+                        </p>
+                        <div className="relative">
+                          <input
+                            id="embajador-propietario-password"
+                            type={showEditPassword ? 'text' : 'password'}
+                            required
+                            value={editAdminPassword}
+                            onChange={(e) => {
+                              setEditAdminPassword(e.target.value);
+                              setFormBanner(null);
+                            }}
+                            placeholder="Ingresa tu contraseña de Propietario"
+                            className="w-full min-h-[42px] rounded-xl border border-[#DFCBB3] bg-white pl-3 pr-10 py-2 text-base sm:text-sm text-[#22150E] placeholder:text-[#A8917D] focus:border-[#C88A2B] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowEditPassword((p) => !p)}
+                            aria-label={
+                              showEditPassword
+                                ? 'Ocultar contraseña'
+                                : 'Mostrar contraseña'
+                            }
+                            className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[#7B5D4A] hover:text-[#22150E] cursor-pointer"
+                          >
+                            {showEditPassword ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="embajador-owner-vendedor"
+                      className="block text-xs font-semibold text-[#594133] mb-1.5"
+                    >
+                      Vendedor asignado
+                    </label>
+                    <DsbSelect
+                      id="embajador-owner-vendedor"
+                      ariaLabel="Vendedor asignado"
+                      value={formOwnerVendedorId}
+                      onChange={setFormOwnerVendedorId}
+                      searchable
+                      size="md"
+                      options={[
+                        { value: '', label: `${directLeaderOptionLabel} (sin vendedor)` },
+                        ...(ownerInactiveForEdit
+                          ? [{ value: ownerInactiveForEdit.id, label: ownerInactiveForEdit.label }]
+                          : []),
+                        ...activeVendedores.map((v) => ({
+                          value: v.id,
+                          label: `${v.displayName} (@${v.username}) · ${v.tag}`,
+                        })),
+                      ]}
+                    />
+                  </div>
+                )
               )}
 
               {/* Optional Phone & Notes Collapsible */}
@@ -1626,7 +2025,9 @@ export const EmbajadoresHubPanel: React.FC<EmbajadoresHubPanelProps> = ({
                       <span className="truncate min-w-0 max-w-full">
                         Vinculado a:{' '}
                         {previewSubject.owner.isDirect
-                          ? formatDirectLeaderName(selectedPreviewPartner)
+                          ? editingPartner && canManageLeaderLink
+                            ? directTargetLabelForEdit
+                            : formatDirectLeaderName(selectedPreviewPartner)
                           : previewSubject.owner.name}
                         {!previewSubject.owner.isDirect && previewSubject.owner.tag
                           ? ` (${previewSubject.owner.tag})`

@@ -854,6 +854,7 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
           callOutcome: 'scheduled',
           appointmentDate: '2026-12-20',
           appointmentSlot: 'tarde',
+          priorityLevel: 1,
         }),
       });
       assert.strictEqual(teleSchedule.status, 200);

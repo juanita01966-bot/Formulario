@@ -742,7 +742,7 @@ describe('Security Hardening & Backend Performance Audit Regression Suite', () =
       assert.strictEqual(headerMap.get('referrer-policy'), 'no-referrer');
       assert.strictEqual(
         headerMap.get('permissions-policy'),
-        'camera=(), microphone=(), geolocation=(), payment=()'
+        'camera=(), microphone=(), geolocation=(self), payment=()'
       );
       const csp = headerMap.get('content-security-policy') || '';
       assert.match(csp, /upgrade-insecure-requests/);

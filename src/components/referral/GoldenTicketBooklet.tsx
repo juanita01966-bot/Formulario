@@ -362,7 +362,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
     try {
       const assets = await ensureQrAssets();
       const inviteMessage =
-        '¡Participa en la experiencia Royal Prestige con The Ciprian Company! Escanea este código QR o entra al enlace oficial para destapar tu regalo directo y participar por hasta $2,000 USD en productos exclusivos:';
+        '¡Participa en la experiencia Royal Prestige con QR Caliente! Escanea este código QR o entra al enlace oficial para destapar tu regalo directo y participar por hasta $2,000 USD en productos exclusivos:';
 
       const isTouchDevice =
         typeof window !== 'undefined' &&
@@ -378,7 +378,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
       ) {
         try {
           await navigator.share({
-            title: 'The Ciprian Company · Boleto Dorado Royal Prestige',
+            title: 'QR Caliente · Boleto Dorado Royal Prestige',
             text: `${inviteMessage}\n${assets.targetUrl}`,
             files: [assets.file],
           });
@@ -825,7 +825,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
               {qrAssets?.previewDataUrl ? (
                 <img
                   src={qrAssets.previewDataUrl}
-                  alt="Vista previa de Tarjeta QR oficial The Ciprian Company"
+                  alt="Vista previa de Tarjeta QR oficial QR Caliente"
                   className="h-28 w-[90px] sm:h-32 sm:w-[104px] rounded-xl object-cover"
                 />
               ) : (

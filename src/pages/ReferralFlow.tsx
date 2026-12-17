@@ -62,6 +62,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
   const [activeReferralPartner, setActiveReferralPartner] = useState<ActiveReferralInfo | null>(null);
   const [copiedClaimCode, setCopiedClaimCode] = useState(false);
   const lastClaimCodeRef = useRef<string | null>(null);
+  const lastAddressCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const syncSeqRef = useRef(0);
   const isMountedRef = useRef(true);
 
@@ -171,6 +172,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
     name: string;
     phone: string;
     address: string;
+    addressCoords?: { lat: number; lng: number } | null;
     acceptedTerms: boolean;
   }) => {
     // Re-capture at submit time so any fresh ?ref= in URL/storage always wins over stale state
@@ -184,6 +186,14 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
       activeReferralPartner?.code ||
       getStoredReferralCode() ||
       undefined;
+    const normalizedCoords =
+      formData.addressCoords &&
+      Number.isFinite(formData.addressCoords.lat) &&
+      Number.isFinite(formData.addressCoords.lng)
+        ? { lat: formData.addressCoords.lat, lng: formData.addressCoords.lng }
+        : null;
+    lastAddressCoordsRef.current = normalizedCoords;
+
     const res = await createLead({
       name: formData.name,
       phone: formData.phone,
@@ -191,6 +201,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
       acceptedTerms: formData.acceptedTerms,
       claimCode: generateFreshClaimCode(),
       visitorId: getOrCreateVisitorId(),
+      ...(normalizedCoords ? { qualification: { addressCoords: normalizedCoords } } : {}),
       ...(referralCode ? { referralCode } : {}),
     });
     lastClaimCodeRef.current = res.lead.claimCode;
@@ -216,7 +227,11 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
     }
     if (currentLead) {
       try {
-        const res = await updateLead(currentLead.id, { qualification });
+        const mergedQualification: LeadQualification = {
+          ...(lastAddressCoordsRef.current ? { addressCoords: lastAddressCoordsRef.current } : {}),
+          ...qualification,
+        };
+        const res = await updateLead(currentLead.id, { qualification: mergedQualification });
         setCurrentLead(res.lead);
         onStateChange(res.state);
       } catch {
@@ -248,6 +263,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
   };
 
   const handleResetFlow = () => {
+    lastAddressCoordsRef.current = null;
     setCurrentLead(null);
     setRevealedGift(null);
     setCopiedClaimCode(false);
@@ -294,13 +310,30 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
                 background: 'linear-gradient(90deg, #5A3B08 0%, #B3801D 35%, #F5D67B 68%, #C8962E 100%)',
               }}
             />
-            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#D4A437]/45 bg-gradient-to-br from-[#3D2806] via-[#8A5E11] to-[#C8962E] text-[#FFF6D1] shadow-[0_14px_34px_-10px_rgba(154,107,22,0.55)]">
-              <PauseCircle className="h-8 w-8" />
+            <div className="mb-4 flex flex-col items-center text-center">
+              <div className="relative mx-auto w-fit">
+                <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+                  <img
+                    src="/logo.png"
+                    alt="QR Caliente"
+                    className="h-full w-full rounded-full object-contain"
+                  />
+                </div>
+                <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FFFDF9] bg-gradient-to-br from-[#3D2806] via-[#8A5E11] to-[#C8962E] text-[#FFF6D1] shadow-md">
+                  <PauseCircle className="h-4 w-4" />
+                </span>
+              </div>
+              <p className="mt-2.5 font-brand-caliente brand-caliente-text text-[22px] sm:text-[26px] font-extrabold tracking-[0.03em]">
+                QR Caliente
+              </p>
             </div>
 
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#FDF6E2] px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-[#8A5610]">
               <Crown className="h-3.5 w-3.5" />
-              {appState.settings.brandSubtitle || 'The Ciprian Company'}
+              {appState.settings.brandSubtitle &&
+              !appState.settings.brandSubtitle.toLowerCase().includes('ciprian')
+                ? appState.settings.brandSubtitle
+                : 'Experiencia Royal Prestige'}
             </span>
 
             <h1 className="mt-4 font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[#22150E] leading-tight">
@@ -321,7 +354,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
         </main>
 
         <footer className="relative z-10 mt-6 sm:mt-8 px-3 text-center text-[11px] text-[#8B6F5B]">
-          The Ciprian Company · Todos los derechos reservados
+          QR Caliente · Experiencia Royal Prestige · Todos los derechos reservados
         </footer>
       </div>
     );
@@ -416,8 +449,22 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
                   background: 'linear-gradient(90deg, #5A3B08 0%, #B3801D 35%, #F5D67B 68%, #C8962E 100%)',
                 }}
               />
-              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-600/30 bg-emerald-50 text-emerald-700 shadow-sm">
-                <CheckCircle2 className="h-7 w-7" />
+              <div className="mb-4 flex flex-col items-center text-center">
+                <div className="relative mx-auto w-fit">
+                  <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+                    <img
+                      src="/logo.png"
+                      alt="QR Caliente"
+                      className="h-full w-full rounded-full object-contain"
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FFFDF9] bg-emerald-600 text-white shadow-md">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </span>
+                </div>
+                <p className="mt-2.5 font-brand-caliente brand-caliente-text text-[22px] sm:text-[26px] font-extrabold tracking-[0.03em]">
+                  QR Caliente
+                </p>
               </div>
 
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#FDF6E2] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#8A5610]">
@@ -492,7 +539,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
 
       {/* Strictly public footer with zero reference to /#/dsb */}
       <footer className="relative z-10 mt-6 sm:mt-8 px-3 text-center text-[11px] text-[#8B6F5B]">
-        The Ciprian Company · Todos los derechos reservados
+        QR Caliente · Experiencia Royal Prestige · Todos los derechos reservados
       </footer>
     </div>
   );

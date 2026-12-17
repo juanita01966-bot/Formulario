@@ -63,6 +63,8 @@ const ACTION_LABELS: Partial<Record<ActivityLogAction, string>> = {
   lead_edited: 'Prospecto editado',
   lead_reset: 'Prospecto reseteado',
   rapid_lead_bypass_updated: 'Bypass de alertas rápidas',
+  google_calendar_updated: 'Google Calendar actualizado',
+  qr_updated: 'QR actualizado',
 };
 
 const CATEGORY_BADGE_CLASSES: Record<ActivityLogCategory, string> = {

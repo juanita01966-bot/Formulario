@@ -861,7 +861,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
     qrAssets && qrAssets.targetUrl === expectedLandingUrl
       ? qrAssets.targetUrl
       : expectedLandingUrl;
-  const whatsappQrMessage = `¡Hola! Participa en la experiencia exclusiva de The Ciprian Company, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${publicLandingUrl}`;
+  const whatsappQrMessage = `¡Hola! Participa en la experiencia exclusiva de QR Caliente, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${publicLandingUrl}`;
   const whatsappQrHref = `https://wa.me/?text=${encodeURIComponent(whatsappQrMessage)}`;
 
   const triggerBoostCelebration = (msg: string) => {
@@ -900,7 +900,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
     setSharingQr(true);
     try {
       const assets = await ensureQrAssets();
-      const shareMessage = `¡Hola! Participa en la experiencia exclusiva de The Ciprian Company, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${assets.targetUrl}`;
+      const shareMessage = `¡Hola! Participa en la experiencia exclusiva de QR Caliente, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${assets.targetUrl}`;
       const shareWhatsappHref = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
 
       const nav = navigator as Navigator & {
@@ -910,7 +910,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
         try {
           if (nav.canShare({ files: [assets.file] })) {
             await nav.share({
-              title: 'The Ciprian Company · Código QR de Premio',
+              title: 'QR Caliente · Código QR de Premio',
               text: shareMessage,
               files: [assets.file],
             });
@@ -1139,7 +1139,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
               <div className="flex items-center justify-center gap-2 sm:gap-3 w-full max-w-sm mb-4 sm:mb-5">
                 <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C88A2B]/65" />
                 <span className="text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-[0.11em] sm:tracking-[0.2em] text-[#E5AE4E] leading-tight sm:whitespace-nowrap">
-                  Certificado Oficial · The Ciprian Company
+                  Certificado Oficial · QR Caliente
                 </span>
                 <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C88A2B]/65" />
               </div>
@@ -1214,13 +1214,15 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
               </div>
 
               <div className="mt-4 flex items-center justify-center gap-2.5 text-xs text-[#C4AC92] max-w-sm px-1">
-                <img
-                  src="/images/logo%20ciprian.png"
-                  alt="The Ciprian Company"
-                  className="h-7 w-7 rounded-full object-cover border border-[#C88A2B]/50 shrink-0"
-                />
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#FFFDF9] p-0.5 border border-[#D4A437]/80">
+                  <img
+                    src="/logo.png"
+                    alt="QR Caliente"
+                    className="h-full w-full rounded-full object-contain"
+                  />
+                </div>
                 <p className="text-left leading-snug">
-                  Un asesor de <strong className="text-[#F4E6D2] font-semibold">The Ciprian Company</strong> se
+                  Un asesor de <strong className="text-[#F4E6D2] font-semibold">QR Caliente</strong> se
                   comunicará contigo para coordinar la entrega sin costo.
                 </p>
               </div>

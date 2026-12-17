@@ -4,17 +4,23 @@ import {
   AlertCircle,
   Building2,
   Check,
+  CheckCircle2,
   ChevronRight,
   Globe,
+  Loader2,
+  LocateFixed,
   MapPin,
   Phone,
+  QrCode,
+  Search,
   Share2,
   Sparkles,
   User,
+  X,
 } from 'lucide-react';
 import type { AppSettings, GiftThemeId } from '../../types/app';
 import { resolveBoxPalette } from '../../shared/giftThemes';
-import { OTHER_CITY_VALUE, US_STATES } from '../../shared/usLocations';
+import { OTHER_CITY_VALUE, US_STATES, type UsStateOption } from '../../shared/usLocations';
 import { LocationDropdown } from './LocationDropdown';
 import { TermsModal } from './TermsModal';
 import { getPublicLandingUrl, playDopamineChime } from './shareQrCard';
@@ -26,6 +32,282 @@ export interface ActiveReferralInfo {
   avatarUrl?: string | null;
 }
 
+export interface AddressCoords {
+  lat: number;
+  lng: number;
+}
+
+interface StructuredGeoAddress {
+  street: string;
+  city: string;
+  stateCode: string;
+  zip: string;
+}
+
+interface GeoAddressSuggestion {
+  id: string;
+  primaryText: string;
+  secondaryText: string;
+  structured: StructuredGeoAddress;
+  coords: AddressCoords;
+}
+
+interface PhotonFeature {
+  geometry?: {
+    coordinates?: [number, number];
+  };
+  properties?: {
+    osm_id?: number | string;
+    housenumber?: string;
+    street?: string;
+    name?: string;
+    city?: string;
+    locality?: string;
+    district?: string;
+    state?: string;
+    postcode?: string;
+    countrycode?: string;
+  };
+}
+
+interface NominatimAddress {
+  house_number?: string;
+  road?: string;
+  pedestrian?: string;
+  residential?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  hamlet?: string;
+  suburb?: string;
+  municipality?: string;
+  state?: string;
+  'ISO3166-2-lvl4'?: string;
+  postcode?: string;
+}
+
+interface NominatimResult {
+  place_id?: number | string;
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+  address?: NominatimAddress;
+}
+
+const US_STATE_LOOKUP = (() => {
+  const map = new Map<string, string>();
+  for (const st of US_STATES) {
+    map.set(st.code.toLowerCase(), st.code);
+    map.set(st.name.toLowerCase(), st.code);
+  }
+  map.set('washington, d.c.', 'DC');
+  map.set('washington d.c.', 'DC');
+  map.set('washington dc', 'DC');
+  return map;
+})();
+
+const CITY_NAME_ALIASES: Record<string, string> = {
+  'new york': 'New York City',
+  'nyc': 'New York City',
+  'washington': 'Washington, D.C.',
+  'washington dc': 'Washington, D.C.',
+  'washington d.c.': 'Washington, D.C.',
+  'st petersburg': 'St. Petersburg',
+  'saint petersburg': 'St. Petersburg',
+  'st louis': 'St. Louis',
+  'saint louis': 'St. Louis',
+  'st paul': 'Saint Paul',
+  'st. paul': 'Saint Paul',
+};
+
+function resolveUsStateCode(raw?: string | null, isoCode?: string | null): string {
+  if (isoCode) {
+    const isoMatch = /^us-([a-z]{2})$/i.exec(isoCode.trim());
+    if (isoMatch) {
+      const code = isoMatch[1].toUpperCase();
+      if (US_STATE_LOOKUP.has(code.toLowerCase())) return code;
+    }
+  }
+  if (!raw) return '';
+  return US_STATE_LOOKUP.get(raw.trim().toLowerCase()) || '';
+}
+
+function matchCityToState(
+  stateObj: UsStateOption | null,
+  rawCity: string
+): { selectedCity: string; customCity: string } {
+  const cleaned = rawCity.trim();
+  if (!cleaned) return { selectedCity: '', customCity: '' };
+  if (!stateObj) return { selectedCity: OTHER_CITY_VALUE, customCity: cleaned };
+
+  const lower = cleaned.toLowerCase();
+  const aliased = CITY_NAME_ALIASES[lower];
+  const matched = stateObj.cities.find(
+    (c) => c.toLowerCase() === lower || (aliased && c.toLowerCase() === aliased.toLowerCase())
+  );
+  if (matched) {
+    return { selectedCity: matched, customCity: '' };
+  }
+  return { selectedCity: OTHER_CITY_VALUE, customCity: cleaned };
+}
+
+function parsePhotonFeature(feature: PhotonFeature, index: number): GeoAddressSuggestion | null {
+  const coordsArr = feature.geometry?.coordinates;
+  const props = feature.properties;
+  if (!coordsArr || coordsArr.length < 2 || !props) return null;
+
+  const lng = Number(coordsArr[0]);
+  const lat = Number(coordsArr[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (props.countrycode && props.countrycode.toUpperCase() !== 'US') return null;
+
+  const streetParts = [props.housenumber, props.street].filter(Boolean).join(' ').trim();
+  const street = streetParts || (props.name && props.name !== props.city ? props.name : '') || '';
+  const city = props.city || props.locality || props.district || '';
+  const stateCode = resolveUsStateCode(props.state);
+  const zip = (props.postcode || '').trim();
+
+  if (!street && !city && !stateCode) return null;
+
+  const primaryText = street || city || stateCode;
+  const secondaryText = [city, [stateCode, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'USA';
+
+  return {
+    id: `photon-${props.osm_id ?? index}-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+    primaryText,
+    secondaryText,
+    structured: { street, city, stateCode, zip },
+    coords: { lat, lng },
+  };
+}
+
+function parseNominatimResult(item: NominatimResult, index: number): GeoAddressSuggestion | null {
+  const lat = Number(item.lat);
+  const lng = Number(item.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const addr = item.address || {};
+  const road = addr.road || addr.pedestrian || addr.residential || '';
+  const street = [addr.house_number, road].filter(Boolean).join(' ').trim();
+  const city =
+    addr.city ||
+    addr.town ||
+    addr.village ||
+    addr.hamlet ||
+    addr.municipality ||
+    addr.suburb ||
+    '';
+  const stateCode = resolveUsStateCode(addr.state, addr['ISO3166-2-lvl4']);
+  const zip = (addr.postcode || '').trim();
+
+  if (!street && !city && !stateCode) return null;
+
+  const primaryText = street || city || (item.display_name || '').trim();
+  const secondaryText = [city, [stateCode, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'USA';
+
+  return {
+    id: `nom-${item.place_id ?? index}-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+    primaryText,
+    secondaryText,
+    structured: { street, city, stateCode, zip },
+    coords: { lat, lng },
+  };
+}
+
+function dedupeGeoSuggestions(items: GeoAddressSuggestion[]): GeoAddressSuggestion[] {
+  const seen = new Set<string>();
+  const result: GeoAddressSuggestion[] = [];
+  for (const item of items) {
+    const key = `${item.primaryText}|${item.secondaryText}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result.slice(0, 5);
+}
+
+async function searchUsAddresses(query: string, signal: AbortSignal): Promise<GeoAddressSuggestion[]> {
+  const encoded = encodeURIComponent(query);
+
+  try {
+    const photonUrl = `https://photon.komoot.io/api/?q=${encoded}&limit=5&lang=en&bbox=-125.0,24.0,-66.5,49.5`;
+    const res = await fetch(photonUrl, {
+      signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { features?: PhotonFeature[] };
+      const parsed = (data.features || [])
+        .map((feat, idx) => parsePhotonFeature(feat, idx))
+        .filter((s): s is GeoAddressSuggestion => Boolean(s));
+      const deduped = dedupeGeoSuggestions(parsed);
+      if (deduped.length > 0) return deduped;
+    }
+  } catch (err) {
+    if ((err as DOMException)?.name === 'AbortError') throw err;
+  }
+
+  if (signal.aborted) return [];
+
+  try {
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=us&limit=5&q=${encoded}`;
+    const res = await fetch(nomUrl, {
+      signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as NominatimResult[];
+      const parsed = (Array.isArray(data) ? data : [])
+        .map((item, idx) => parseNominatimResult(item, idx))
+        .filter((s): s is GeoAddressSuggestion => Boolean(s));
+      return dedupeGeoSuggestions(parsed);
+    }
+  } catch (err) {
+    if ((err as DOMException)?.name === 'AbortError') throw err;
+  }
+
+  return [];
+}
+
+async function reverseGeocodeUs(
+  lat: number,
+  lng: number,
+  signal?: AbortSignal
+): Promise<StructuredGeoAddress | null> {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${lat}&lon=${lng}`,
+      { signal, headers: { Accept: 'application/json' } }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as NominatimResult;
+      const parsed = parseNominatimResult(data, 0);
+      if (parsed) return parsed.structured;
+    }
+  } catch {
+    // Fallback to Photon reverse
+  }
+
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`,
+      { signal, headers: { Accept: 'application/json' } }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { features?: PhotonFeature[] };
+      const first = data.features?.[0];
+      if (first) {
+        const parsed = parsePhotonFeature(first, 0);
+        if (parsed) return parsed.structured;
+      }
+    }
+  } catch {
+    // Return null if both fail
+  }
+
+  return null;
+}
+
 interface LeadFormCardProps {
   settings: AppSettings;
   referralPartner?: ActiveReferralInfo | null;
@@ -34,6 +316,7 @@ interface LeadFormCardProps {
     name: string;
     phone: string;
     address: string;
+    addressCoords?: AddressCoords | null;
     acceptedTerms: boolean;
   }) => Promise<void>;
 }
@@ -188,6 +471,15 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
   const [selectedCity, setSelectedCity] = useState('');
   const [customCity, setCustomCity] = useState('');
   const [address, setAddress] = useState('');
+  const [addressCoords, setAddressCoords] = useState<AddressCoords | null>(null);
+  const [geoSearchQuery, setGeoSearchQuery] = useState('');
+  const [geoSuggestions, setGeoSuggestions] = useState<GeoAddressSuggestion[]>([]);
+  const [geoSearching, setGeoSearching] = useState(false);
+  const [geoDropdownOpen, setGeoDropdownOpen] = useState(false);
+  const [geoSearchAttempted, setGeoSearchAttempted] = useState(false);
+  const [geoActiveIndex, setGeoActiveIndex] = useState(-1);
+  const [isLocating, setIsLocating] = useState(false);
+  const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [touched, setTouched] = useState({
     name: false,
@@ -201,6 +493,8 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
   const [termsOpen, setTermsOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const shareTimerRef = useRef<number | null>(null);
+  const geoContainerRef = useRef<HTMLDivElement | null>(null);
+  const skipNextGeoSearchRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -209,6 +503,64 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
       }
     };
   }, []);
+
+  // Close smart address autocomplete dropdown on outside click
+  useEffect(() => {
+    if (!geoDropdownOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && geoContainerRef.current?.contains(target)) return;
+      setGeoDropdownOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside, true);
+    };
+  }, [geoDropdownOpen]);
+
+  // Debounced live US address autocomplete (350ms + AbortController)
+  useEffect(() => {
+    if (skipNextGeoSearchRef.current) {
+      skipNextGeoSearchRef.current = false;
+      return;
+    }
+
+    const trimmed = geoSearchQuery.trim();
+    if (trimmed.length < 3) {
+      setGeoSuggestions([]);
+      setGeoSearching(false);
+      setGeoSearchAttempted(false);
+      setGeoActiveIndex(-1);
+      return;
+    }
+
+    const controller = new AbortController();
+    setGeoSearching(true);
+    setGeoDropdownOpen(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const results = await searchUsAddresses(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setGeoSuggestions(results);
+          setGeoSearchAttempted(true);
+          setGeoActiveIndex(results.length > 0 ? 0 : -1);
+          setGeoSearching(false);
+        }
+      } catch (err) {
+        if ((err as DOMException)?.name !== 'AbortError' && !controller.signal.aborted) {
+          setGeoSuggestions([]);
+          setGeoSearchAttempted(true);
+          setGeoSearching(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [geoSearchQuery]);
 
   const selectedState = useMemo(
     () => US_STATES.find((s) => s.code === selectedStateCode) || null,
@@ -253,16 +605,169 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
   const showStateError = touched.state && !stateValid;
   const showCityError = (touched.city || (isOtherCity && touched.customCity)) && !cityValid;
 
-  const rawHostTitle = settings.hostTitle?.trim() || 'The Ciprian Company';
+  const activeQrCode = (referralPartner?.code || referralCode || '').trim().toUpperCase();
+  const hasQrChannel = Boolean(referralPartner || activeQrCode);
+
+  const rawHostTitle = settings.hostTitle?.trim() || 'QR Caliente';
   const cleanHostTitle =
-    rawHostTitle.toUpperCase().includes('QR') || rawHostTitle.toLowerCase().includes('cyprianos')
-      ? 'The Ciprian Company'
+    rawHostTitle.toLowerCase().includes('ciprian') || rawHostTitle.toLowerCase().includes('cyprianos')
+      ? 'QR Caliente'
       : rawHostTitle;
+
+  const applyStructuredAddress = (structured: StructuredGeoAddress, coords: AddressCoords) => {
+    const stateObj = US_STATES.find((s) => s.code === structured.stateCode) || null;
+    if (stateObj) {
+      setSelectedStateCode(stateObj.code);
+      if (structured.city) {
+        const matchedCity = matchCityToState(stateObj, structured.city);
+        setSelectedCity(matchedCity.selectedCity);
+        setCustomCity(matchedCity.customCity);
+      } else {
+        setSelectedCity('');
+        setCustomCity('');
+      }
+    } else if (structured.city) {
+      setSelectedCity(OTHER_CITY_VALUE);
+      setCustomCity(structured.city);
+    }
+
+    const streetLine = [structured.street, structured.zip].filter(Boolean).join(' ').trim();
+    if (streetLine) {
+      setAddress(streetLine);
+    }
+
+    setAddressCoords(coords);
+    setGeoMessage(null);
+    setTouched((prev) => ({
+      ...prev,
+      state: Boolean(stateObj) || prev.state,
+      city: Boolean(structured.city) || prev.city,
+      customCity: Boolean(structured.city) || prev.customCity,
+    }));
+  };
+
+  const handleSelectGeoSuggestion = (suggestion: GeoAddressSuggestion) => {
+    applyStructuredAddress(suggestion.structured, suggestion.coords);
+    skipNextGeoSearchRef.current = true;
+    const summaryLabel = suggestion.structured.street
+      ? `${suggestion.primaryText}, ${suggestion.secondaryText}`
+      : suggestion.secondaryText;
+    setGeoSearchQuery(summaryLabel);
+    setGeoDropdownOpen(false);
+    setGeoSuggestions([]);
+    setGeoSearchAttempted(false);
+    setGeoActiveIndex(-1);
+  };
+
+  const handleGeoInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!geoDropdownOpen || geoSuggestions.length === 0) {
+      if (e.key === 'Escape') {
+        setGeoDropdownOpen(false);
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setGeoActiveIndex((prev) => (prev + 1) % geoSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setGeoActiveIndex((prev) => (prev <= 0 ? geoSuggestions.length - 1 : prev - 1));
+    } else if (e.key === 'Enter') {
+      const picked = geoSuggestions[geoActiveIndex >= 0 ? geoActiveIndex : 0];
+      if (picked) {
+        e.preventDefault();
+        handleSelectGeoSuggestion(picked);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setGeoDropdownOpen(false);
+    }
+  };
+
+  const handleUseMyLocation = () => {
+    if (isLocating) return;
+    setGeoMessage(null);
+    setGeoDropdownOpen(false);
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoMessage(
+        'Tu navegador no permite detectar la ubicación automáticamente. Selecciona tu estado y ciudad abajo.'
+      );
+      return;
+    }
+
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const coords: AddressCoords = { lat, lng };
+        setAddressCoords(coords);
+
+        try {
+          const structured = await reverseGeocodeUs(lat, lng);
+          if (structured && (structured.stateCode || structured.city || structured.street)) {
+            applyStructuredAddress(structured, coords);
+            const displayLine = [
+              structured.street,
+              structured.city,
+              [structured.stateCode, structured.zip].filter(Boolean).join(' '),
+            ]
+              .filter(Boolean)
+              .join(', ');
+            if (displayLine) {
+              skipNextGeoSearchRef.current = true;
+              setGeoSearchQuery(displayLine);
+            }
+            if (!structured.stateCode) {
+              setGeoMessage(
+                'Coordenadas GPS capturadas. Confirma tu estado y ciudad de residencia abajo.'
+              );
+            }
+          } else {
+            setGeoMessage(
+              'Coordenadas GPS capturadas. Confirma tu estado y ciudad de residencia abajo.'
+            );
+          }
+        } catch {
+          setGeoMessage(
+            'Coordenadas GPS capturadas. Confirma tu estado y ciudad de residencia abajo.'
+          );
+        } finally {
+          setIsLocating(false);
+        }
+      },
+      (err) => {
+        setIsLocating(false);
+        if (err.code === 1) {
+          setGeoMessage(
+            'Permiso de ubicación denegado. Puedes escribir tu dirección o elegir tu estado y ciudad manualmente.'
+          );
+        } else if (err.code === 2) {
+          setGeoMessage(
+            'No pudimos detectar tu ubicación en este momento. Escribe tu dirección o elige estado y ciudad.'
+          );
+        } else if (err.code === 3) {
+          setGeoMessage(
+            'La detección de ubicación tardó demasiado. Escribe tu dirección o selecciona estado y ciudad.'
+          );
+        } else {
+          setGeoMessage('No se pudo obtener tu ubicación. Selecciona tu estado y ciudad manualmente.');
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
+  };
 
   const handleStateChange = (nextCode: string) => {
     setSelectedStateCode(nextCode);
     setSelectedCity('');
     setCustomCity('');
+    setAddressCoords(null);
     setTouched((prev) => ({ ...prev, state: true, city: false, customCity: false }));
   };
 
@@ -290,6 +795,7 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
         name: name.trim(),
         phone: phone.trim(),
         address: composedAddress,
+        addressCoords,
         acceptedTerms: accepted,
       });
     } catch (err) {
@@ -312,11 +818,11 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
   const handleShareInvite = async () => {
     const shareUrl = getPublicLandingUrl(referralPartner?.code || referralCode);
     const text =
-      'Reclama tu obsequio exclusivo y comparte este acceso para participar por hasta $2,000 USD en productos Royal Prestige con The Ciprian Company.';
+      'Reclama tu obsequio exclusivo y comparte este acceso para participar por hasta $2,000 USD en productos Royal Prestige con QR Caliente.';
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'The Ciprian Company · Premio Royal Prestige',
+          title: 'QR Caliente · Experiencia Royal Prestige',
           text,
           url: shareUrl,
         });
@@ -367,23 +873,38 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
             <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#B84A27] via-[#E5AE4E] to-[#4B644A]" />
           </div>
 
-          {/* Circular Company Logo Medallion */}
+          {/* Luxury Circular QR Caliente Logo Medallion + Brand Wordmark */}
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mx-auto mb-3.5 sm:mb-4 flex h-20 w-20 sm:h-32 sm:w-32 items-center justify-center rounded-full overflow-hidden bg-[#1A120D] border-2 border-[#C88A2B]/75 shadow-[0_14px_32px_-8px_rgba(34,21,14,0.45)]"
+            className="relative z-10 mb-3.5 sm:mb-4 flex flex-col items-center text-center"
           >
-            <img
-              src="/images/logo%20ciprian.png"
-              alt={cleanHostTitle}
-              className="h-full w-full object-cover"
-            />
+            <div className="mx-auto flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-full bg-[#FFFDF9] p-1 border-2 border-[#D4A437]/80 shadow-[0_14px_32px_-8px_rgba(140,51,24,0.32)] overflow-hidden">
+              <img
+                src="/logo.png"
+                alt={cleanHostTitle}
+                className="h-full w-full rounded-full object-contain"
+              />
+            </div>
+
+            <div className="mt-2.5 sm:mt-3">
+              <p className="font-brand-caliente brand-caliente-text text-[22px] sm:text-[28px] font-extrabold tracking-[0.03em]">
+                QR Caliente
+              </p>
+              <div className="mt-1 flex items-center justify-center gap-2">
+                <span className="h-px w-5 sm:w-7 bg-gradient-to-r from-transparent to-[#C88A2B]/65" />
+                <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8C5A24]">
+                  Experiencia Royal Prestige
+                </span>
+                <span className="h-px w-5 sm:w-7 bg-gradient-to-l from-transparent to-[#C88A2B]/65" />
+              </div>
+            </div>
           </motion.div>
 
-          {/* Subtle Ambassador Invitation Pill (only rendered when a valid referral is active) */}
+          {/* Explicit Official QR Channel Badge (rendered whenever referralPartner or referralCode is present) */}
           <AnimatePresence>
-            {referralPartner && (
+            {hasQrChannel && (
               <motion.div
                 initial={{ opacity: 0, y: -6, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -394,27 +915,36 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-[#D8B274]/75 bg-gradient-to-r from-[#FAF0DF] via-[#FFF9EE] to-[#FAF0DF] pl-2 pr-3.5 py-1.5 text-[11.5px] sm:text-xs text-[#5C4332] shadow-[0_6px_18px_-10px_rgba(140,51,24,0.35)] text-center leading-snug"
+                  className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-2xl sm:rounded-full border border-[#D4A437]/75 bg-gradient-to-r from-[#FAF0DF] via-[#FFF9EE] to-[#FAF0DF] px-3 py-1.5 text-[11.5px] sm:text-xs text-[#5C4332] shadow-[0_8px_20px_-10px_rgba(140,51,24,0.34)] text-center leading-snug"
                 >
-                  <AmbassadorAvatar
-                    name={referralPartner.name}
-                    avatarUrl={referralPartner.avatarUrl}
-                    size="xs"
-                    ring="gold"
-                    className="h-7 w-7 text-[11px] shrink-0"
-                  />
-                  <span>
-                    Invitación especial de{' '}
-                    <strong className="font-semibold text-[#3D2114]">
-                      {referralPartner.name}
-                    </strong>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#8C3318] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFF8E7]">
+                    <QrCode className="h-3 w-3 shrink-0" />
+                    <span>Registro por QR Oficial</span>
                   </span>
-                  <span className="text-[#C88A2B]/80" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono text-[10.5px] sm:text-[11px] font-semibold tracking-wider text-[#8C3318] uppercase">
-                    Tag {referralPartner.code}
-                  </span>
+                  {referralPartner ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <AmbassadorAvatar
+                        name={referralPartner.name}
+                        avatarUrl={referralPartner.avatarUrl}
+                        size="xs"
+                        ring="gold"
+                        className="h-6 w-6 text-[10px] shrink-0"
+                      />
+                      <strong className="font-semibold text-[#3D2114]">
+                        {referralPartner.name}
+                      </strong>
+                    </span>
+                  ) : null}
+                  {activeQrCode && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="text-[#C88A2B]/80" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-[10.5px] sm:text-[11px] font-bold tracking-wider text-[#8C3318] uppercase">
+                        Tag {activeQrCode}
+                      </span>
+                    </span>
+                  )}
                 </div>
               </motion.div>
             )}
@@ -448,6 +978,37 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
 
           {/* Clean Hairline Divider */}
           <div className="relative z-10 h-px w-full bg-gradient-to-r from-transparent via-[#DFCBB3] to-transparent mb-4 sm:mb-5" />
+
+          {/* Compact 3-Step Experience Progress Strip */}
+          <ol
+            aria-label="Pasos para reclamar tu obsequio"
+            className="relative z-10 mb-3.5 sm:mb-4 grid grid-cols-3 gap-1.5 sm:gap-2"
+          >
+            <li className="flex items-center gap-1.5 rounded-xl border border-[#C88A2B]/65 bg-gradient-to-br from-[#FFF9EE] to-[#F8E9CF] px-2 py-1.5 sm:px-2.5 sm:py-2 shadow-2xs">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#8C3318] to-[#C88A2B] text-[10px] font-extrabold text-[#FFFDF9] tabular-nums">
+                1
+              </span>
+              <span className="text-[10px] sm:text-[11px] font-bold leading-tight text-[#22150E]">
+                Datos y ubicación
+              </span>
+            </li>
+            <li className="flex items-center gap-1.5 rounded-xl border border-[#E6D5BF]/80 bg-[#FAF3E8]/65 px-2 py-1.5 sm:px-2.5 sm:py-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#D4A437]/60 bg-[#FFFDF9] text-[10px] font-bold text-[#8C5A24] tabular-nums">
+                2
+              </span>
+              <span className="text-[10px] sm:text-[11px] font-semibold leading-tight text-[#5C4332]">
+                Cualificación rápida
+              </span>
+            </li>
+            <li className="flex items-center gap-1.5 rounded-xl border border-[#E6D5BF]/80 bg-[#FAF3E8]/65 px-2 py-1.5 sm:px-2.5 sm:py-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#D4A437]/60 bg-[#FFFDF9] text-[10px] font-bold text-[#8C5A24] tabular-nums">
+                3
+              </span>
+              <span className="text-[10px] sm:text-[11px] font-semibold leading-tight text-[#5C4332]">
+                Destapa tu regalo
+              </span>
+            </li>
+          </ol>
 
           {/* Form Header with adapted 3D Gift Box beside "Reclama tu premio" */}
           <div className="relative z-10 mb-4 sm:mb-5 flex items-center justify-between gap-3 rounded-2xl bg-[#FAF3E8]/70 border border-[#E6D5BF]/80 px-3.5 py-2.5 sm:px-4 sm:py-3">
@@ -557,127 +1118,318 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* US State & City of Residence Dropdowns */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <LocationDropdown
-                  id="lead-state"
-                  label="Estado de residencia (EE. UU.)"
-                  placeholder="Estado de residencia"
-                  searchPlaceholder="Buscar estado..."
-                  value={selectedStateCode}
-                  items={stateItems}
-                  hasError={showStateError}
-                  icon={<Globe className="h-[18px] w-[18px]" />}
-                  onChange={handleStateChange}
-                  onBlurValidate={() => setTouched((prev) => ({ ...prev, state: true }))}
-                />
-                <AnimatePresence>
-                  {showStateError && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      className="mt-1.5 pl-2 text-xs font-medium text-red-600"
-                    >
-                      Selecciona tu estado de residencia.
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <div>
-                <LocationDropdown
-                  id="lead-city"
-                  label="Ciudad de residencia"
-                  placeholder={selectedState ? 'Ciudad de residencia' : 'Primero elige un estado'}
-                  searchPlaceholder="Buscar ciudad..."
-                  value={selectedCity}
-                  items={cityItems}
-                  disabled={!selectedState}
-                  hasError={showCityError && !isOtherCity}
-                  icon={<Building2 className="h-[18px] w-[18px]" />}
-                  onChange={(val) => {
-                    setSelectedCity(val);
-                    if (val !== OTHER_CITY_VALUE) setCustomCity('');
-                    setTouched((prev) => ({ ...prev, city: true }));
-                  }}
-                  onBlurValidate={() => setTouched((prev) => ({ ...prev, city: true }))}
-                />
-                <AnimatePresence>
-                  {showCityError && !isOtherCity && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      className="mt-1.5 pl-2 text-xs font-medium text-red-600"
-                    >
-                      Selecciona tu ciudad de residencia.
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-
-            {/* Custom City input when user selects "Otra ciudad en este estado..." */}
-            <AnimatePresence>
-              {isOtherCity && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                >
-                  <div
-                    className={`group relative flex min-h-[48px] items-center rounded-2xl border bg-[#FCF8F2] transition-all duration-200 ${
-                      showCityError
-                        ? 'border-red-500 ring-2 ring-red-500/15 bg-red-50/30'
-                        : 'border-[#DFCBB3] focus-within:border-[#B84A27] focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-500/10'
-                    }`}
-                  >
-                    <span className="pl-4 pr-2.5 text-[#8C6E58] group-focus-within:text-[#B84A27] transition-colors">
-                      <Building2 className="h-[18px] w-[18px]" />
-                    </span>
-                    <input
-                      type="text"
-                      placeholder={`Escribe tu ciudad en ${selectedState?.name || 'EE. UU.'}`}
-                      value={customCity}
-                      onChange={(e) => setCustomCity(e.target.value)}
-                      onBlur={() => setTouched((prev) => ({ ...prev, customCity: true }))}
-                      className="w-full bg-transparent py-3 sm:py-3.5 pr-4 text-base sm:text-[15px] text-[#22150E] placeholder:text-[#9D8370] focus:outline-none"
-                    />
-                    {showCityError && (
-                      <span className="pr-3.5 text-red-500" aria-hidden="true">
-                        <AlertCircle className="h-5 w-5 fill-red-500 text-white" />
-                      </span>
-                    )}
-                  </div>
-                  {showCityError && (
-                    <p className="mt-1.5 pl-2 text-xs font-medium text-red-600">
-                      Escribe el nombre de tu ciudad de residencia.
-                    </p>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Optional Housing Address input (no specific street example required) */}
-            <div>
-              <label htmlFor="lead-address" className="sr-only">
-                Dirección de vivienda (opcional)
-              </label>
-              <div className="group relative flex min-h-[48px] items-center rounded-2xl border border-[#DFCBB3] bg-[#FCF8F2] transition-all duration-200 focus-within:border-[#B84A27] focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-500/10">
-                <span className="pl-4 pr-2.5 text-[#8C6E58] group-focus-within:text-[#B84A27] transition-colors">
-                  <MapPin className="h-[18px] w-[18px]" />
+            {/* Smart Location Selector: Live Street Autocomplete + 1-Tap GPS + State/City Dropdowns */}
+            <div
+              ref={geoContainerRef}
+              className="relative z-20 space-y-3 rounded-2xl border border-[#E6D5BF]/85 bg-[#FAF3E8]/55 p-3 sm:p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#7A3516]">
+                  <MapPin className="h-3.5 w-3.5 text-[#B84A27]" />
+                  <span>Ubicación rápida</span>
                 </span>
-                <input
-                  id="lead-address"
-                  type="text"
-                  autoComplete="street-address"
-                  placeholder="Dirección de vivienda (opcional)"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full bg-transparent py-3 sm:py-3.5 pr-4 text-base sm:text-[15px] text-[#22150E] placeholder:text-[#9D8370] focus:outline-none"
-                />
+                <button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  disabled={isLocating}
+                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-[#D4A437]/75 bg-[#FFFDF9] px-3 py-1 text-[11.5px] font-bold text-[#7A3516] shadow-2xs hover:bg-[#FFF6E5] hover:border-[#B84A27]/60 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-65"
+                >
+                  {isLocating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#B84A27]" />
+                      <span>Ubicando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LocateFixed className="h-3.5 w-3.5 text-[#B84A27]" />
+                      <span>Usar mi ubicación</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Live US Street / Address Autocomplete */}
+              <div className="relative">
+                <label htmlFor="lead-smart-address" className="sr-only">
+                  Buscar dirección en EE. UU.
+                </label>
+                <div className="group relative flex min-h-[46px] items-center rounded-2xl border border-[#DFCBB3] bg-[#FFFDF9] transition-all duration-200 focus-within:border-[#B84A27] focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-500/10">
+                  <span className="pl-3.5 pr-2 text-[#8C6E58] group-focus-within:text-[#B84A27] transition-colors">
+                    {geoSearching ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#B84A27]" />
+                    ) : (
+                      <Search className="h-4 w-4" />
+                    )}
+                  </span>
+                  <input
+                    id="lead-smart-address"
+                    type="text"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-expanded={geoDropdownOpen && (geoSuggestions.length > 0 || geoSearchAttempted)}
+                    aria-controls="lead-geo-suggestions"
+                    placeholder="Buscar calle, ciudad o ZIP (EE. UU.)..."
+                    value={geoSearchQuery}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setGeoSearchQuery(next);
+                      setGeoMessage(null);
+                      if (next.trim().length >= 3) {
+                        setGeoDropdownOpen(true);
+                      } else {
+                        setGeoDropdownOpen(false);
+                      }
+                    }}
+                    onFocus={() => {
+                      if (geoSuggestions.length > 0) {
+                        setGeoDropdownOpen(true);
+                      }
+                    }}
+                    onKeyDown={handleGeoInputKeyDown}
+                    className="w-full bg-transparent py-2.5 pr-2 text-base sm:text-[14.5px] text-[#22150E] placeholder:text-[#9D8370] focus:outline-none"
+                  />
+                  {geoSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGeoSearchQuery('');
+                        setGeoSuggestions([]);
+                        setGeoDropdownOpen(false);
+                        setGeoSearchAttempted(false);
+                        setGeoActiveIndex(-1);
+                      }}
+                      aria-label="Limpiar búsqueda de dirección"
+                      className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#8C6E58] hover:bg-[#FAF3E8] hover:text-[#22150E] transition-colors cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Autocomplete Suggestions Dropdown */}
+                <AnimatePresence>
+                  {geoDropdownOpen && (geoSearching || geoSuggestions.length > 0 || geoSearchAttempted) && (
+                    <motion.div
+                      id="lead-geo-suggestions"
+                      role="listbox"
+                      initial={{ opacity: 0, y: -4, scale: 0.99 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.99 }}
+                      transition={{ duration: 0.16 }}
+                      className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-60 overflow-y-auto rounded-2xl border border-[#DFCBB3] bg-[#FFFDF9] p-1.5 shadow-[0_18px_38px_-14px_rgba(34,21,14,0.28)]"
+                    >
+                      {geoSearching && geoSuggestions.length === 0 ? (
+                        <div className="flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-[#6E5341]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#B84A27]" />
+                          <span>Buscando direcciones en EE. UU...</span>
+                        </div>
+                      ) : geoSuggestions.length > 0 ? (
+                        <ul className="space-y-0.5">
+                          {geoSuggestions.map((item, idx) => {
+                            const isActive = idx === geoActiveIndex;
+                            return (
+                              <li key={item.id} role="option" aria-selected={isActive}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectGeoSuggestion(item)}
+                                  onMouseEnter={() => setGeoActiveIndex(idx)}
+                                  className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer ${
+                                    isActive
+                                      ? 'bg-[#FAF0DF] text-[#22150E]'
+                                      : 'hover:bg-[#FAF3E8] text-[#3D2A1E]'
+                                  }`}
+                                >
+                                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#B84A27]" />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-[13px] font-semibold text-[#22150E]">
+                                      {item.primaryText}
+                                    </span>
+                                    <span className="block truncate text-[11.5px] text-[#6E5341]">
+                                      {item.secondaryText}
+                                    </span>
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="px-3 py-2.5 text-xs text-[#6E5341]">
+                          Sin coincidencias exactas. Selecciona tu estado y ciudad abajo manualmente.
+                        </p>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Confirmed GPS Pill */}
+              <AnimatePresence>
+                {addressCoords && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-600/30 bg-emerald-50/90 px-3 py-1.5 text-[11.5px] font-semibold text-emerald-800"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span className="truncate">
+                        GPS confirmado
+                        {selectedState
+                          ? ` · ${resolvedCity ? `${resolvedCity}, ` : ''}${selectedState.code}`
+                          : ` · ${addressCoords.lat.toFixed(4)}, ${addressCoords.lng.toFixed(4)}`}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAddressCoords(null)}
+                      aria-label="Quitar coordenadas GPS"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Friendly Geolocation Status / Error Message */}
+              <AnimatePresence>
+                {geoMessage && (
+                  <motion.p
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    role="status"
+                    className="rounded-xl border border-amber-500/35 bg-amber-50/90 px-3 py-2 text-[11.5px] font-medium leading-snug text-amber-900"
+                  >
+                    {geoMessage}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+
+              {/* US State & City of Residence Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <LocationDropdown
+                    id="lead-state"
+                    label="Estado de residencia (EE. UU.)"
+                    placeholder="Estado de residencia"
+                    searchPlaceholder="Buscar estado..."
+                    value={selectedStateCode}
+                    items={stateItems}
+                    hasError={showStateError}
+                    icon={<Globe className="h-[18px] w-[18px]" />}
+                    onChange={handleStateChange}
+                    onBlurValidate={() => setTouched((prev) => ({ ...prev, state: true }))}
+                  />
+                  <AnimatePresence>
+                    {showStateError && (
+                      <motion.p
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        className="mt-1.5 pl-2 text-xs font-medium text-red-600"
+                      >
+                        Selecciona tu estado de residencia.
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                <div>
+                  <LocationDropdown
+                    id="lead-city"
+                    label="Ciudad de residencia"
+                    placeholder={selectedState ? 'Ciudad de residencia' : 'Primero elige un estado'}
+                    searchPlaceholder="Buscar ciudad..."
+                    value={selectedCity}
+                    items={cityItems}
+                    disabled={!selectedState}
+                    hasError={showCityError && !isOtherCity}
+                    icon={<Building2 className="h-[18px] w-[18px]" />}
+                    onChange={(val) => {
+                      setSelectedCity(val);
+                      if (val !== OTHER_CITY_VALUE) setCustomCity('');
+                      setTouched((prev) => ({ ...prev, city: true }));
+                    }}
+                    onBlurValidate={() => setTouched((prev) => ({ ...prev, city: true }))}
+                  />
+                  <AnimatePresence>
+                    {showCityError && !isOtherCity && (
+                      <motion.p
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        className="mt-1.5 pl-2 text-xs font-medium text-red-600"
+                      >
+                        Selecciona tu ciudad de residencia.
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+
+              {/* Custom City input when user selects "Otra ciudad en este estado..." */}
+              <AnimatePresence>
+                {isOtherCity && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                  >
+                    <div
+                      className={`group relative flex min-h-[48px] items-center rounded-2xl border bg-[#FFFDF9] transition-all duration-200 ${
+                        showCityError
+                          ? 'border-red-500 ring-2 ring-red-500/15 bg-red-50/30'
+                          : 'border-[#DFCBB3] focus-within:border-[#B84A27] focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-500/10'
+                      }`}
+                    >
+                      <span className="pl-4 pr-2.5 text-[#8C6E58] group-focus-within:text-[#B84A27] transition-colors">
+                        <Building2 className="h-[18px] w-[18px]" />
+                      </span>
+                      <input
+                        type="text"
+                        placeholder={`Escribe tu ciudad en ${selectedState?.name || 'EE. UU.'}`}
+                        value={customCity}
+                        onChange={(e) => setCustomCity(e.target.value)}
+                        onBlur={() => setTouched((prev) => ({ ...prev, customCity: true }))}
+                        className="w-full bg-transparent py-3 sm:py-3.5 pr-4 text-base sm:text-[15px] text-[#22150E] placeholder:text-[#9D8370] focus:outline-none"
+                      />
+                      {showCityError && (
+                        <span className="pr-3.5 text-red-500" aria-hidden="true">
+                          <AlertCircle className="h-5 w-5 fill-red-500 text-white" />
+                        </span>
+                      )}
+                    </div>
+                    {showCityError && (
+                      <p className="mt-1.5 pl-2 text-xs font-medium text-red-600">
+                        Escribe el nombre de tu ciudad de residencia.
+                      </p>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Street / Housing Address input (auto-filled by autocomplete or GPS, editable for apt/unit) */}
+              <div>
+                <label htmlFor="lead-address" className="sr-only">
+                  Calle, número o apartamento (opcional)
+                </label>
+                <div className="group relative flex min-h-[46px] items-center rounded-2xl border border-[#DFCBB3] bg-[#FFFDF9] transition-all duration-200 focus-within:border-[#B84A27] focus-within:bg-white focus-within:ring-4 focus-within:ring-amber-500/10">
+                  <span className="pl-4 pr-2.5 text-[#8C6E58] group-focus-within:text-[#B84A27] transition-colors">
+                    <MapPin className="h-[18px] w-[18px]" />
+                  </span>
+                  <input
+                    id="lead-address"
+                    type="text"
+                    autoComplete="street-address"
+                    placeholder="Calle, número / apto. (opcional)"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full bg-transparent py-2.5 sm:py-3 pr-4 text-base sm:text-[15px] text-[#22150E] placeholder:text-[#9D8370] focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
 

@@ -10,10 +10,13 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Flag,
+  Flame,
   Gift,
   History,
   MapPin,
   MessageCircle,
+  MessageSquarePlus,
   MoonStar,
   PauseCircle,
   Phone,
@@ -28,6 +31,7 @@ import {
 import type {
   CallOutcome,
   Lead,
+  LeadPriorityLevel,
   ReferralPartner,
   ReposoHistoryEntry,
   TimeSlot,
@@ -129,12 +133,21 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const [selectedPriority, setSelectedPriority] = useState<LeadPriorityLevel | null>(null);
+  const [scheduleTmNote, setScheduleTmNote] = useState('');
 
   // Mandatory Reposo Reason modal state
   const [reposoModal, setReposoModal] = useState<Lead | null>(null);
   const [reposoReasonDraft, setReposoReasonDraft] = useState('');
+  const [reposoTmNoteDraft, setReposoTmNoteDraft] = useState('');
   const [reposoModalError, setReposoModalError] = useState<string | null>(null);
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+
+  // Inline Telemarketing Note ("Nota TM") state per queue card
+  const [openNoteLeadId, setOpenNoteLeadId] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+  const [noteErrorByLead, setNoteErrorByLead] = useState<Record<string, string | null>>({});
 
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -144,9 +157,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   } | null>(null);
 
   useEffect(() => {
-    onBusyChange?.(Boolean(scheduleModal) || Boolean(reposoModal) || Boolean(submittingId));
+    onBusyChange?.(
+      Boolean(scheduleModal) ||
+        Boolean(reposoModal) ||
+        Boolean(submittingId) ||
+        Boolean(openNoteLeadId) ||
+        Boolean(savingNoteId)
+    );
     return () => onBusyChange?.(false);
-  }, [scheduleModal, reposoModal, submittingId, onBusyChange]);
+  }, [scheduleModal, reposoModal, submittingId, openNoteLeadId, savingNoteId, onBusyChange]);
 
   useEffect(() => {
     if (!reposoModal) return;
@@ -154,6 +173,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       if (e.key === 'Escape' && !submittingId) {
         setReposoModal(null);
         setReposoReasonDraft('');
+        setReposoTmNoteDraft('');
         setReposoModalError(null);
       }
     };
@@ -268,6 +288,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       const claimCode = (lead.claimCode || '').toLowerCase();
       const eventName = (lead.eventName || '').toLowerCase();
       const reposoReasonText = getLatestReposoReason(lead).toLowerCase();
+      const tmNoteText = (lead.telemarketingNote || lead.qualification?.telemarketingNote || '').toLowerCase();
       const attr = resolveAttribution(lead);
       const sellerStr = `${attr.sellerName || ''} ${attr.code || ''}`.toLowerCase();
       return (
@@ -276,6 +297,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         address.includes(q) ||
         eventName.includes(q) ||
         reposoReasonText.includes(q) ||
+        tmNoteText.includes(q) ||
         sellerStr.includes(q) ||
         (claimCode
           ? claimCode.includes(rawCode) || claimCode.replace(/^otn-/, '').includes(rawCode)
@@ -284,11 +306,52 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     });
   }, [queueLeads, queueFilter, search, referrerLookup]);
 
+  const handleToggleInlineNote = (lead: Lead) => {
+    if (savingNoteId) return;
+    setNoteErrorByLead((prev) => ({ ...prev, [lead.id]: null }));
+    if (openNoteLeadId === lead.id) {
+      setOpenNoteLeadId(null);
+      return;
+    }
+    const existing = (lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim();
+    setNoteDrafts((prev) => ({ ...prev, [lead.id]: existing }));
+    setOpenNoteLeadId(lead.id);
+  };
+
+  const handleSaveInlineNote = async (lead: Lead, overrideValue?: string) => {
+    if (savingNoteId || submittingId) return;
+    const rawDraft = overrideValue !== undefined ? overrideValue : (noteDrafts[lead.id] ?? '');
+    const trimmed = rawDraft.trim().slice(0, 800);
+    setSavingNoteId(lead.id);
+    setNoteErrorByLead((prev) => ({ ...prev, [lead.id]: null }));
+    setFeedbackBanner(null);
+    try {
+      await onUpdateLead(lead.id, { telemarketingNote: trimmed });
+      setOpenNoteLeadId(null);
+      setNoteDrafts((prev) => ({ ...prev, [lead.id]: trimmed }));
+      setFeedbackBanner({
+        type: 'success',
+        text: trimmed
+          ? `Nota de Telemarketing guardada para "${lead.name}". Ya es visible para todo el equipo.`
+          : `Nota de Telemarketing eliminada para "${lead.name}".`,
+      });
+    } catch (err) {
+      setNoteErrorByLead((prev) => ({
+        ...prev,
+        [lead.id]:
+          err instanceof Error ? err.message : 'No se pudo guardar la nota de Telemarketing.',
+      }));
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
+
   const handleOpenReposoModal = (lead: Lead) => {
     if (submittingId) return;
     setFeedbackBanner(null);
     setReposoModalError(null);
     setReposoReasonDraft('');
+    setReposoTmNoteDraft((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
     setReposoModal(lead);
   };
 
@@ -296,6 +359,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     if (submittingId) return;
     setReposoModalError(null);
     setReposoReasonDraft('');
+    setReposoTmNoteDraft('');
     setReposoModal(null);
   };
 
@@ -319,6 +383,13 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     }
 
     const targetLead = reposoModal;
+    const existingTmNote = (
+      targetLead.telemarketingNote ||
+      targetLead.qualification?.telemarketingNote ||
+      ''
+    ).trim();
+    const trimmedTmNote = reposoTmNoteDraft.trim().slice(0, 800);
+
     setSubmittingId(targetLead.id);
     setReposoModalError(null);
     setFeedbackBanner(null);
@@ -326,9 +397,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       await onUpdateLead(targetLead.id, {
         callOutcome: 'not_scheduled',
         reposoReason: trimmed,
+        ...(trimmedTmNote !== existingTmNote ? { telemarketingNote: trimmedTmNote } : {}),
       });
       setReposoModal(null);
       setReposoReasonDraft('');
+      setReposoTmNoteDraft('');
       setFeedbackBanner({
         type: 'reposo',
         text: `"${targetLead.name}" marcado en Reposo · Motivo registrado: "${trimmed}". Permanece en naranja en tu panel para seguimiento.`,
@@ -350,12 +423,17 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setSelectedDate(lead.appointmentDate ?? null);
     setSelectedSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
     setSelectedTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
+    const existingPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+    setSelectedPriority(existingPriority === 1 || existingPriority === 2 ? existingPriority : null);
+    setScheduleTmNote((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
     setScheduleModal({ lead, step: 'pick' });
   };
 
   const handleCloseScheduleModal = () => {
     if (submittingId) return;
     setModalError(null);
+    setSelectedPriority(null);
+    setScheduleTmNote('');
     setScheduleModal(null);
   };
 
@@ -364,13 +442,30 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       setModalError('Debes seleccionar el día y la franja horaria antes de continuar.');
       return;
     }
+    if (selectedPriority !== 1 && selectedPriority !== 2) {
+      setModalError(
+        'Debes asignar Nivel de Prioridad 1 o 2 antes de continuar y transferir el prospecto.'
+      );
+      return;
+    }
     setModalError(null);
     setScheduleModal((prev) => (prev ? { ...prev, step: 'confirm' } : null));
   };
 
   const handleConfirmSchedule = async () => {
     if (!scheduleModal || submittingId || !selectedDate || !selectedSlot) return;
+    if (selectedPriority !== 1 && selectedPriority !== 2) {
+      setModalError('Debes asignar Nivel de Prioridad 1 o 2 antes de agendar y transferir.');
+      return;
+    }
     const { lead } = scheduleModal;
+    const existingTmNote = (
+      lead.telemarketingNote ||
+      lead.qualification?.telemarketingNote ||
+      ''
+    ).trim();
+    const trimmedTmNote = scheduleTmNote.trim().slice(0, 800);
+
     setSubmittingId(lead.id);
     setModalError(null);
     setFeedbackBanner(null);
@@ -380,13 +475,18 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         appointmentDate: selectedDate,
         appointmentSlot: selectedSlot,
         appointmentTime: selectedTime || null,
+        priorityLevel: selectedPriority,
+        ...(trimmedTmNote !== existingTmNote ? { telemarketingNote: trimmedTmNote } : {}),
       });
       const formattedTime = formatAppointmentTime(selectedTime);
+      const prioritySummary = selectedPriority === 1 ? 'Nivel 1 · Alta' : 'Nivel 2 · Estándar';
       setScheduleModal(null);
       setSelectedTime(null);
+      setSelectedPriority(null);
+      setScheduleTmNote('');
       setFeedbackBanner({
         type: 'success',
-        text: `¡Cita agendada! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}${formattedTime ? ` · ${formattedTime}` : ''}) salió de tu cola y ya aparece en el panel del Vendedor.`,
+        text: `¡Cita agendada (${prioritySummary})! "${lead.name}" (${formatAppointmentDate(selectedDate)} · ${formatTimeSlot(selectedSlot)}${formattedTime ? ` · ${formattedTime}` : ''}) salió de tu cola y ya aparece en el panel del Vendedor.`,
       });
     } catch (err) {
       setModalError(
@@ -607,6 +707,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 const reposoBy = (latestReposoEntry?.by || lead.calledBy || '').trim();
                 const reposoAt = latestReposoEntry?.at || lead.calledAt;
                 const historyOpen = Boolean(expandedHistoryIds[lead.id]);
+                const existingTmNote = (
+                  lead.telemarketingNote ||
+                  lead.qualification?.telemarketingNote ||
+                  ''
+                ).trim();
+                const isNoteEditorOpen = openNoteLeadId === lead.id;
+                const noteDraft = noteDrafts[lead.id] ?? existingTmNote;
+                const isSavingThisNote = savingNoteId === lead.id;
+                const inlineNoteError = noteErrorByLead[lead.id] || null;
 
                 return (
                   <motion.div
@@ -835,7 +944,90 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           hideReposoNote={isReposo && Boolean(reposoReason)}
                         />
 
-                        {/* Desktop Quick Contact Bar (sm:+ preserved intact) */}
+                        {/* Sleek Inline Telemarketing Note ("Nota TM") Editor */}
+                        <AnimatePresence initial={false}>
+                          {isNoteEditorOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              className="overflow-hidden"
+                            >
+                              <div className="rounded-xl border border-cyan-300/85 bg-cyan-50/85 p-2.5 sm:p-3 space-y-2 min-w-0 max-w-full">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <label
+                                    htmlFor={`tm-inline-note-${lead.id}`}
+                                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-cyan-900"
+                                  >
+                                    <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                                    <span>Nota de Telemarketing (opcional · cómo viste al cliente)</span>
+                                  </label>
+                                  <span className="text-[10px] font-semibold text-cyan-700 tabular-nums">
+                                    {noteDraft.length}/800
+                                  </span>
+                                </div>
+                                <textarea
+                                  id={`tm-inline-note-${lead.id}`}
+                                  rows={2}
+                                  maxLength={800}
+                                  disabled={isSavingThisNote}
+                                  value={noteDraft}
+                                  onChange={(e) => {
+                                    setNoteDrafts((prev) => ({
+                                      ...prev,
+                                      [lead.id]: e.target.value,
+                                    }));
+                                    setNoteErrorByLead((prev) => ({ ...prev, [lead.id]: null }));
+                                  }}
+                                  placeholder="Ej. Muy interesado, preguntó por financiamiento, prefiere que lo contacten por la tarde..."
+                                  className="w-full rounded-lg border border-cyan-300/85 bg-white/90 px-3 py-2 text-base sm:text-xs text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white focus:ring-2 focus:ring-[#06B6D4]/20 focus:outline-none resize-none"
+                                />
+                                {inlineNoteError && (
+                                  <p className="text-[11px] font-semibold text-rose-700">
+                                    {inlineNoteError}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-[10.5px] text-cyan-800">
+                                    Visible para Vendedores, Distribuidores y Propietarios.
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                                    {existingTmNote && (
+                                      <button
+                                        type="button"
+                                        disabled={isSavingThisNote}
+                                        onClick={() => handleSaveInlineNote(lead, '')}
+                                        className="min-h-[32px] rounded-lg border border-rose-300/80 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800 transition-colors cursor-pointer disabled:opacity-50"
+                                      >
+                                        Borrar nota
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThisNote}
+                                      onClick={() => setOpenNoteLeadId(null)}
+                                      className="min-h-[32px] rounded-lg border border-slate-300/80 bg-white/80 hover:bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      Cancelar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThisNote}
+                                      data-preserve-surface="true"
+                                      onClick={() => handleSaveInlineNote(lead)}
+                                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#0891B2] hover:bg-[#0E7490] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Check className="h-3.5 w-3.5 shrink-0" />
+                                      <span>{isSavingThisNote ? 'Guardando...' : 'Guardar nota'}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Desktop Quick Contact Bar (sm:+ preserved intact + inline Nota TM) */}
                         <div className="hidden sm:flex flex-wrap items-center gap-2 pt-1">
                           <a
                             href={cleanTel ? `tel:${cleanTel}` : undefined}
@@ -860,10 +1052,24 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             coords={lead.qualification?.addressCoords}
                             size="md"
                           />
+                          <button
+                            type="button"
+                            disabled={Boolean(savingNoteId) || Boolean(submittingId)}
+                            onClick={() => handleToggleInlineNote(lead)}
+                            data-preserve-surface={isNoteEditorOpen ? 'true' : undefined}
+                            className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              isNoteEditorOpen
+                                ? 'border-cyan-400 bg-[#0891B2] text-white shadow-2xs'
+                                : 'border-cyan-300/80 bg-cyan-50/85 text-cyan-900 hover:bg-sky-100'
+                            }`}
+                          >
+                            <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+                            <span>{existingTmNote ? 'Editar Nota TM' : 'Nota TM'}</span>
+                          </button>
                         </div>
                       </div>
 
-                      {/* Mobile 1-Row Thumb-Reachable Action Bar: Llamar + WhatsApp + Mapa + Agendar cita + En reposo */}
+                      {/* Mobile 1-Row Thumb-Reachable Action Bar: Llamar + WhatsApp + Mapa + Nota TM + Agendar cita + En reposo */}
                       <div className="flex sm:hidden items-center gap-1.5 w-full pt-2 border-t border-[#0891B2]/18 min-w-0">
                         <div className="flex items-center gap-1 shrink-0">
                           {cleanTel && (
@@ -894,6 +1100,23 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             size="sm"
                             className="!h-8 !w-8 !min-h-0 !p-0 !rounded-full [&>button]:!h-8 [&>button]:!w-8 [&>button]:!min-h-0 [&>button]:!p-0 [&>button]:!rounded-full [&_span]:hidden shrink-0"
                           />
+                          <button
+                            type="button"
+                            disabled={Boolean(savingNoteId) || Boolean(submittingId)}
+                            onClick={() => handleToggleInlineNote(lead)}
+                            aria-label={existingTmNote ? `Editar nota TM de ${lead.name}` : `Agregar nota TM a ${lead.name}`}
+                            title={existingTmNote ? 'Editar Nota TM' : 'Agregar Nota TM'}
+                            data-preserve-surface={isNoteEditorOpen ? 'true' : undefined}
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border active:scale-95 transition-all cursor-pointer disabled:opacity-50 ${
+                              isNoteEditorOpen
+                                ? 'border-cyan-400 bg-[#0891B2] text-white'
+                                : existingTmNote
+                                  ? 'border-cyan-400/90 bg-cyan-100 text-cyan-900'
+                                  : 'border-cyan-300/80 bg-cyan-50/85 text-cyan-800 hover:bg-sky-100'
+                            }`}
+                          >
+                            <MessageSquarePlus className="h-3.5 w-3.5" />
+                          </button>
                         </div>
 
                         <div className="flex flex-1 items-center gap-1.5 min-w-0">
@@ -1014,7 +1237,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#0891B2] block">
                       {scheduleModal.step === 'pick'
-                        ? 'Paso 1 de 2 · Fecha, Franja y Hora'
+                        ? 'Paso 1 de 2 · Fecha, Franja, Prioridad y Nota'
                         : 'Paso 2 de 2 · Confirmación Final'}
                     </span>
                     <h3
@@ -1062,6 +1285,141 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     title="Elige el día, franja y hora de la cita"
                   />
 
+                  {/* MANDATORY Priority Level (1 or 2) Selector */}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-[#082F40]">
+                        Nivel de Prioridad *
+                      </span>
+                      <span
+                        className={`text-[10.5px] font-bold ${
+                          selectedPriority === 1 || selectedPriority === 2
+                            ? 'text-emerald-700'
+                            : 'text-rose-700'
+                        }`}
+                      >
+                        {selectedPriority === 1
+                          ? 'Nivel 1 · Prioridad Alta seleccionado'
+                          : selectedPriority === 2
+                            ? 'Nivel 2 · Prioridad Estándar seleccionado'
+                            : 'Obligatorio antes de transferir'}
+                      </span>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label="Nivel de Prioridad obligatorio"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedPriority === 1}
+                        data-preserve-surface={selectedPriority === 1 ? 'true' : undefined}
+                        onClick={() => {
+                          setSelectedPriority(1);
+                          setModalError(null);
+                        }}
+                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer min-w-0 ${
+                          selectedPriority === 1
+                            ? 'border-amber-300/85 bg-gradient-to-br from-[#8B0018] via-[#B91C1C] to-[#D97706] text-white shadow-[0_8px_22px_-8px_rgba(185,28,28,0.55)] ring-2 ring-amber-400/50'
+                            : 'border-[#E6D5BF] bg-white/80 hover:bg-amber-50 text-[#1F1714]'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                            selectedPriority === 1
+                              ? 'border-white/30 bg-white/15 text-white'
+                              : 'border-rose-200 bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          <Flame className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold leading-snug">
+                            Nivel 1
+                          </span>
+                          <span
+                            className={`block text-[11px] leading-snug mt-0.5 ${
+                              selectedPriority === 1 ? 'text-white/90' : 'text-[#594133]'
+                            }`}
+                          >
+                            Prioridad Alta (Caliente / Muy interesado)
+                          </span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedPriority === 2}
+                        data-preserve-surface={selectedPriority === 2 ? 'true' : undefined}
+                        onClick={() => {
+                          setSelectedPriority(2);
+                          setModalError(null);
+                        }}
+                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer min-w-0 ${
+                          selectedPriority === 2
+                            ? 'border-sky-300/85 bg-gradient-to-br from-[#0369A1] via-[#0891B2] to-[#0D9488] text-white shadow-[0_8px_22px_-8px_rgba(8,145,178,0.5)] ring-2 ring-cyan-400/50'
+                            : 'border-[#0891B2]/25 bg-white/80 hover:bg-sky-50/75 text-[#082F40]'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                            selectedPriority === 2
+                              ? 'border-white/30 bg-white/15 text-white'
+                              : 'border-sky-200 bg-sky-50 text-sky-700'
+                          }`}
+                        >
+                          <Flag className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold leading-snug">
+                            Nivel 2
+                          </span>
+                          <span
+                            className={`block text-[11px] leading-snug mt-0.5 ${
+                              selectedPriority === 2 ? 'text-white/90' : 'text-[#3C6C80]'
+                            }`}
+                          >
+                            Prioridad Estándar (Seguimiento normal)
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+
+                    {selectedPriority !== 1 && selectedPriority !== 2 && (
+                      <p className="text-[11px] font-medium text-amber-800 bg-amber-50/85 border border-amber-200/80 rounded-xl px-3 py-1.5 leading-snug">
+                        Selecciona <strong>Nivel 1</strong> o <strong>Nivel 2</strong> para habilitar la confirmación y transferir el prospecto.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Optional Telemarketing Observation Note */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <label
+                        htmlFor="telemarketing-schedule-note"
+                        className="block text-xs font-bold text-[#082F40]"
+                      >
+                        Nota de Telemarketing (opcional · cómo viste al cliente)
+                      </label>
+                      <span className="text-[10px] font-semibold text-[#5B8394] tabular-nums">
+                        {scheduleTmNote.length}/800
+                      </span>
+                    </div>
+                    <textarea
+                      id="telemarketing-schedule-note"
+                      rows={2}
+                      maxLength={800}
+                      disabled={Boolean(submittingId)}
+                      value={scheduleTmNote}
+                      onChange={(e) => setScheduleTmNote(e.target.value)}
+                      placeholder="Ej. Muy receptivo, cocina con su pareja, confirmó que estará en casa a la hora acordada..."
+                      className="w-full rounded-xl border border-[#0891B2]/30 bg-white/90 px-3.5 py-2 text-base sm:text-xs text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white focus:ring-2 focus:ring-[#06B6D4]/20 focus:outline-none resize-none transition-all"
+                    />
+                  </div>
+
                   {modalError && (
                     <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
@@ -1080,7 +1438,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     </button>
                     <button
                       type="button"
-                      disabled={!selectedDate || !selectedSlot}
+                      disabled={
+                        !selectedDate ||
+                        !selectedSlot ||
+                        (selectedPriority !== 1 && selectedPriority !== 2)
+                      }
                       data-preserve-surface="true"
                       onClick={handleContinueToConfirm}
                       className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
@@ -1153,6 +1515,36 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                         </span>
                       )}
                     </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-emerald-400/25">
+                      <span className="text-[#3C6C80] shrink-0">Nivel de Prioridad:</span>
+                      {selectedPriority === 1 ? (
+                        <span
+                          data-preserve-surface="true"
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#8B0018] via-[#C2410C] to-[#D97706] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-2xs"
+                        >
+                          <Flame className="h-3.5 w-3.5 shrink-0" />
+                          <span>Nivel 1 · Prioridad Alta</span>
+                        </span>
+                      ) : selectedPriority === 2 ? (
+                        <span
+                          data-preserve-surface="true"
+                          className="inline-flex items-center gap-1 rounded-full border border-sky-300/80 bg-gradient-to-r from-[#0369A1] via-[#0891B2] to-[#0D9488] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-2xs"
+                        >
+                          <Flag className="h-3.5 w-3.5 shrink-0" />
+                          <span>Nivel 2 · Estándar</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    {scheduleTmNote.trim() && (
+                      <div className="pt-1 border-t border-emerald-400/25 space-y-1">
+                        <span className="block text-[#3C6C80] font-semibold">
+                          Nota de Telemarketing:
+                        </span>
+                        <p className="rounded-lg border border-cyan-300/80 bg-cyan-50/85 px-2.5 py-1.5 text-[11.5px] font-medium text-cyan-950 break-words whitespace-pre-wrap leading-relaxed">
+                          “{scheduleTmNote.trim()}”
+                        </p>
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-2 pt-1 border-t border-emerald-400/25">
                       <span className="text-[#3C6C80] shrink-0">Vendedor destino:</span>
                       <strong className="text-[#082F40] text-right min-w-0 break-words">
@@ -1191,7 +1583,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     </button>
                     <button
                       type="button"
-                      disabled={Boolean(submittingId)}
+                      disabled={
+                        Boolean(submittingId) ||
+                        (selectedPriority !== 1 && selectedPriority !== 2)
+                      }
                       data-preserve-surface="true"
                       onClick={handleConfirmSchedule}
                       className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-60"
@@ -1363,6 +1758,35 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     <p className="text-[11px] text-[#6E5341] leading-relaxed">
                       Este motivo quedará guardado en la tarjeta del prospecto y en el historial
                       operativo para que todo el equipo sepa qué ocurrió en la llamada.
+                    </p>
+                  </div>
+
+                  {/* Clearly Separate Optional Telemarketing Note */}
+                  <div className="rounded-2xl border border-cyan-300/80 bg-cyan-50/80 p-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <label
+                        htmlFor="telemarketing-reposo-tm-note"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-900"
+                      >
+                        <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-[#0891B2]" />
+                        <span>Nota de Telemarketing (opcional · cómo viste al cliente)</span>
+                      </label>
+                      <span className="text-[10px] font-semibold text-cyan-700 tabular-nums">
+                        {reposoTmNoteDraft.length}/800
+                      </span>
+                    </div>
+                    <textarea
+                      id="telemarketing-reposo-tm-note"
+                      rows={2}
+                      maxLength={800}
+                      disabled={Boolean(submittingId)}
+                      value={reposoTmNoteDraft}
+                      onChange={(e) => setReposoTmNoteDraft(e.target.value)}
+                      placeholder="Opcional · Ej. Se escuchó interesado pero iba manejando, conviene llamar después de las 5pm..."
+                      className="w-full rounded-xl border border-cyan-300/85 bg-white/90 px-3 py-2 text-base sm:text-xs text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white focus:ring-2 focus:ring-[#06B6D4]/20 focus:outline-none resize-none transition-all"
+                    />
+                    <p className="text-[10.5px] text-cyan-800 leading-snug">
+                      Independiente del Motivo de Reposo · quedará visible como nota de Telemarketing en la ficha del prospecto.
                     </p>
                   </div>
 
