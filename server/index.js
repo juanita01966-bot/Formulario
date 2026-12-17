@@ -40,6 +40,7 @@ const BUNDLED_DEFAULT_STORE = {
       rapidLeadBypassAccountIds: [],
       rapidLeadBypassDisabledAccountIds: [],
       googleCalendarLinks: {},
+      aiManagerAccentColor: null,
     },
   },
   gifts: [
@@ -179,6 +180,11 @@ const STORE_PATH = process.env.TEST_STORE_PATH
 const AUTH_PATH = process.env.TEST_AUTH_PATH
   ? path.resolve(process.env.TEST_AUTH_PATH)
   : path.join(DATA_DIR, 'auth.json');
+const BACKUPS_PATH = process.env.TEST_BACKUPS_PATH
+  ? path.resolve(process.env.TEST_BACKUPS_PATH)
+  : process.env.TEST_STORE_PATH
+    ? `${path.resolve(process.env.TEST_STORE_PATH)}.backups.json`
+    : path.join(DATA_DIR, 'backups.json');
 const DEFAULT_STORE_PATH = path.join(ROOT_DIR, 'src', 'shared', 'defaultStore.json');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const IS_VERCEL = Boolean(process.env.VERCEL);
@@ -242,7 +248,9 @@ const DEFAULT_PROCESS_CONTROLS = {
   rapidLeadBypassAccountIds: [],
   rapidLeadBypassDisabledAccountIds: [],
   googleCalendarLinks: {},
+  aiManagerAccentColor: null,
 };
+const AI_MANAGER_ACCENT_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
 const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
 const VALID_LEAD_SOURCE_TYPES = new Set(['general', 'event']);
@@ -374,6 +382,8 @@ const VALID_ACTIVITY_ACTIONS = new Set([
   'order_verified',
   'rapid_lead_bypass_updated',
   'google_calendar_updated',
+  'backup_created',
+  'backup_deleted',
 ]);
 const VALID_ACTIVITY_CATEGORIES = new Set([
   'leads',
@@ -395,6 +405,7 @@ const VALID_ACTIVITY_TARGET_TYPES = new Set([
   'security',
   'system',
   'event',
+  'backup',
 ]);
 const CATEGORY_LABELS_ES = {
   none: 'Sin clasificar',
@@ -1873,6 +1884,25 @@ function sanitizeGoogleCalendarLinks(raw, fallback = {}) {
   return out;
 }
 
+function normalizeAiManagerAccentColor(raw) {
+  if (raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { ok: true, value: null };
+    }
+    if (AI_MANAGER_ACCENT_HEX_RE.test(trimmed)) {
+      return { ok: true, value: trimmed.toUpperCase() };
+    }
+  }
+  return {
+    ok: false,
+    error: 'El color exclusivo debe ser un código hexadecimal válido de 6 dígitos (ej. #C8962E).',
+  };
+}
+
 function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
   const base =
     fallback && typeof fallback === 'object' && !Array.isArray(fallback)
@@ -1924,6 +1954,19 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     input.googleCalendarLinks,
     base.googleCalendarLinks ?? DEFAULT_PROCESS_CONTROLS.googleCalendarLinks
   );
+  const baseAccentCheck = normalizeAiManagerAccentColor(
+    base.aiManagerAccentColor !== undefined ? base.aiManagerAccentColor : null
+  );
+  let aiManagerAccentColor = baseAccentCheck.ok ? baseAccentCheck.value : null;
+  if (
+    Object.prototype.hasOwnProperty.call(input, 'aiManagerAccentColor') &&
+    input.aiManagerAccentColor !== undefined
+  ) {
+    const inputAccentCheck = normalizeAiManagerAccentColor(input.aiManagerAccentColor);
+    if (inputAccentCheck.ok) {
+      aiManagerAccentColor = inputAccentCheck.value;
+    }
+  }
   syncMemoryDemotedFromLiderIds(demotedFromLiderIds);
 
   return {
@@ -1940,6 +1983,7 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     rapidLeadBypassAccountIds,
     rapidLeadBypassDisabledAccountIds,
     googleCalendarLinks,
+    aiManagerAccentColor,
   };
 }
 
@@ -10837,6 +10881,9 @@ app.get('/api/state', async (req, res) => {
           ? await fetchAllAuthAccounts()
           : [];
     const store = await getActiveStore();
+    if (session) {
+      ensureDailyBackupIfNeeded().catch((err) => logServerError('lazy-daily-backup', err));
+    }
     const rawPayload = sanitizeStateForClient(store, session, session?.role ?? null, resolvedAccounts);
     const payload =
       req.query.compactAvatars === '1' ? compactStateAvatarsForTransfer(rawPayload) : rawPayload;
@@ -15329,13 +15376,26 @@ app.post('/api/gifts/reset', requireAdminRole, async (req, res) => {
   });
 });
 
-app.patch('/api/settings', requireAdminRole, async (req, res) => {
+async function handleUpdateSettings(req, res) {
   applyNoStoreHeaders(res);
   if (!(await verifyCurrentAdminPasswordForMutation(req, res))) return;
+  const updates = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  if (
+    req.dsbSession.role === 'ai_manager' &&
+    updates.processControls &&
+    typeof updates.processControls === 'object' &&
+    !Array.isArray(updates.processControls) &&
+    Object.prototype.hasOwnProperty.call(updates.processControls, 'aiManagerAccentColor') &&
+    updates.processControls.aiManagerAccentColor !== undefined
+  ) {
+    const colorCheck = normalizeAiManagerAccentColor(updates.processControls.aiManagerAccentColor);
+    if (!colorCheck.ok) {
+      return res.status(400).json({ error: colorCheck.error });
+    }
+  }
   return withStoreMutationLock(async () => {
     try {
       const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
-      const updates = req.body || {};
       const nextSettings = {
         ...store.settings,
         advisorName:
@@ -15448,21 +15508,29 @@ app.patch('/api/settings', requireAdminRole, async (req, res) => {
         );
         await recordActivityLog(settingsActivity);
         const updatedStore = await getActiveStore();
-        const sanitized = sanitizeStateForClient(updatedStore, req.dsbSession, 'admin', accounts);
+        const sanitized = sanitizeStateForClient(
+          updatedStore,
+          req.dsbSession,
+          req.dsbSession.role,
+          accounts
+        );
         return res.json({ settings: sanitized.settings, state: sanitized });
       }
 
       store.settings = nextSettings;
       await recordActivityLog(settingsActivity, { store });
       writeStore(store);
-      const sanitized = sanitizeStateForClient(store, req.dsbSession, 'admin', accounts);
+      const sanitized = sanitizeStateForClient(store, req.dsbSession, req.dsbSession.role, accounts);
       return res.json({ settings: sanitized.settings, state: sanitized });
     } catch (err) {
-      logServerError('PATCH /api/settings', err);
+      logServerError(`${req.method} /api/settings`, err);
       return res.status(503).json({ error: 'No se pudo guardar la configuración.' });
     }
   });
-});
+}
+
+app.patch('/api/settings', requireAdminRole, handleUpdateSettings);
+app.put('/api/settings', requireAdminRole, handleUpdateSettings);
 
 // Admin-only QR Studio & History endpoints
 function extractReferralCodeFromUrl(rawUrl) {
@@ -18921,9 +18989,19 @@ app.post('/api/security/sanitize-account', requireAdminRole, async (req, res) =>
 // Exclusive AI Manager Control Endpoints (/api/ai-manager/*)
 // ----------------------------------------------------------------------------
 
-app.patch('/api/ai-manager/process-controls', requireAiManagerRole, async (req, res) => {
+async function handlePatchProcessControls(req, res) {
   applyNoStoreHeaders(res);
   const updates = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+
+  if (
+    Object.prototype.hasOwnProperty.call(updates, 'aiManagerAccentColor') &&
+    updates.aiManagerAccentColor !== undefined
+  ) {
+    const colorCheck = normalizeAiManagerAccentColor(updates.aiManagerAccentColor);
+    if (!colorCheck.ok) {
+      return res.status(400).json({ error: colorCheck.error });
+    }
+  }
 
   return withStoreMutationLock(async () => {
     try {
@@ -18955,6 +19033,7 @@ app.patch('/api/ai-manager/process-controls', requireAiManagerRole, async (req, 
           qualificationQuizEnabled: nextControls.qualificationQuizEnabled,
           giftRevealEnabled: nextControls.giftRevealEnabled,
           clientGuardEnabled: nextControls.clientGuardEnabled,
+          aiManagerAccentColor: nextControls.aiManagerAccentColor,
         },
       };
 
@@ -19007,11 +19086,14 @@ app.patch('/api/ai-manager/process-controls', requireAiManagerRole, async (req, 
         state: sanitized,
       });
     } catch (err) {
-      logServerError('PATCH /api/ai-manager/process-controls', err);
+      logServerError(`PATCH ${req.originalUrl || '/api/ai-manager/process-controls'}`, err);
       return res.status(503).json({ error: 'No se pudieron actualizar los controles de proceso.' });
     }
   });
-});
+}
+
+app.patch('/api/ai-manager/process-controls', requireAiManagerRole, handlePatchProcessControls);
+app.patch('/api/settings/process-controls', requireAiManagerRole, handlePatchProcessControls);
 
 async function handleAiManagerUpdateAccountCredentials(req, res) {
   applyNoStoreHeaders(res);
@@ -19448,6 +19530,636 @@ app.get('/api/ai-manager/export-backup', requireAiManagerRole, async (req, res) 
   } catch (err) {
     logServerError('GET /api/ai-manager/export-backup', err);
     return res.status(503).json({ error: 'No se pudo exportar el respaldo del sistema.' });
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Automated Daily Backups + AI Manager Backups API (ZERO SQL migrations)
+// ----------------------------------------------------------------------------
+
+const BACKUP_TIMEZONE = 'America/Bogota';
+const BACKUP_SCHEDULE_LABEL = 'Diario automático · 00:00 COT';
+const BACKUP_RETENTION_LIMIT = 35;
+const BACKUP_INDEX_ROW_ID = 'backup_index';
+const BACKUP_ROW_PREFIX = 'backup_';
+const BACKUP_ID_RE = /^(?:auto-\d{4}-\d{2}-\d{2}|manual-[A-Za-z0-9_-]{6,64})$/;
+
+let lastConfirmedAutoBackupDateKey = null;
+let inFlightDailyBackupPromise = null;
+let backupMutationChain = Promise.resolve();
+let memoryBackupStore = { entries: [], records: {} };
+
+function resetBackupRuntimeCache() {
+  lastConfirmedAutoBackupDateKey = null;
+  inFlightDailyBackupPromise = null;
+  memoryBackupStore = { entries: [], records: {} };
+}
+
+function withBackupMutationLock(task) {
+  const next = backupMutationChain.then(task, task);
+  backupMutationChain = next.catch(() => {});
+  return next;
+}
+
+function getColombiaDateKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: BACKUP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const year = parts.find((p) => p.type === 'year')?.value || '1970';
+  const month = parts.find((p) => p.type === 'month')?.value || '01';
+  const day = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${year}-${month}-${day}`;
+}
+
+function formatCompactUtcStamp(date = new Date()) {
+  const iso = (date instanceof Date ? date : new Date(date)).toISOString();
+  // e.g. 2026-12-17T06:15:00.123Z -> 2026-12-17T061500Z
+  return `${iso.slice(0, 10)}T${iso.slice(11, 13)}${iso.slice(14, 16)}${iso.slice(17, 19)}Z`;
+}
+
+function buildManualBackupId(date = new Date()) {
+  const rand = crypto.randomBytes(3).toString('hex');
+  return `manual-${formatCompactUtcStamp(date)}-${rand}`;
+}
+
+function sanitizeAccountForBackup(account) {
+  if (!account || typeof account !== 'object') return null;
+  const role = normalizeUserRole(account.role || 'admin');
+  const rawAvatar = typeof account.avatarUrl === 'string' ? account.avatarUrl.trim() : '';
+  const hasAvatar = Boolean(rawAvatar);
+  const keepAvatarUrl =
+    hasAvatar && !/^data:/i.test(rawAvatar) && rawAvatar.length < 512 ? rawAvatar : null;
+  return {
+    id: String(account.id || ''),
+    username: String(account.username || ''),
+    role,
+    displayName: String(account.displayName || account.username || ''),
+    vendorCode: account.tag ? String(account.tag) : null,
+    tag: account.tag ? String(account.tag) : null,
+    active: Boolean(account.active),
+    leaderAccountId: account.leaderAccountId ?? null,
+    ownerVendedorAccountId: account.ownerVendedorAccountId ?? null,
+    hasAvatar,
+    ...(keepAvatarUrl ? { avatarUrl: keepAvatarUrl } : {}),
+  };
+}
+
+function buildSystemBackupSnapshot(store, accounts = []) {
+  const leads = Array.isArray(store?.leads)
+    ? store.leads.map(normalizeLeadRecord).filter(Boolean)
+    : [];
+  const sanitizedAccounts = Array.isArray(accounts)
+    ? accounts.map(sanitizeAccountForBackup).filter(Boolean)
+    : [];
+  const referrers = Array.isArray(store?.referrers)
+    ? store.referrers.map(normalizeReferrerRecord).filter(Boolean)
+    : [];
+  const events = Array.isArray(store?.events)
+    ? store.events.map(normalizeEventRecord).filter(Boolean)
+    : [];
+  const qrHistory = Array.isArray(store?.qrHistory) ? store.qrHistory : [];
+  const gifts = Array.isArray(store?.gifts)
+    ? store.gifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY))
+    : [];
+  const rawSettings = store?.settings || BUNDLED_DEFAULT_STORE.settings;
+  const settings = {
+    hostTitle: rawSettings.hostTitle || BUNDLED_DEFAULT_STORE.settings.hostTitle,
+    brandSubtitle: rawSettings.brandSubtitle || BUNDLED_DEFAULT_STORE.settings.brandSubtitle,
+    advisorName: rawSettings.advisorName || BUNDLED_DEFAULT_STORE.settings.advisorName,
+    defaultTicketAmount: Number(
+      rawSettings.defaultTicketAmount ?? BUNDLED_DEFAULT_STORE.settings.defaultTicketAmount
+    ),
+    giftTheme: VALID_GIFT_THEMES.has(rawSettings.giftTheme) ? rawSettings.giftTheme : 'autumn',
+    showcaseStyle: VALID_SHOWCASE_STYLES.has(rawSettings.showcaseStyle)
+      ? rawSettings.showcaseStyle
+      : 'luminous-gold',
+    referralPrizeRule: sanitizeReferralPrizeRule(
+      rawSettings.referralPrizeRule,
+      DEFAULT_REFERRAL_PRIZE_RULE
+    ),
+  };
+
+  let leadsPending = 0;
+  let leadsReposo = 0;
+  let leadsScheduled = 0;
+  let leadsDemo = 0;
+  let leadsOrder = 0;
+  for (const lead of leads) {
+    if (lead.callOutcome === 'pending') leadsPending += 1;
+    else if (lead.callOutcome === 'not_scheduled') leadsReposo += 1;
+    else if (lead.callOutcome === 'scheduled') leadsScheduled += 1;
+    if (lead.hasDemo || lead.category === 'demo' || lead.category === 'ambas') leadsDemo += 1;
+    if (lead.hasOrder || lead.category === 'orden' || lead.category === 'ambas') leadsOrder += 1;
+  }
+
+  const accountsByRole = {
+    ai_manager: 0,
+    lider: 0,
+    admin: 0,
+    vendedor: 0,
+    telemarketing: 0,
+  };
+  for (const acc of sanitizedAccounts) {
+    if (Object.prototype.hasOwnProperty.call(accountsByRole, acc.role)) {
+      accountsByRole[acc.role] += 1;
+    }
+  }
+
+  const embajadoresTotal = referrers.filter((r) => r.partnerType === 'embajador').length;
+
+  const counts = {
+    leadsTotal: leads.length,
+    leadsPending,
+    leadsReposo,
+    leadsScheduled,
+    leadsDemo,
+    leadsOrder,
+    accountsTotal: sanitizedAccounts.length,
+    accountsByRole,
+    embajadoresTotal,
+    eventsTotal: events.length,
+    qrHistoryTotal: qrHistory.length,
+    giftsTotal: gifts.length,
+  };
+
+  const data = {
+    leads,
+    accounts: sanitizedAccounts,
+    referrers,
+    events,
+    qrHistory,
+    gifts,
+    settings,
+  };
+
+  return { data, counts };
+}
+
+function sortBackupSummariesDesc(entries) {
+  return [...(Array.isArray(entries) ? entries : [])]
+    .filter((item) => item && typeof item === 'object' && typeof item.id === 'string')
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+}
+
+function readLocalBackupStore() {
+  if (IS_VERCEL) {
+    return {
+      entries: sortBackupSummariesDesc(memoryBackupStore.entries),
+      records: { ...(memoryBackupStore.records || {}) },
+    };
+  }
+  try {
+    if (!fs.existsSync(BACKUPS_PATH)) {
+      return { entries: [], records: {} };
+    }
+    const raw = fs.readFileSync(BACKUPS_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    const entries = sortBackupSummariesDesc(parsed?.entries);
+    const records =
+      parsed?.records && typeof parsed.records === 'object' && !Array.isArray(parsed.records)
+        ? parsed.records
+        : {};
+    return { entries, records };
+  } catch {
+    return { entries: [], records: {} };
+  }
+}
+
+function writeLocalBackupStore(nextStore) {
+  const normalized = {
+    entries: sortBackupSummariesDesc(nextStore?.entries),
+    records:
+      nextStore?.records && typeof nextStore.records === 'object' && !Array.isArray(nextStore.records)
+        ? nextStore.records
+        : {},
+  };
+  memoryBackupStore = normalized;
+  writeJsonFileSafely(BACKUPS_PATH, normalized);
+}
+
+async function upsertSupabaseBackupRow(rowId, processControlsPayload, nowIso = new Date().toISOString()) {
+  const body = {
+    id: rowId,
+    advisor_name: '__backup__',
+    host_title: '__backup__',
+    brand_subtitle: '__backup__',
+    default_ticket_amount: 0,
+    require_pin: false,
+    pin_code: '',
+    gift_theme: 'autumn',
+    custom_box_color: '#C88A2B',
+    showcase_style: 'luminous-gold',
+    randomize_gifts: true,
+    referral_prize_rule: DEFAULT_REFERRAL_PRIZE_RULE,
+    process_controls: processControlsPayload,
+    updated_at: nowIso,
+  };
+  await supabaseWriteWithOptionalColumns(
+    'app_settings?on_conflict=id',
+    'POST',
+    { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body,
+    [
+      'gift_theme',
+      'custom_box_color',
+      'showcase_style',
+      'randomize_gifts',
+      'referral_prize_rule',
+    ]
+  );
+}
+
+async function loadBackupIndexEntries() {
+  if (USE_SUPABASE) {
+    const rows = await supabaseRest(
+      `app_settings?id=eq.${encodeURIComponent(BACKUP_INDEX_ROW_ID)}&select=id,process_controls&limit=1`
+    );
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const rawEntries = row?.process_controls?.entries;
+    return sortBackupSummariesDesc(rawEntries);
+  }
+  return readLocalBackupStore().entries;
+}
+
+async function loadBackupDetailRecord(backupId) {
+  if (USE_SUPABASE) {
+    const rowId = `${BACKUP_ROW_PREFIX}${backupId}`;
+    const rows = await supabaseRest(
+      `app_settings?id=eq.${encodeURIComponent(rowId)}&select=id,process_controls&limit=1`
+    );
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const pc = row?.process_controls;
+    if (!pc || typeof pc !== 'object' || typeof pc.payloadGzipB64 !== 'string') {
+      return null;
+    }
+    return { meta: pc.meta || null, payloadGzipB64: pc.payloadGzipB64 };
+  }
+  const local = readLocalBackupStore();
+  const rec = local.records?.[backupId];
+  if (!rec || typeof rec.payloadGzipB64 !== 'string') return null;
+  return { meta: rec.meta || local.entries.find((e) => e.id === backupId) || null, payloadGzipB64: rec.payloadGzipB64 };
+}
+
+function decompressBackupPayload(payloadGzipB64) {
+  if (typeof payloadGzipB64 !== 'string' || !payloadGzipB64) {
+    throw new Error('Backup payload vacío');
+  }
+  const rawBuf = Buffer.from(payloadGzipB64, 'base64');
+  const unzipped = zlib.gunzipSync(rawBuf).toString('utf8');
+  return JSON.parse(unzipped);
+}
+
+async function saveBackupRecordAndPrune({ id, dateKey, createdAt, trigger, createdBy }) {
+  const [store, accounts] = await Promise.all([getActiveStore(), fetchAllAuthAccounts()]);
+  const { data, counts } = buildSystemBackupSnapshot(store, accounts);
+  const compressedBuf = zlib.gzipSync(Buffer.from(JSON.stringify(data), 'utf8'), { level: 6 });
+  const payloadGzipB64 = compressedBuf.toString('base64');
+
+  const summary = {
+    id,
+    dateKey,
+    createdAt,
+    trigger,
+    createdBy,
+    sizeBytes: compressedBuf.length,
+    counts,
+  };
+
+  if (USE_SUPABASE) {
+    await upsertSupabaseBackupRow(
+      `${BACKUP_ROW_PREFIX}${id}`,
+      { meta: summary, payloadGzipB64 },
+      createdAt
+    );
+    const currentEntries = await loadBackupIndexEntries();
+    const merged = sortBackupSummariesDesc([
+      summary,
+      ...currentEntries.filter((entry) => entry.id !== id),
+    ]);
+    const kept = merged.slice(0, BACKUP_RETENTION_LIMIT);
+    const pruned = merged.slice(BACKUP_RETENTION_LIMIT);
+
+    await upsertSupabaseBackupRow(
+      BACKUP_INDEX_ROW_ID,
+      { entries: kept, updatedAt: createdAt },
+      createdAt
+    );
+
+    if (pruned.length > 0) {
+      await Promise.all(
+        pruned.map((old) =>
+          supabaseRest(
+            `app_settings?id=eq.${encodeURIComponent(`${BACKUP_ROW_PREFIX}${old.id}`)}`,
+            { method: 'DELETE', headers: { Prefer: 'return=minimal' } }
+          ).catch(() => {})
+        )
+      );
+    }
+
+    return summary;
+  }
+
+  const local = readLocalBackupStore();
+  const merged = sortBackupSummariesDesc([
+    summary,
+    ...local.entries.filter((entry) => entry.id !== id),
+  ]);
+  const kept = merged.slice(0, BACKUP_RETENTION_LIMIT);
+  const keptIds = new Set(kept.map((e) => e.id));
+  const nextRecords = {};
+  for (const [recId, recVal] of Object.entries(local.records || {})) {
+    if (keptIds.has(recId)) {
+      nextRecords[recId] = recVal;
+    }
+  }
+  if (keptIds.has(id)) {
+    nextRecords[id] = { meta: summary, payloadGzipB64 };
+  }
+  writeLocalBackupStore({ entries: kept, records: nextRecords });
+  return summary;
+}
+
+async function deleteBackupById(backupId) {
+  if (USE_SUPABASE) {
+    const currentEntries = await loadBackupIndexEntries();
+    const exists = currentEntries.some((entry) => entry.id === backupId);
+    if (!exists) return false;
+    const nextEntries = currentEntries.filter((entry) => entry.id !== backupId);
+    await supabaseRest(
+      `app_settings?id=eq.${encodeURIComponent(`${BACKUP_ROW_PREFIX}${backupId}`)}`,
+      { method: 'DELETE', headers: { Prefer: 'return=minimal' } }
+    ).catch(() => {});
+    await upsertSupabaseBackupRow(
+      BACKUP_INDEX_ROW_ID,
+      { entries: nextEntries, updatedAt: new Date().toISOString() },
+      new Date().toISOString()
+    );
+    return true;
+  }
+
+  const local = readLocalBackupStore();
+  const exists = local.entries.some((entry) => entry.id === backupId) || Boolean(local.records?.[backupId]);
+  if (!exists) return false;
+  const nextEntries = local.entries.filter((entry) => entry.id !== backupId);
+  const nextRecords = { ...(local.records || {}) };
+  delete nextRecords[backupId];
+  writeLocalBackupStore({ entries: nextEntries, records: nextRecords });
+  return true;
+}
+
+async function ensureDailyBackupIfNeeded({
+  forceCheck = false,
+  createdBy = 'Sistema Automático',
+  now = new Date(),
+} = {}) {
+  const todayDateKey = getColombiaDateKey(now);
+  if (!forceCheck && lastConfirmedAutoBackupDateKey === todayDateKey) {
+    return { created: false, backup: null, dateKey: todayDateKey };
+  }
+  if (inFlightDailyBackupPromise) {
+    return inFlightDailyBackupPromise;
+  }
+
+  const runPromise = withBackupMutationLock(async () => {
+    const autoId = `auto-${todayDateKey}`;
+    const existingEntries = await loadBackupIndexEntries();
+    const existing = existingEntries.find((entry) => entry.id === autoId);
+    if (existing) {
+      lastConfirmedAutoBackupDateKey = todayDateKey;
+      return { created: false, backup: existing, dateKey: todayDateKey };
+    }
+    const createdAt = (now instanceof Date ? now : new Date(now)).toISOString();
+    const summary = await saveBackupRecordAndPrune({
+      id: autoId,
+      dateKey: todayDateKey,
+      createdAt,
+      trigger: 'auto',
+      createdBy,
+    });
+    lastConfirmedAutoBackupDateKey = todayDateKey;
+    return { created: true, backup: summary, dateKey: todayDateKey };
+  });
+
+  inFlightDailyBackupPromise = runPromise;
+  try {
+    return await runPromise;
+  } finally {
+    if (inFlightDailyBackupPromise === runPromise) {
+      inFlightDailyBackupPromise = null;
+    }
+  }
+}
+
+function timingSafeStringMatch(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function handleCronDailyBackup(req, res) {
+  applyNoStoreHeaders(res);
+  try {
+    const vercelCronHeader = req.headers['x-vercel-cron'];
+    const isVercelCron =
+      typeof vercelCronHeader === 'string' && vercelCronHeader.trim().length > 0;
+    const cronSecret = (process.env.CRON_SECRET || '').trim();
+    const bearerToken = getBearerToken(req);
+    const hasValidCronSecret = Boolean(cronSecret && timingSafeStringMatch(bearerToken, cronSecret));
+
+    let session = null;
+    let isAiManagerSession = false;
+    if (!isVercelCron && !hasValidCronSecret) {
+      session = await getAuthenticatedSession(req);
+      isAiManagerSession = session?.role === 'ai_manager';
+    }
+
+    if (!isVercelCron && !hasValidCronSecret && !isAiManagerSession) {
+      if (session) {
+        return res.status(403).json({
+          error: 'Acceso denegado. Solo el sistema o el AI Manager pueden ejecutar el respaldo diario.',
+        });
+      }
+      return res.status(401).json({
+        error: 'No autorizado para ejecutar el respaldo diario automático.',
+      });
+    }
+
+    const createdBy = isAiManagerSession
+      ? session.displayName || session.user || 'Juan Orozco'
+      : 'Sistema Automático';
+    const result = await ensureDailyBackupIfNeeded({ forceCheck: true, createdBy });
+    return res.json({
+      ok: true,
+      created: result.created,
+      backup: result.backup,
+    });
+  } catch (err) {
+    logServerError(`${req.method} /api/cron/daily-backup`, err);
+    return res.status(503).json({ error: 'No se pudo ejecutar la copia de seguridad diaria.' });
+  }
+}
+
+app.get('/api/cron/daily-backup', handleCronDailyBackup);
+app.post('/api/cron/daily-backup', handleCronDailyBackup);
+
+app.get('/api/ai-manager/backups', requireAiManagerRole, async (_req, res) => {
+  applyNoStoreHeaders(res);
+  try {
+    await ensureDailyBackupIfNeeded();
+    const backups = await loadBackupIndexEntries();
+    const todayDateKey = getColombiaDateKey();
+    const todayCovered = backups.some((b) => b.dateKey === todayDateKey);
+    const lastBackupAt = backups[0]?.createdAt ?? null;
+    return res.json({
+      ok: true,
+      timezone: BACKUP_TIMEZONE,
+      scheduleLabel: BACKUP_SCHEDULE_LABEL,
+      todayDateKey,
+      todayCovered,
+      lastBackupAt,
+      retentionDays: BACKUP_RETENTION_LIMIT,
+      backups,
+    });
+  } catch (err) {
+    logServerError('GET /api/ai-manager/backups', err);
+    return res.status(503).json({ error: 'No se pudo consultar el historial de copias de seguridad.' });
+  }
+});
+
+app.get('/api/ai-manager/backups/:id', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const backupId = String(req.params.id || '').trim();
+  if (!BACKUP_ID_RE.test(backupId)) {
+    return res.status(404).json({ error: 'Copia de seguridad no encontrada.' });
+  }
+  try {
+    const record = await loadBackupDetailRecord(backupId);
+    if (!record) {
+      return res.status(404).json({ error: 'Copia de seguridad no encontrada.' });
+    }
+    const data = decompressBackupPayload(record.payloadGzipB64);
+    let summary = record.meta;
+    if (!summary) {
+      const indexEntries = await loadBackupIndexEntries();
+      summary = indexEntries.find((e) => e.id === backupId) || { id: backupId };
+    }
+    return res.json({
+      ok: true,
+      backup: summary,
+      data,
+    });
+  } catch (err) {
+    logServerError('GET /api/ai-manager/backups/:id', err);
+    return res.status(503).json({ error: 'No se pudo descomprimir la copia de seguridad solicitada.' });
+  }
+});
+
+app.post('/api/ai-manager/backups', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  try {
+    const now = new Date();
+    const dateKey = getColombiaDateKey(now);
+    const createdAt = now.toISOString();
+    const id = buildManualBackupId(now);
+    const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+    const createdBy = req.dsbSession?.displayName || req.dsbSession?.user || 'Juan Orozco';
+
+    const backup = await withBackupMutationLock(() =>
+      saveBackupRecordAndPrune({
+        id,
+        dateKey,
+        createdAt,
+        trigger: 'manual',
+        createdBy,
+      })
+    );
+
+    const activityEntry = {
+      action: 'backup_created',
+      category: 'system',
+      ...actor,
+      summary: `${actor.actorName} creó una copia de seguridad manual (${backup.id}).`,
+      fromState: null,
+      toState: 'Respaldo creado',
+      targetType: 'backup',
+      targetId: backup.id,
+      targetLabel: backup.id,
+      metadata: {
+        trigger: backup.trigger,
+        dateKey: backup.dateKey,
+        sizeBytes: backup.sizeBytes,
+        leadsTotal: backup.counts.leadsTotal,
+        accountsTotal: backup.counts.accountsTotal,
+      },
+    };
+    if (USE_SUPABASE) {
+      await recordActivityLog(activityEntry).catch(() => {});
+    } else {
+      await withStoreMutationLock(async () => {
+        const store = await getActiveStore();
+        await recordActivityLog(activityEntry, { store });
+        writeStore(store);
+      }).catch(() => {});
+    }
+
+    return res.status(201).json({
+      ok: true,
+      backup,
+    });
+  } catch (err) {
+    logServerError('POST /api/ai-manager/backups', err);
+    return res.status(503).json({ error: 'No se pudo crear la copia de seguridad manual.' });
+  }
+});
+
+app.delete('/api/ai-manager/backups/:id', requireAiManagerRole, async (req, res) => {
+  applyNoStoreHeaders(res);
+  const backupId = String(req.params.id || '').trim();
+  if (!BACKUP_ID_RE.test(backupId)) {
+    return res.status(404).json({ error: 'Copia de seguridad no encontrada.' });
+  }
+  try {
+    const deleted = await withBackupMutationLock(() => deleteBackupById(backupId));
+    if (!deleted) {
+      return res.status(404).json({ error: 'Copia de seguridad no encontrada.' });
+    }
+
+    const actor = buildActorFromSession(req.dsbSession, 'ai_manager', 'Juan Orozco');
+    const activityEntry = {
+      action: 'backup_deleted',
+      category: 'system',
+      ...actor,
+      summary: `${actor.actorName} eliminó la copia de seguridad (${backupId}).`,
+      fromState: 'Respaldo guardado',
+      toState: 'Eliminado',
+      targetType: 'backup',
+      targetId: backupId,
+      targetLabel: backupId,
+      metadata: { deletedId: backupId },
+    };
+    if (USE_SUPABASE) {
+      await recordActivityLog(activityEntry).catch(() => {});
+    } else {
+      await withStoreMutationLock(async () => {
+        const store = await getActiveStore();
+        await recordActivityLog(activityEntry, { store });
+        writeStore(store);
+      }).catch(() => {});
+    }
+
+    return res.json({
+      ok: true,
+      deletedId: backupId,
+    });
+  } catch (err) {
+    logServerError('DELETE /api/ai-manager/backups/:id', err);
+    return res.status(503).json({ error: 'No se pudo eliminar la copia de seguridad.' });
   }
 });
 
@@ -22357,7 +23069,12 @@ export {
   sanitizePriorityLevel,
   sanitizeCaptureChannel,
   sanitizeGoogleCalendarLinks,
+  normalizeAiManagerAccentColor,
   sanitizeProcessControlsForRole,
+  getColombiaDateKey,
+  buildSystemBackupSnapshot,
+  ensureDailyBackupIfNeeded,
+  resetBackupRuntimeCache,
   getTelemarketingScopedOrgIds,
   getGoogleCalendarServiceAccountConfig,
   resetGoogleCalendarTokenCache,

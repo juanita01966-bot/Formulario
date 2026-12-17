@@ -16,7 +16,7 @@ import type {
   SecurityAlertSeverity,
   UserRole,
 } from '../../types/app';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 import { RoleEmblemBadge } from './RoleEmblem';
 import { DashboardNavDock } from './DashboardNavDock';
 import { ProfileAvatarModal } from './ProfileAvatarModal';
@@ -34,6 +34,7 @@ export type DashboardTab =
   | 'accounts'
   | 'gifts'
   | 'settings'
+  | 'backups'
   | 'security'
   | 'activity';
 
@@ -48,9 +49,10 @@ export interface DashboardSessionUser {
 }
 
 export interface DashboardHeaderProps {
-  leads: Lead[];
+  leads?: Lead[];
   activeTab?: DashboardTab;
   userRole?: UserRole;
+  aiManagerAccentColor?: string | null;
   currentUser?: DashboardSessionUser | null;
   avatarUrl?: string | null;
   onUpdateAvatar?: (avatarUrl: string | null) => Promise<void>;
@@ -60,7 +62,7 @@ export interface DashboardHeaderProps {
   securityAlerts?: SecurityAlert[];
   onSurfaceThemeChange?: (theme: DashboardSurfaceTheme) => void;
   onTabChange?: (tab: DashboardTab) => void;
-  onJumpToPending: () => void;
+  onJumpToPending?: () => void;
   onJumpToSecurity?: () => void;
   onLockNow?: () => void;
   onLogout?: () => void;
@@ -233,9 +235,9 @@ function formatAlertActorTag(alert: SecurityAlert): string {
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
-  leads,
   activeTab,
   userRole = 'admin',
+  aiManagerAccentColor = null,
   currentUser,
   avatarUrl,
   onUpdateAvatar,
@@ -243,7 +245,6 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   securityAlerts,
   onSurfaceThemeChange,
   onTabChange,
-  onJumpToPending,
   onJumpToSecurity,
   onLockNow,
   onLogout,
@@ -254,7 +255,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const bellContainerRef = useRef<HTMLDivElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  const theme = getRoleTheme(userRole);
+  const effectiveAiAccent = userRole === 'ai_manager' ? aiManagerAccentColor : null;
+  const theme = getEffectiveRoleTheme(userRole, effectiveAiAccent);
   const isDarkSurface = surfaceTheme !== 'porcelain';
   const greetingName = (currentUser?.displayName || currentUser?.username || '').trim();
   const effectiveAvatarUrl = (avatarUrl !== undefined ? avatarUrl : currentUser?.avatarUrl) ?? null;
@@ -280,13 +282,6 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         />
       </span>
     );
-  const pendingLeads = useMemo(
-    () =>
-      leads.filter(
-        (l) => (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending'
-      ),
-    [leads]
-  );
   const isAdminLike = userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager';
 
   const openSecurityAlerts = useMemo(
@@ -312,14 +307,15 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       : activeBellVisual.light
     : null;
 
-  const bellBadgeCount =
-    openSecurityAlerts.length > 0 ? openSecurityAlerts.length : pendingLeads.length;
+  const notificationCount = openSecurityAlerts.length;
 
   const bellAriaLabel = activeBellVisual
     ? `${activeBellVisual.riskLabel}: ${openSecurityAlerts.length} ${
-        openSecurityAlerts.length === 1 ? 'alerta abierta' : 'alertas abiertas'
-      } · ${pendingLeads.length} por llamar`
-    : `Notificaciones: sin alertas de fraude · ${pendingLeads.length} prospectos sin llamar`;
+        openSecurityAlerts.length === 1
+          ? 'alerta de seguridad abierta'
+          : 'alertas de seguridad abiertas'
+      }`
+    : 'Notificaciones: Todo en orden · Sin alertas de seguridad activas';
 
   const handleJumpToSecurity = () => {
     setBellOpen(false);
@@ -335,7 +331,11 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
   const mobileRoleLightColor =
     userRole === 'ai_manager'
-      ? '#8A5610'
+      ? theme.isCustomAccent
+        ? isDarkSurface
+          ? theme.textAccentDarkColor
+          : theme.textAccentColor
+        : '#8A5610'
       : userRole === 'lider'
         ? '#6D28D9'
         : theme.primary;
@@ -365,11 +365,13 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       className="sticky top-0 z-30 w-full max-w-full dsb-glass-strong border-b transition-colors"
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',
-        borderBottomColor: isDarkSurface
-          ? surfaceTheme === 'royal-blue'
-            ? 'rgba(186, 212, 245, 0.16)'
-            : 'rgba(226, 194, 117, 0.16)'
-          : theme.borderTint,
+        borderBottomColor: theme.isCustomAccent
+          ? theme.spotlightBorderRgba
+          : isDarkSurface
+            ? surfaceTheme === 'royal-blue'
+              ? 'rgba(186, 212, 245, 0.16)'
+              : 'rgba(226, 194, 117, 0.16)'
+            : theme.borderTint,
         boxShadow: isDarkSurface
           ? surfaceTheme === 'royal-blue'
             ? '0 14px 36px -18px rgba(3, 10, 32, 0.82), inset 0 1px 0 rgba(186, 212, 245, 0.18)'
@@ -623,7 +625,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
                     <Bell className="relative z-10 h-3.5 w-3.5 sm:h-4 sm:w-4" />
 
-                    {bellBadgeCount > 0 && (
+                    {notificationCount > 0 && (
                       <span
                         data-preserve-surface="true"
                         className="absolute -top-1 -right-1 sm:-top-0.5 sm:-right-0.5 z-20 flex h-4 min-w-4 sm:h-4.5 sm:min-w-4.5 items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-extrabold text-[#FFFFFF] ring-1 ring-white/35 tabular-nums"
@@ -636,7 +638,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                             : '0 2px 6px rgba(0, 0, 0, 0.25)',
                         }}
                       >
-                        {bellBadgeCount > 99 ? '99+' : bellBadgeCount}
+                        {notificationCount > 99 ? '99+' : notificationCount}
                       </span>
                     )}
                   </button>
@@ -656,14 +658,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                         style={{
                           borderColor: activeBellPalette
                             ? activeBellPalette.borderColor
-                            : isDarkSurface
-                              ? surfaceTheme === 'royal-blue'
-                                ? 'rgba(186, 212, 245, 0.22)'
-                                : 'rgba(226, 194, 117, 0.22)'
-                              : theme.borderTint,
+                            : theme.isCustomAccent
+                              ? theme.spotlightBorderRgba
+                              : isDarkSurface
+                                ? surfaceTheme === 'royal-blue'
+                                  ? 'rgba(186, 212, 245, 0.22)'
+                                  : 'rgba(226, 194, 117, 0.22)'
+                                : theme.borderTint,
                         }}
                       >
-                        {/* Section 1: Fraud & Security Alerts */}
+                        {/* Fraud & Security Alerts */}
                         <div>
                           {openSecurityAlerts.length > 0 ? (
                             <>
@@ -682,13 +686,20 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                                 </span>
                                 <button
                                   type="button"
-                                  data-preserve-surface={isDarkSurface ? 'true' : undefined}
+                                  data-preserve-surface={isDarkSurface || theme.isCustomAccent ? 'true' : undefined}
                                   onClick={handleJumpToSecurity}
                                   className={`inline-flex items-center gap-1 min-h-[32px] px-2 rounded-lg text-xs font-semibold hover:underline cursor-pointer shrink-0 ${
-                                    isDarkSurface
-                                      ? 'text-[#E2C275] hover:text-[#F5DFA0]'
-                                      : theme.textAccent
+                                    theme.isCustomAccent
+                                      ? ''
+                                      : isDarkSurface
+                                        ? 'text-[#E2C275] hover:text-[#F5DFA0]'
+                                        : theme.textAccent
                                   }`}
+                                  style={
+                                    theme.isCustomAccent
+                                      ? { color: isDarkSurface ? theme.textAccentDarkColor : theme.textAccentColor }
+                                      : undefined
+                                  }
                                 >
                                   <span>Ver Seguridad</span>
                                   <ArrowRight className="h-3 w-3" />
@@ -696,7 +707,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                               </div>
 
                               <div className="mt-2 space-y-2">
-                                {sortedOpenSecurityAlerts.slice(0, 4).map((alert) => {
+                                {sortedOpenSecurityAlerts.slice(0, 5).map((alert) => {
                                   const meta = BELL_SEVERITY_STYLES[alert.severity];
                                   const palette = isDarkSurface ? meta.dark : meta.light;
                                   const actorLabel = formatAlertActorTag(alert);
@@ -725,14 +736,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                                   );
                                 })}
 
-                                {openSecurityAlerts.length > 4 && (
+                                {openSecurityAlerts.length > 5 && (
                                   <button
                                     type="button"
                                     onClick={handleJumpToSecurity}
                                     className="w-full py-1.5 text-center text-[11px] font-semibold text-slate-600 hover:text-slate-950 hover:underline cursor-pointer"
                                   >
-                                    +{openSecurityAlerts.length - 4}{' '}
-                                    {openSecurityAlerts.length - 4 === 1
+                                    +{openSecurityAlerts.length - 5}{' '}
+                                    {openSecurityAlerts.length - 5 === 1
                                       ? 'alerta más'
                                       : 'alertas más'}{' '}
                                     en Seguridad
@@ -743,72 +754,46 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                           ) : (
                             <div
                               data-preserve-surface="true"
-                              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                              className={`flex flex-col items-center text-center gap-2.5 rounded-xl border px-3.5 py-4 ${
                                 isDarkSurface
-                                  ? 'bg-[#10B981]/12 border-[#34D399]/28 text-[#A7F3D0]'
-                                  : 'bg-[#ECFDF5] border-[#10B981]/30 text-[#047857]'
+                                  ? 'bg-[#10B981]/10 border-[#34D399]/28 text-[#D1FAE5]'
+                                  : 'bg-[#ECFDF5] border-[#10B981]/30 text-[#065F46]'
                               }`}
                             >
-                              <span className="flex items-center gap-1.5 text-xs font-semibold min-w-0">
-                                <ShieldCheck className="h-4 w-4 shrink-0" />
-                                <span className="truncate">Sin alertas de fraude</span>
+                              <span
+                                className={`flex h-10 w-10 items-center justify-center rounded-full border ${
+                                  isDarkSurface
+                                    ? 'bg-[#10B981]/20 border-[#34D399]/40 text-[#6EE7B7]'
+                                    : 'bg-white/90 border-[#10B981]/30 text-[#059669]'
+                                }`}
+                              >
+                                <ShieldCheck className="h-5 w-5" />
                               </span>
+                              <div className="space-y-0.5">
+                                <p className="text-xs font-bold">
+                                  Todo en orden
+                                </p>
+                                <p
+                                  className={`text-[11px] leading-snug ${
+                                    isDarkSurface ? 'text-[#A7F3D0]/85' : 'text-[#047857]'
+                                  }`}
+                                >
+                                  Sin alertas de seguridad activas
+                                </p>
+                              </div>
                               <button
                                 type="button"
                                 data-preserve-surface="true"
                                 onClick={handleJumpToSecurity}
-                                className={`inline-flex items-center gap-0.5 text-[11px] font-bold hover:underline cursor-pointer shrink-0 ${
-                                  isDarkSurface ? 'text-[#6EE7B7]' : 'text-[#065F46]'
+                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                                  isDarkSurface
+                                    ? 'bg-[#10B981]/18 text-[#6EE7B7] hover:bg-[#10B981]/28'
+                                    : 'bg-[#059669]/12 text-[#065F46] hover:bg-[#059669]/20'
                                 }`}
                               >
                                 <span>Ver Seguridad</span>
                                 <ArrowRight className="h-3 w-3" />
                               </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Section 2: Pending Leads to Call */}
-                        <div className="mt-3 pt-3 border-t border-slate-200/75">
-                          <div className="flex items-center justify-between pb-2 border-b border-slate-200/75">
-                            <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                              Por llamar ({pendingLeads.length})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBellOpen(false);
-                                onJumpToPending();
-                              }}
-                              className={`min-h-[34px] px-2 text-xs font-semibold hover:underline cursor-pointer ${theme.textAccent}`}
-                            >
-                              Filtrar todos
-                            </button>
-                          </div>
-                          {pendingLeads.length === 0 ? (
-                            <p className="py-3.5 text-center text-xs text-slate-600">
-                              Todos los prospectos ya han sido llamados.
-                            </p>
-                          ) : (
-                            <div className="mt-2 max-h-52 overflow-y-auto space-y-2">
-                              {pendingLeads.slice(0, 5).map((lead) => (
-                                <button
-                                  key={lead.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setBellOpen(false);
-                                    onJumpToPending();
-                                  }}
-                                  className="w-full min-h-[44px] rounded-xl bg-white/65 hover:bg-white/95 border border-white/80 p-2.5 text-left transition-colors cursor-pointer shadow-2xs"
-                                >
-                                  <p className="text-xs font-bold text-slate-900 truncate">
-                                    {lead.name}
-                                  </p>
-                                  <p className="text-[11px] text-slate-600 truncate">
-                                    {lead.phone} · {lead.giftName || 'Sin regalo'}
-                                  </p>
-                                </button>
-                              ))}
                             </div>
                           )}
                         </div>
@@ -846,6 +831,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               activeTab={activeTab}
               onTabChange={onTabChange}
               userRole={userRole}
+              aiManagerAccentColor={effectiveAiAccent}
               surfaceTheme={surfaceTheme}
               securityAlerts={securityAlerts}
             />

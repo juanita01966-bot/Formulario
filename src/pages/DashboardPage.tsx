@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Copy,
   Crown,
+  DatabaseBackup,
   Delete,
   Download,
   Eye,
@@ -30,6 +31,7 @@ import type {
   EventItem,
   GiftThemeId,
   AiSecurityQuestionChallenge,
+  ProcessControls,
   QrStyleId,
   ReferralPrizeRule,
   SecurityAlertStatus,
@@ -67,6 +69,7 @@ import {
   updateGiftProbabilities,
   updateLead,
   updateMyAvatar,
+  updateProcessControlsRemote,
   updateReferralPartner,
   updateSecurityAlertStatus,
   updateSettings,
@@ -83,7 +86,7 @@ import {
 } from '../services/storeClient';
 import { DashboardBackdrop } from '../components/dashboard/DashboardBackdrop';
 import { RoleEmblemBadge, RoleSymbolSvg } from '../components/dashboard/RoleEmblem';
-import { getRoleTheme } from '../components/dashboard/roleTheme';
+import { getEffectiveRoleTheme } from '../components/dashboard/roleTheme';
 import {
   readSavedSurfaceTheme,
   saveSurfaceTheme,
@@ -165,6 +168,11 @@ const AiManagerPanel = lazy(() =>
     default: m.AiManagerPanel,
   }))
 );
+const BackupsPanel = lazy(() =>
+  import('../components/dashboard/BackupsPanel').then((m) => ({
+    default: m.BackupsPanel,
+  }))
+);
 
 function buildVendedorReferralUrl(originUrl: string, code: string): string {
   const normalizedCode =
@@ -210,7 +218,13 @@ const MOBILE_ADMIN_TABS: MobileBottomNavItem[] = [
 
 const MOBILE_AI_TABS: MobileBottomNavItem[] = [
   { id: 'ai_control', label: 'Centro AI', icon: Crown },
-  ...MOBILE_ADMIN_TABS,
+  { id: 'overview', label: 'Inicio', icon: LayoutDashboard },
+  { id: 'referrals', label: 'QR', icon: QrCode },
+  { id: 'accounts', label: 'Cuentas', icon: Users },
+  { id: 'gifts', label: 'Regalos', icon: Gift },
+  { id: 'backups', label: 'Copias', icon: DatabaseBackup },
+  { id: 'security', label: 'Seguridad', icon: ShieldAlert },
+  { id: 'activity', label: 'Registro', icon: ClipboardList },
 ];
 
 const MOBILE_VENDEDOR_TABS: MobileBottomNavItem[] = [
@@ -455,8 +469,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setActiveTab('overview');
     } else if (userRole === 'telemarketing' && activeTab !== 'overview') {
       setActiveTab('overview');
-    } else if ((userRole === 'admin' || userRole === 'lider') && activeTab === 'ai_control') {
+    } else if (
+      (userRole === 'admin' || userRole === 'lider') &&
+      (activeTab === 'ai_control' || activeTab === 'backups')
+    ) {
       setActiveTab('overview');
+    } else if (userRole === 'ai_manager' && activeTab === 'settings') {
+      setActiveTab('ai_control');
     } else if (
       (userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') &&
       activeTab === 'embajadores'
@@ -1190,6 +1209,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleSaveSettings = async (updates: Partial<AppSettings>, masterPassword: string) => {
     const next = await updateSettings(updates, masterPassword);
     onStateChange(next);
+  };
+
+  const handleUpdateProcessControls = async (updates: Partial<ProcessControls>) => {
+    const res = await updateProcessControlsRemote(updates);
+    onStateChange(res.state);
   };
 
   const handleUpdateGiftTheme = async (
@@ -2065,7 +2089,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     );
   }
 
-  const activeRoleTheme = getRoleTheme(userRole);
+  const aiManagerAccentColor =
+    userRole === 'ai_manager'
+      ? appState.settings.processControls?.aiManagerAccentColor ?? null
+      : null;
+  const activeRoleTheme = getEffectiveRoleTheme(userRole, aiManagerAccentColor);
+  const customActivePillStyle: React.CSSProperties | undefined = activeRoleTheme.isCustomAccent
+    ? {
+        background: activeRoleTheme.activePillBg,
+        borderColor: activeRoleTheme.activePillBorder,
+        boxShadow: activeRoleTheme.activePillShadow,
+      }
+    : undefined;
 
   const handleAiManagerSessionTokenUpdated = (_sessionToken?: string) => {
     void verifyDsbSession().then((res) => {
@@ -2115,6 +2150,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         role={userRole}
         stage={securityStage}
         surfaceTheme={surfaceTheme}
+        aiManagerAccentColor={aiManagerAccentColor}
       />
 
       <div className="relative z-10">
@@ -2122,6 +2158,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           leads={appState.leads}
           activeTab={activeTab}
           userRole={userRole}
+          aiManagerAccentColor={aiManagerAccentColor}
           currentUser={headerUser}
           avatarUrl={headerUser?.avatarUrl ?? currentUser?.avatarUrl ?? null}
           onUpdateAvatar={isElevated ? handleUpdateMyAvatar : undefined}
@@ -2431,6 +2468,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       currentUser={currentUser}
                       surfaceTheme={surfaceTheme}
                       onStateUpdated={onStateChange}
+                      onSaveSettings={handleSaveSettings}
+                      onUpdateProcessControls={handleUpdateProcessControls}
                       onSessionTokenUpdated={handleAiManagerSessionTokenUpdated}
                       onOpenMasterReset={() => setMasterResetOpen(true)}
                       onCreateAdminClick={handleOpenCreateAdminFromAiControl}
@@ -2547,9 +2586,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('studio')}
+                        data-preserve-surface={referralsSubTab === 'studio' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
+                        style={referralsSubTab === 'studio' ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'studio'
-                            ? activeRoleTheme.activePillClass
+                            ? activeRoleTheme.isCustomAccent
+                              ? 'border text-white'
+                              : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2559,9 +2602,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('embajadores')}
+                        data-preserve-surface={referralsSubTab === 'embajadores' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
+                        style={referralsSubTab === 'embajadores' ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'embajadores'
-                            ? activeRoleTheme.activePillClass
+                            ? activeRoleTheme.isCustomAccent
+                              ? 'border text-white'
+                              : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2571,9 +2618,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('ranking')}
+                        data-preserve-surface={referralsSubTab === 'ranking' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
+                        style={referralsSubTab === 'ranking' ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'ranking'
-                            ? activeRoleTheme.activePillClass
+                            ? activeRoleTheme.isCustomAccent
+                              ? 'border text-white'
+                              : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2702,7 +2753,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </motion.div>
               )}
 
-              {activeTab === 'settings' && (
+              {activeTab === 'settings' && userRole !== 'ai_manager' && (
                 <motion.div
                   key="settings"
                   initial={{ opacity: 0, y: 10 }}
@@ -2714,9 +2765,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <SettingsPanel
                       settings={appState.settings}
                       userRole={userRole}
-                      onGoToAiControl={
-                        userRole === 'ai_manager' ? () => setActiveTab('ai_control') : undefined
-                      }
                       onSaveSettings={handleSaveSettings}
                       onCredentialsUpdated={(updatedUsername) =>
                         setCurrentUser((prev) =>
@@ -2724,6 +2772,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         )
                       }
                       onBusyChange={setSettingsBusy}
+                    />
+                  </Suspense>
+                </motion.div>
+              )}
+
+              {userRole === 'ai_manager' && activeTab === 'backups' && (
+                <motion.div
+                  key="backups"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
+                >
+                  <Suspense fallback={<TabPanelSkeleton />}>
+                    <BackupsPanel
+                      surfaceTheme={surfaceTheme}
+                      aiManagerAccentColor={aiManagerAccentColor}
                     />
                   </Suspense>
                 </motion.div>
@@ -2815,13 +2880,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     data-preserve-surface="true"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleMobileTabSelect(tab.id)}
+                    style={isActive ? customActivePillStyle : undefined}
                     className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[48px] px-2 py-1 text-[10px] font-bold tracking-tight leading-none transition-all cursor-pointer select-none active:scale-[0.96] ${
                       userRole === 'vendedor'
                         ? 'w-full'
                         : 'snap-start shrink-0 min-w-[64px] flex-1'
                     } ${
                       isActive
-                        ? activeRoleTheme.activePillClass
+                        ? activeRoleTheme.isCustomAccent
+                          ? 'border text-white'
+                          : activeRoleTheme.activePillClass
                         : isDarkSurface
                           ? surfaceTheme === 'royal-blue'
                             ? 'text-[#C9DCF5]/85 active:bg-[#93C5FD]/12'
@@ -2875,7 +2943,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               boxShadow: `0 12px 28px -8px ${activeRoleTheme.glowRgba}`,
             }}
           >
-            <ArrowUp className={`h-4.5 w-4.5 ${activeRoleTheme.textAccent}`} />
+            <ArrowUp
+              className={`h-4.5 w-4.5 ${activeRoleTheme.isCustomAccent ? '' : activeRoleTheme.textAccent}`}
+              style={
+                activeRoleTheme.isCustomAccent
+                  ? {
+                      color: isDarkSurface
+                        ? activeRoleTheme.textAccentDarkColor
+                        : activeRoleTheme.textAccentColor,
+                    }
+                  : undefined
+              }
+            />
           </motion.button>
         )}
       </AnimatePresence>

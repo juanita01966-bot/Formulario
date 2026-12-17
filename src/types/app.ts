@@ -299,6 +299,85 @@ export interface ProcessControls {
   rapidLeadBypassAccountIds?: string[];
   rapidLeadBypassDisabledAccountIds?: string[];
   googleCalendarLinks?: Record<string, GoogleCalendarOrgLink>;
+  aiManagerAccentColor?: string | null;
+}
+
+export interface BackupCounts {
+  leadsTotal: number;
+  leadsPending: number;
+  leadsReposo: number;
+  leadsScheduled: number;
+  leadsDemo: number;
+  leadsOrder: number;
+  accountsTotal: number;
+  accountsByRole: {
+    ai_manager: number;
+    lider: number;
+    admin: number;
+    vendedor: number;
+    telemarketing: number;
+  };
+  embajadoresTotal: number;
+  eventsTotal: number;
+  qrHistoryTotal: number;
+  giftsTotal: number;
+}
+
+export type BackupTrigger = 'auto' | 'manual';
+
+export interface BackupSummary {
+  id: string;
+  dateKey: string;
+  createdAt: string;
+  trigger: BackupTrigger;
+  createdBy: string;
+  sizeBytes: number;
+  counts: BackupCounts;
+}
+
+export interface BackupsListResponse {
+  ok: true;
+  timezone: string;
+  scheduleLabel: string;
+  todayDateKey: string;
+  todayCovered: boolean;
+  lastBackupAt: string | null;
+  retentionDays: number;
+  backups: BackupSummary[];
+}
+
+export interface BackupSanitizedAccount {
+  id: string;
+  username: string;
+  role: UserRole;
+  displayName: string;
+  tag?: string;
+  vendorCode?: string | null;
+  active: boolean;
+  hasPin?: boolean;
+  hasAvatar?: boolean;
+  avatarUrl?: string | null;
+  leaderAccountId?: string | null;
+  leaderName?: string | null;
+  ownerVendedorAccountId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BackupSnapshotData {
+  leads: Lead[];
+  accounts: BackupSanitizedAccount[];
+  referrers: ReferralPartner[];
+  events: EventItem[];
+  qrHistory: QrCodeRecord[];
+  gifts: GiftItem[];
+  settings: Partial<AppSettings>;
+}
+
+export interface BackupDetailResponse {
+  ok: true;
+  backup: BackupSummary;
+  data: BackupSnapshotData;
 }
 
 export interface SystemHealthReport {

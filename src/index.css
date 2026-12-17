@@ -299,6 +299,18 @@ a {
   }
 }
 
+@keyframes dsbHearthShimmer {
+  0%,
+  100% {
+    transform: translate3d(0, 2px, 0) scaleY(0.97);
+    opacity: 0.74;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scaleY(1.04);
+    opacity: 0.98;
+  }
+}
+
 @keyframes dsbScanSweep {
   0%,
   72% {
@@ -349,6 +361,11 @@ a {
   animation: dsbEmberBreathe 7.5s ease-in-out infinite;
 }
 
+.dsb-hearth-shimmer {
+  animation: dsbHearthShimmer 6.2s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
 .dsb-scan-sweep {
   animation: dsbScanSweep 11s cubic-bezier(0.42, 0, 0.22, 1) infinite;
 }
@@ -363,6 +380,7 @@ a {
   .dsb-circuit-pulse,
   .dsb-circuit-pulse-alt,
   .dsb-ember-breathe,
+  .dsb-hearth-shimmer,
   .dsb-scan-sweep {
     animation: none !important;
   }

@@ -25,6 +25,7 @@ import {
   KeyRound,
   LayoutTemplate,
   LogOut,
+  Palette,
   Plus,
   Power,
   QrCode,
@@ -33,6 +34,7 @@ import {
   Save,
   Search,
   Server,
+  Settings,
   Shield,
   ShieldAlert,
   Sliders,
@@ -46,6 +48,7 @@ import {
 } from 'lucide-react';
 import type {
   AiSecurityQuestionPublic,
+  AppSettings,
   AppState,
   GoogleCalendarOrgLink,
   GoogleCalendarStatusResponse,
@@ -77,12 +80,19 @@ import {
   updateAccountGoogleCalendar,
   updateAiSecurityQuestions,
   updateProcessControlsRemote,
+  updateSettings,
 } from '../../services/storeClient';
 import { setClientGuardEnabled } from '../../utils/clientGuard';
 import { computeEmbajadorMetrics } from '../../utils/partnerMetrics';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { RoleSymbolSvg } from './RoleEmblem';
 import { DsbSelect } from './DsbSelect';
+import {
+  AI_MANAGER_COLOR_SWATCHES,
+  DEFAULT_AI_MANAGER_ACCENT_HEX,
+  getEffectiveRoleTheme,
+  isValidHexColor,
+} from './roleTheme';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
 
 export interface AiManagerPanelProps {
@@ -91,6 +101,8 @@ export interface AiManagerPanelProps {
   currentUser: { userId?: string; username?: string; displayName?: string; tag?: string } | null;
   surfaceTheme?: DashboardSurfaceTheme;
   onStateUpdated: (next: AppState) => void;
+  onSaveSettings?: (updates: Partial<AppSettings>, masterPassword: string) => Promise<void>;
+  onUpdateProcessControls?: (updates: Partial<ProcessControls>) => Promise<void>;
   onSessionTokenUpdated?: (token: string, username?: string) => void;
   onOpenMasterReset?: () => void;
   onCreateAdminClick?: () => void;
@@ -215,6 +227,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   currentUser,
   surfaceTheme = 'obsidian-marble',
   onStateUpdated,
+  onSaveSettings,
+  onUpdateProcessControls,
   onSessionTokenUpdated,
   onOpenMasterReset,
   onCreateAdminClick,
@@ -232,15 +246,59 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     [appState.settings.processControls]
   );
 
+  const activeAiTheme = useMemo(
+    () => getEffectiveRoleTheme('ai_manager', currentControls.aiManagerAccentColor),
+    [currentControls.aiManagerAccentColor]
+  );
+
+  const savedAccentHex = isValidHexColor(currentControls.aiManagerAccentColor)
+    ? currentControls.aiManagerAccentColor.toUpperCase()
+    : DEFAULT_AI_MANAGER_ACCENT_HEX;
+
   const [savingControlKey, setSavingControlKey] = useState<string | null>(null);
   const [pauseTitle, setPauseTitle] = useState(currentControls.publicFormDisabledTitle);
   const [pauseMessage, setPauseMessage] = useState(currentControls.publicFormDisabledMessage);
   const [savingPauseCopy, setSavingPauseCopy] = useState(false);
 
+  // Consolidated General Brand, Titles & Ticket Settings (previously in Ajustes)
+  const [brandAdvisorName, setBrandAdvisorName] = useState(appState.settings.advisorName);
+  const [brandHostTitle, setBrandHostTitle] = useState(appState.settings.hostTitle);
+  const [brandSubtitleInput, setBrandSubtitleInput] = useState(appState.settings.brandSubtitle);
+  const [brandTicketAmount, setBrandTicketAmount] = useState(
+    String(appState.settings.defaultTicketAmount)
+  );
+  const [savingBrandSettings, setSavingBrandSettings] = useState(false);
+  const [savedBrandSettings, setSavedBrandSettings] = useState(false);
+
+  // Exclusive AI Manager Dashboard Color Customizer
+  const [customAccentDraft, setCustomAccentDraft] = useState(savedAccentHex);
+  const [savingAccentColor, setSavingAccentColor] = useState(false);
+
   useEffect(() => {
     setPauseTitle(currentControls.publicFormDisabledTitle);
     setPauseMessage(currentControls.publicFormDisabledMessage);
   }, [currentControls.publicFormDisabledTitle, currentControls.publicFormDisabledMessage]);
+
+  useEffect(() => {
+    if (!savingBrandSettings) {
+      setBrandAdvisorName(appState.settings.advisorName);
+      setBrandHostTitle(appState.settings.hostTitle);
+      setBrandSubtitleInput(appState.settings.brandSubtitle);
+      setBrandTicketAmount(String(appState.settings.defaultTicketAmount));
+    }
+  }, [
+    appState.settings.advisorName,
+    appState.settings.hostTitle,
+    appState.settings.brandSubtitle,
+    appState.settings.defaultTicketAmount,
+    savingBrandSettings,
+  ]);
+
+  useEffect(() => {
+    if (!savingAccentColor) {
+      setCustomAccentDraft(savedAccentHex);
+    }
+  }, [savedAccentHex, savingAccentColor]);
 
   // Accounts & Leaders state
   const [accountSearch, setAccountSearch] = useState('');
@@ -997,12 +1055,17 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     if (savingPauseCopy) return;
     setSavingPauseCopy(true);
     try {
-      const res = await updateProcessControlsRemote({
+      const updates: Partial<ProcessControls> = {
         publicFormDisabledTitle: pauseTitle.trim() || DEFAULT_PROCESS_CONTROLS.publicFormDisabledTitle,
         publicFormDisabledMessage:
           pauseMessage.trim() || DEFAULT_PROCESS_CONTROLS.publicFormDisabledMessage,
-      });
-      onStateUpdated(res.state);
+      };
+      if (onUpdateProcessControls) {
+        await onUpdateProcessControls(updates);
+      } else {
+        const res = await updateProcessControlsRemote(updates);
+        onStateUpdated(res.state);
+      }
       showToast('success', 'Mensaje de pausa pública guardado en vivo.');
     } catch (err) {
       showToast(
@@ -1011,6 +1074,78 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       );
     } finally {
       setSavingPauseCopy(false);
+    }
+  };
+
+  const handleSaveBrandSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingBrandSettings) return;
+    const parsedTicket = Number(brandTicketAmount);
+    const updates: Partial<AppSettings> = {
+      advisorName: brandAdvisorName.trim() || appState.settings.advisorName,
+      hostTitle: brandHostTitle.trim() || appState.settings.hostTitle,
+      brandSubtitle: brandSubtitleInput.trim() || appState.settings.brandSubtitle,
+      defaultTicketAmount:
+        Number.isFinite(parsedTicket) && parsedTicket >= 0
+          ? parsedTicket
+          : appState.settings.defaultTicketAmount,
+    };
+
+    setSavingBrandSettings(true);
+    setSavedBrandSettings(false);
+    try {
+      if (onSaveSettings) {
+        await onSaveSettings(updates, '');
+      } else {
+        const nextState = await updateSettings(updates, '');
+        onStateUpdated(nextState);
+      }
+      setSavedBrandSettings(true);
+      showToast('success', 'Personalización de marca, títulos y ticket guardada al instante.');
+      window.setTimeout(() => setSavedBrandSettings(false), 2600);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo guardar la personalización general.'
+      );
+    } finally {
+      setSavingBrandSettings(false);
+    }
+  };
+
+  const handleApplyAccentColor = async (nextHex: string | null) => {
+    if (savingAccentColor) return;
+    const normalized =
+      nextHex && isValidHexColor(nextHex) ? nextHex.trim().toUpperCase() : null;
+    if (nextHex !== null && !normalized) {
+      showToast('error', 'Selecciona un color hexadecimal válido (#RRGGBB).');
+      return;
+    }
+    setSavingAccentColor(true);
+    try {
+      const updates: Partial<ProcessControls> = {
+        aiManagerAccentColor: normalized,
+      };
+      if (onUpdateProcessControls) {
+        await onUpdateProcessControls(updates);
+      } else {
+        const res = await updateProcessControlsRemote(updates);
+        onStateUpdated(res.state);
+      }
+      setCustomAccentDraft(normalized ?? DEFAULT_AI_MANAGER_ACCENT_HEX);
+      showToast(
+        'success',
+        normalized
+          ? `Color exclusivo del panel AI Manager actualizado a ${normalized}.`
+          : 'Color del panel AI Manager restablecido a Oro Imperial (#C8962E).'
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo actualizar el color exclusivo del panel.'
+      );
+    } finally {
+      setSavingAccentColor(false);
     }
   };
 
@@ -1626,7 +1761,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     icon: React.ComponentType<{ className?: string }>;
     badge?: string | number;
   }> = [
-    { id: 'public_controls', label: 'Control Público', icon: Sliders },
+    { id: 'public_controls', label: 'Control y Ajustes', icon: Sliders },
     {
       id: 'admins_access',
       label: 'Propietarios y Accesos',
@@ -1649,14 +1784,23 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     { id: 'my_account', label: 'Mi Cuenta AI', icon: UserCog },
   ];
 
+  const primaryActionStyle: React.CSSProperties = {
+    background: activeAiTheme.activePillBg,
+    borderColor: activeAiTheme.activePillBorder,
+    boxShadow: activeAiTheme.activePillShadow,
+  };
+
   return (
     <div className="space-y-4">
-      {/* Compact Imperial Gold Header Strip & 4 Sleek Sub-Tabs */}
-      <section className="dsb-glass relative overflow-hidden rounded-[22px] sm:rounded-[26px] border border-[#C8962E]/35">
+      {/* Compact AI Manager Header Strip & 6 Sleek Sub-Tabs */}
+      <section
+        className="dsb-glass relative overflow-hidden rounded-[22px] sm:rounded-[26px] border"
+        style={{ borderColor: activeAiTheme.borderTint }}
+      >
         <div
           className="h-1.5 w-full"
           style={{
-            background: 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)',
+            background: activeAiTheme.headerStrip,
           }}
         />
         <div className="p-3.5 sm:p-4 flex flex-col gap-3">
@@ -1719,9 +1863,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   aria-selected={active}
                   onClick={() => setActiveSubTab(tab.id)}
                   data-preserve-surface={active ? 'true' : undefined}
+                  style={active ? primaryActionStyle : undefined}
                   className={`min-h-[42px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] xl:text-xs font-bold transition-all cursor-pointer ${
                     active
-                      ? 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_20px_-4px_rgba(184,134,30,0.58),inset_0_1px_0_rgba(255,244,200,0.45)] border border-[#F5D67B]/55'
+                      ? 'border text-white'
                       : 'text-[#594133] hover:bg-white/50'
                   }`}
                 >
@@ -1933,12 +2078,267 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               type="submit"
               disabled={savingPauseCopy}
               data-preserve-surface="true"
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-5 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/45 hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
+              style={primaryActionStyle}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
             >
               <Save className="h-3.5 w-3.5" />
               {savingPauseCopy ? 'Guardando mensaje...' : 'Guardar Título y Mensaje'}
             </button>
           </form>
+
+          {/* Consolidated General Settings: Personalización de Marca, Títulos y Ticket */}
+          <form
+            onSubmit={handleSaveBrandSettings}
+            autoComplete="off"
+            className="lg:col-span-6 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1"
+              style={{ background: activeAiTheme.headerStrip }}
+            />
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
+                  <Settings className="h-4 w-4 shrink-0 text-[#8A5610]" />
+                  <span>Personalización de Marca, Títulos y Ticket</span>
+                </h3>
+                <p className="text-[11px] text-[#6B5447] mt-0.5 leading-snug">
+                  Ajustes generales consolidados en Centro AI. Guardado inmediato en 1 clic sin contraseña.
+                </p>
+              </div>
+              <span
+                data-preserve-surface="true"
+                className="rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shrink-0"
+                style={{
+                  backgroundColor: activeAiTheme.chipBg,
+                  borderColor: activeAiTheme.chipBorder,
+                  color: isDark ? activeAiTheme.textAccentDarkColor : activeAiTheme.textAccentColor,
+                }}
+              >
+                0 Claves
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="ai-brand-advisor" className="block text-xs font-bold text-[#594133]">
+                  Nombre del asesor (Saludo)
+                </label>
+                <input
+                  id="ai-brand-advisor"
+                  type="text"
+                  value={brandAdvisorName}
+                  onChange={(e) => setBrandAdvisorName(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="ai-brand-ticket" className="block text-xs font-bold text-[#594133]">
+                  Ticket promedio base ($)
+                </label>
+                <input
+                  id="ai-brand-ticket"
+                  type="number"
+                  min={0}
+                  value={brandTicketAmount}
+                  onChange={(e) => setBrandTicketAmount(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 font-mono tabular-nums text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="ai-brand-host-title" className="block text-xs font-bold text-[#594133]">
+                Título destacado del formulario público
+              </label>
+              <input
+                id="ai-brand-host-title"
+                type="text"
+                value={brandHostTitle}
+                onChange={(e) => setBrandHostTitle(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="ai-brand-subtitle" className="block text-xs font-bold text-[#594133]">
+                Subtítulo de marca
+              </label>
+              <input
+                id="ai-brand-subtitle"
+                type="text"
+                value={brandSubtitleInput}
+                onChange={(e) => setBrandSubtitleInput(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+              />
+            </div>
+
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[#6B5447]">
+                Se refleja de inmediato en formulario público y KPIs.
+              </span>
+              <button
+                type="submit"
+                disabled={savingBrandSettings}
+                data-preserve-surface="true"
+                style={primaryActionStyle}
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border px-5 py-2 text-xs font-bold text-white hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
+              >
+                {savedBrandSettings ? (
+                  <Check className="h-4 w-4 text-emerald-300" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {savingBrandSettings
+                    ? 'Guardando...'
+                    : savedBrandSettings
+                      ? 'Cambios guardados'
+                      : 'Guardar Personalización'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Exclusive AI Manager Dashboard Color Customizer */}
+          <div className="lg:col-span-6 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1"
+              style={{ background: activeAiTheme.headerStrip }}
+            />
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
+                  <Palette className="h-4 w-4 shrink-0 text-[#8A5610]" />
+                  <span>Color Exclusivo del Panel AI Manager</span>
+                </h3>
+                <p className="text-[11px] text-[#6B5447] mt-0.5 leading-snug">
+                  Personaliza los acentos, pestañas activas y atmósfera del fondo exclusivamente para tu cuenta AI Manager. No afecta a otros roles.
+                </p>
+              </div>
+              <span
+                data-preserve-surface="true"
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shrink-0"
+                style={{
+                  backgroundColor: activeAiTheme.chipBg,
+                  borderColor: activeAiTheme.chipBorder,
+                  color: isDark ? activeAiTheme.textAccentDarkColor : activeAiTheme.textAccentColor,
+                }}
+              >
+                <Crown className="h-3 w-3 shrink-0" />
+                Solo AI Manager
+              </span>
+            </div>
+
+            {/* 8 Curated Luxury Swatches */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {AI_MANAGER_COLOR_SWATCHES.map((swatch) => {
+                const isSelected = savedAccentHex === swatch.hex.toUpperCase();
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    disabled={savingAccentColor}
+                    onClick={() =>
+                      void handleApplyAccentColor(
+                        swatch.hex.toUpperCase() === DEFAULT_AI_MANAGER_ACCENT_HEX
+                          ? null
+                          : swatch.hex
+                      )
+                    }
+                    className="dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
+                    style={{
+                      borderColor: isSelected ? swatch.hex : undefined,
+                      boxShadow: isSelected ? `0 0 0 1.5px ${swatch.hex}` : undefined,
+                    }}
+                  >
+                    <span
+                      data-preserve-surface="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/40 shadow-sm"
+                      style={{ backgroundColor: swatch.hex }}
+                    >
+                      {isSelected && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11px] font-bold text-[#22150E] truncate leading-tight">
+                        {swatch.name}
+                      </span>
+                      <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
+                        {swatch.hex}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Color Picker + Live Hex Pill + Reset */}
+            <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/22 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="ai-custom-color-picker"
+                  className="text-xs font-bold text-[#594133] flex items-center gap-2 cursor-pointer"
+                >
+                  <span
+                    data-preserve-surface="true"
+                    className="relative inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl border border-white/35 shadow-sm"
+                    style={{ backgroundColor: customAccentDraft }}
+                  >
+                    <input
+                      id="ai-custom-color-picker"
+                      type="color"
+                      value={customAccentDraft}
+                      onChange={(e) => setCustomAccentDraft(e.target.value.toUpperCase())}
+                      aria-label="Selector de color personalizado AI Manager"
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </span>
+                  <span>Selector libre</span>
+                </label>
+
+                <span
+                  data-preserve-surface="true"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
+                    isDark
+                      ? 'border-white/15 bg-white/[0.08] text-[#F5F2EB]'
+                      : 'border-[#22150E]/15 bg-black/[0.05] text-[#22150E]'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-white/40"
+                    style={{ backgroundColor: customAccentDraft }}
+                  />
+                  {customAccentDraft}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingAccentColor || customAccentDraft === savedAccentHex}
+                  onClick={() => void handleApplyAccentColor(customAccentDraft)}
+                  data-preserve-surface="true"
+                  style={primaryActionStyle}
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Palette className="h-3.5 w-3.5 shrink-0" />
+                  <span>{savingAccentColor ? 'Aplicando...' : 'Aplicar color elegido'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAccentColor || !currentControls.aiManagerAccentColor}
+                  onClick={() => void handleApplyAccentColor(null)}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/10 px-3.5 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 transition-colors cursor-pointer disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span>Restablecer dorado</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

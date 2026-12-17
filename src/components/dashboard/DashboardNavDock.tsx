@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   ClipboardList,
   Crown,
+  DatabaseBackup,
   Gift,
   LayoutDashboard,
   QrCode,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { SecurityAlert, SecurityAlertSeverity, UserRole } from '../../types/app';
 import type { DashboardTab } from './DashboardHeader';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 import {
   DEFAULT_SURFACE_THEME,
   type DashboardSurfaceTheme,
@@ -23,6 +24,7 @@ interface DashboardNavDockProps {
   activeTab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
   userRole?: UserRole;
+  aiManagerAccentColor?: string | null;
   surfaceTheme?: DashboardSurfaceTheme;
   securityAlerts?: SecurityAlert[];
   embedded?: boolean;
@@ -50,7 +52,13 @@ const AI_MANAGER_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'ai_control', label: 'Centro AI', mobileLabel: 'Centro AI', icon: Crown },
-  ...ADMIN_TABS,
+  { id: 'overview', label: 'Inicio', mobileLabel: 'Inicio', icon: LayoutDashboard },
+  { id: 'referrals', label: 'QR y Embajadores', mobileLabel: 'QR', icon: QrCode },
+  { id: 'accounts', label: 'Cuentas', mobileLabel: 'Cuentas', icon: Users },
+  { id: 'gifts', label: 'Regalos', mobileLabel: 'Regalos', icon: Gift },
+  { id: 'backups', label: 'Copias', mobileLabel: 'Copias', icon: DatabaseBackup },
+  { id: 'security', label: 'Seguridad', mobileLabel: 'Seguridad', icon: ShieldAlert },
+  { id: 'activity', label: 'Registro', mobileLabel: 'Registro', icon: ClipboardList },
 ];
 
 const VENDEDOR_TABS: Array<{
@@ -92,6 +100,7 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
   activeTab,
   onTabChange,
   userRole = 'admin',
+  aiManagerAccentColor = null,
   surfaceTheme = DEFAULT_SURFACE_THEME,
   securityAlerts = [],
   embedded = false,
@@ -121,25 +130,29 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
 
   const isVendedor = userRole === 'vendedor';
   const tabs = isVendedor ? VENDEDOR_TABS : isAiManager ? AI_MANAGER_TABS : ADMIN_TABS;
-  const theme = getRoleTheme(userRole);
+  const theme = getEffectiveRoleTheme(userRole, isAiManager ? aiManagerAccentColor : null);
   const isDarkSurface = surfaceTheme !== 'porcelain';
 
   const dockBorderColor =
-    surfaceTheme === 'obsidian-marble'
-      ? isAiManager
-        ? 'rgba(212, 175, 55, 0.34)'
-        : isLider
-          ? 'rgba(167, 139, 250, 0.30)'
-          : isVendedor
-            ? 'rgba(200, 168, 91, 0.24)'
-            : 'rgba(226, 194, 117, 0.18)'
-      : surfaceTheme === 'royal-blue'
+    isAiManager && theme.isCustomAccent
+      ? isDarkSurface
+        ? theme.spotlightBorderRgba
+        : theme.borderTint
+      : surfaceTheme === 'obsidian-marble'
         ? isAiManager
-          ? 'rgba(212, 175, 55, 0.30)'
+          ? 'rgba(212, 175, 55, 0.34)'
           : isLider
-            ? 'rgba(196, 181, 253, 0.28)'
-            : 'rgba(186, 212, 245, 0.20)'
-        : theme.borderTint;
+            ? 'rgba(167, 139, 250, 0.30)'
+            : isVendedor
+              ? 'rgba(200, 168, 91, 0.24)'
+              : 'rgba(226, 194, 117, 0.18)'
+        : surfaceTheme === 'royal-blue'
+          ? isAiManager
+            ? 'rgba(212, 175, 55, 0.30)'
+            : isLider
+              ? 'rgba(196, 181, 253, 0.28)'
+              : 'rgba(186, 212, 245, 0.20)'
+          : theme.borderTint;
 
   const dockShadow =
     surfaceTheme === 'obsidian-marble'
@@ -232,7 +245,20 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
                   layoutId={`dsb-nav-dock-active-${userRole}`}
                   transition={pillTransition}
                   data-preserve-surface="true"
-                  className={`absolute inset-0 rounded-xl ${theme.activePillClass}`}
+                  className={
+                    theme.isCustomAccent
+                      ? 'absolute inset-0 rounded-xl border text-white'
+                      : `absolute inset-0 rounded-xl ${theme.activePillClass}`
+                  }
+                  style={
+                    theme.isCustomAccent
+                      ? {
+                          background: theme.activePillBg,
+                          borderColor: theme.activePillBorder,
+                          boxShadow: theme.activePillShadow,
+                        }
+                      : undefined
+                  }
                 />
               )}
 

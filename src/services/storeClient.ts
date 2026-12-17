@@ -5,6 +5,9 @@ import type {
   AppSettings,
   AppState,
   AuthSessionInfo,
+  BackupDetailResponse,
+  BackupSummary,
+  BackupsListResponse,
   CallOutcome,
   EventItem,
   GiftItem,
@@ -304,6 +307,7 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   rapidLeadBypassAccountIds: [],
   rapidLeadBypassDisabledAccountIds: [],
   googleCalendarLinks: {},
+  aiManagerAccentColor: null,
 };
 
 function normalizeGoogleCalendarOrgLink(
@@ -409,6 +413,11 @@ export function normalizeProcessControls(
       )
     : [];
   const googleCalendarLinks = normalizeGoogleCalendarLinks(src.googleCalendarLinks);
+  const rawAiAccent =
+    typeof src.aiManagerAccentColor === 'string' ? src.aiManagerAccentColor.trim() : '';
+  const aiManagerAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAiAccent)
+    ? rawAiAccent.toUpperCase()
+    : null;
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'
@@ -437,6 +446,7 @@ export function normalizeProcessControls(
     rapidLeadBypassAccountIds,
     rapidLeadBypassDisabledAccountIds,
     googleCalendarLinks,
+    aiManagerAccentColor,
   };
 }
 
@@ -4380,4 +4390,64 @@ export async function syncAccountGoogleCalendar(
   } finally {
     endMutation();
   }
+}
+
+// ----------------------------------------------------------------------------
+// AI Manager Backups API (Exclusive to role === 'ai_manager')
+// ----------------------------------------------------------------------------
+
+export async function fetchAiManagerBackups(): Promise<BackupsListResponse> {
+  const res = await requestJson<BackupsListResponse>('/api/ai-manager/backups', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  return {
+    ok: true,
+    timezone: res.timezone || 'America/Bogota',
+    scheduleLabel: res.scheduleLabel || 'Diario automático · 00:00 COT',
+    todayDateKey: res.todayDateKey || '',
+    todayCovered: Boolean(res.todayCovered),
+    lastBackupAt: res.lastBackupAt ?? null,
+    retentionDays: typeof res.retentionDays === 'number' ? res.retentionDays : 35,
+    backups: Array.isArray(res.backups) ? res.backups : [],
+  };
+}
+
+export async function fetchAiManagerBackupDetail(id: string): Promise<BackupDetailResponse> {
+  return requestJson<BackupDetailResponse>(
+    `/api/ai-manager/backups/${encodeURIComponent(id)}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+    }
+  );
+}
+
+export async function createAiManagerBackup(): Promise<{ ok: true; backup: BackupSummary }> {
+  const res = await requestJson<{ ok?: boolean; backup: BackupSummary }>(
+    '/api/ai-manager/backups',
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
+  return {
+    ok: true,
+    backup: res.backup,
+  };
+}
+
+export async function deleteAiManagerBackup(
+  id: string
+): Promise<{ ok: true; deletedId: string }> {
+  const res = await requestJson<{ ok?: boolean; deletedId?: string }>(
+    `/api/ai-manager/backups/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  return {
+    ok: true,
+    deletedId: res.deletedId || id,
+  };
 }
