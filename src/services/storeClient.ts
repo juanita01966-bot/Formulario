@@ -36,6 +36,7 @@ import type {
   SecurityAlertCategory,
   SecurityAlertSeverity,
   SecurityAlertStatus,
+  SelectedGiftSummary,
   ShowcaseStyleId,
   SystemHealthReport,
   TelemarketingRating,
@@ -532,6 +533,52 @@ const VALID_ORDER_VERIFICATION_STATUSES = new Set<OrderVerificationStatus>([
   'pending',
   'verified',
 ]);
+const VALID_GIFT_VISUAL_KEYS = new Set<GiftVisualKey>([
+  'cutlery',
+  'bowls',
+  'knife',
+  'thermo',
+  'bamboo',
+  'skillet',
+  'pot',
+  'blender',
+  'kettle',
+]);
+
+function normalizeSelectedGifts(raw: unknown): SelectedGiftSummary[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const seen = new Set<string>();
+  const out: SelectedGiftSummary[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 120) : '';
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 180) : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const rawVisual = typeof rec.visualKey === 'string' ? rec.visualKey.trim() : '';
+    const visualKey = VALID_GIFT_VISUAL_KEYS.has(rawVisual as GiftVisualKey)
+      ? (rawVisual as GiftVisualKey)
+      : undefined;
+    const subtitle =
+      typeof rec.subtitle === 'string' && rec.subtitle.trim()
+        ? rec.subtitle.trim().slice(0, 240)
+        : undefined;
+    const customImageUrl =
+      typeof rec.customImageUrl === 'string' && rec.customImageUrl.trim()
+        ? rec.customImageUrl.trim()
+        : null;
+    out.push({
+      id,
+      name,
+      ...(visualKey ? { visualKey } : {}),
+      ...(subtitle ? { subtitle } : {}),
+      customImageUrl,
+    });
+    if (out.length >= 10) break;
+  }
+  return out.length > 0 ? out : null;
+}
 
 function normalizeEventItem(event: EventItem): EventItem {
   return {
@@ -973,9 +1020,13 @@ function normalizeLead(lead: Lead): Lead {
   const rawGcalId = lead.googleCalendarEventId ?? lead.qualification?.googleCalendarEventId ?? null;
   const googleCalendarEventId =
     typeof rawGcalId === 'string' && rawGcalId.trim() ? rawGcalId.trim().slice(0, 160) : null;
+  const selectedGifts = normalizeSelectedGifts(
+    lead.selectedGifts ?? lead.qualification?.selectedGifts ?? null
+  );
 
   return {
     ...lead,
+    selectedGifts,
     called,
     calledAt: called ? lead.calledAt ?? null : null,
     callOutcome,
@@ -1068,7 +1119,7 @@ function normalizeAppState(state: AppState): AppState {
         referralPrizeRule: normalizeReferralPrizeRule(state.settings?.referralPrizeRule),
         processControls,
       },
-      gifts: [],
+      gifts: Array.isArray(state.gifts) ? state.gifts.map(normalizeGift) : [],
       leads: Array.isArray(state.leads) ? state.leads.map(normalizeLead) : [],
       events: Array.isArray(state.events) ? state.events.map(normalizeEventItem) : [],
       qrHistory: [],
@@ -1640,6 +1691,8 @@ export interface CreateLeadPayload {
   giftId?: string | null;
   giftName?: string | null;
   giftVisualKey?: GiftVisualKey | null;
+  selectedGiftIds?: string[];
+  selectedGifts?: SelectedGiftSummary[];
   claimCode?: string;
   notes?: string;
   qualification?: Partial<LeadQualification> | null;
@@ -1685,11 +1738,66 @@ export async function createLead(
     }
 
     const activeGifts = state.gifts.filter((g) => g.active);
-    const chosenGift =
-      state.gifts.find((g) => g.id === payload.giftId) ||
-      (activeGifts.length > 0 ? pickWeightedGift(activeGifts) : null) ||
-      state.gifts[0] ||
-      null;
+    const hasExplicitMultiGifts =
+      Array.isArray(payload.selectedGiftIds) || Array.isArray(payload.selectedGifts);
+    const resolvedSelectedGifts: SelectedGiftSummary[] = [];
+    const seenGiftIds = new Set<string>();
+    if (Array.isArray(payload.selectedGiftIds)) {
+      for (const rawId of payload.selectedGiftIds) {
+        const cleanId = typeof rawId === 'string' ? rawId.trim() : '';
+        if (!cleanId || seenGiftIds.has(cleanId)) continue;
+        const catalogMatch = state.gifts.find((g) => g.id === cleanId);
+        const summaryMatch = Array.isArray(payload.selectedGifts)
+          ? payload.selectedGifts.find((g) => g.id === cleanId)
+          : undefined;
+        if (catalogMatch) {
+          seenGiftIds.add(cleanId);
+          resolvedSelectedGifts.push({
+            id: catalogMatch.id,
+            name: catalogMatch.name,
+            visualKey: catalogMatch.visualKey,
+            subtitle: catalogMatch.subtitle,
+            customImageUrl: catalogMatch.customImageUrl ?? null,
+          });
+        } else if (summaryMatch && summaryMatch.name?.trim()) {
+          seenGiftIds.add(cleanId);
+          resolvedSelectedGifts.push({
+            id: cleanId,
+            name: summaryMatch.name.trim(),
+            visualKey: summaryMatch.visualKey,
+            subtitle: summaryMatch.subtitle,
+            customImageUrl: summaryMatch.customImageUrl ?? null,
+          });
+        }
+        if (resolvedSelectedGifts.length >= 10) break;
+      }
+    } else if (Array.isArray(payload.selectedGifts)) {
+      const normalizedList = normalizeSelectedGifts(payload.selectedGifts) || [];
+      for (const item of normalizedList) {
+        if (seenGiftIds.has(item.id)) continue;
+        const catalogMatch = state.gifts.find((g) => g.id === item.id);
+        seenGiftIds.add(item.id);
+        resolvedSelectedGifts.push(
+          catalogMatch
+            ? {
+                id: catalogMatch.id,
+                name: catalogMatch.name,
+                visualKey: catalogMatch.visualKey,
+                subtitle: catalogMatch.subtitle,
+                customImageUrl: catalogMatch.customImageUrl ?? null,
+              }
+            : item
+        );
+      }
+    }
+
+    const firstSelectedGift = resolvedSelectedGifts[0] || null;
+    const chosenGift = hasExplicitMultiGifts
+      ? (firstSelectedGift ? state.gifts.find((g) => g.id === firstSelectedGift.id) || null : null)
+      : state.gifts.find((g) => g.id === payload.giftId) ||
+        (activeGifts.length > 0 ? pickWeightedGift(activeGifts) : null) ||
+        state.gifts[0] ||
+        null;
 
     const normalizedRefCode = payload.referralCode
       ? normalizeReferralCode(payload.referralCode)
@@ -1711,13 +1819,34 @@ export async function createLead(
         ? payload.appointmentTime.trim()
         : null;
     const baseQualification = payload.qualification ? { ...payload.qualification } : null;
+    const finalSelectedGifts =
+      resolvedSelectedGifts.length > 0
+        ? resolvedSelectedGifts
+        : chosenGift
+          ? [
+              {
+                id: chosenGift.id,
+                name: chosenGift.name,
+                visualKey: chosenGift.visualKey,
+                subtitle: chosenGift.subtitle,
+                customImageUrl: chosenGift.customImageUrl ?? null,
+              },
+            ]
+          : null;
+    const qualWithGifts =
+      finalSelectedGifts || baseQualification
+        ? {
+            ...(baseQualification || {}),
+            ...(finalSelectedGifts ? { selectedGifts: finalSelectedGifts } : {}),
+          }
+        : null;
     const mergedQualification = isHotSchedule
       ? {
-          ...(baseQualification || {}),
+          ...(qualWithGifts || {}),
           appointmentTime: localAppointmentTime,
           scheduledInHot: true,
         }
-      : baseQualification;
+      : qualWithGifts;
 
     const lead: Lead = normalizeLead({
       id: generateLocalId('lead'),
@@ -1725,9 +1854,24 @@ export async function createLead(
       phone: payload.phone.trim(),
       address: payload.address?.trim() || '',
       acceptedTerms: payload.acceptedTerms,
-      giftId: chosenGift ? chosenGift.id : payload.giftId || null,
-      giftName: chosenGift ? chosenGift.name : payload.giftName || null,
-      giftVisualKey: chosenGift ? chosenGift.visualKey : payload.giftVisualKey || null,
+      giftId: chosenGift
+        ? chosenGift.id
+        : firstSelectedGift
+          ? firstSelectedGift.id
+          : hasExplicitMultiGifts
+            ? null
+            : payload.giftId || null,
+      giftName: chosenGift
+        ? chosenGift.name
+        : firstSelectedGift
+          ? firstSelectedGift.name
+          : hasExplicitMultiGifts
+            ? null
+            : payload.giftName || null,
+      giftVisualKey: chosenGift
+        ? chosenGift.visualKey
+        : firstSelectedGift?.visualKey ?? (hasExplicitMultiGifts ? null : payload.giftVisualKey || null),
+      selectedGifts: finalSelectedGifts,
       claimCode: payload.claimCode || generateClaimCode(),
       called: isHotSchedule,
       calledAt: isHotSchedule ? nowIso : null,
@@ -1793,6 +1937,8 @@ export interface UpdateLeadPayload {
   giftId?: string | null;
   giftName?: string | null;
   giftVisualKey?: GiftVisualKey | null;
+  selectedGiftIds?: string[];
+  selectedGifts?: SelectedGiftSummary[] | null;
   claimCode?: string;
   qualification?: Partial<LeadQualification> | null;
   promoCodeInvalidated?: boolean;
@@ -1889,6 +2035,9 @@ export interface EditLeadDetailsPayload {
   phone: string;
   address?: string;
   notes?: string;
+  giftId?: string | null;
+  selectedGiftIds?: string[];
+  selectedGifts?: SelectedGiftSummary[];
   leadSourceType?: LeadSourceType;
   eventId?: string | null;
   qualification?: {
@@ -1897,11 +2046,10 @@ export interface EditLeadDetailsPayload {
     waterSource?: WaterSourceOption | null;
     preferredTimeSlot?: TimeSlot | null;
     decisionMaker?: HouseholdRoleOption | null;
-    usCreditEstablished?: 'yes' | 'building' | 'no' | null;
-    usCreditScore?: number | null;
     usesGoldenTicket?: boolean | null;
     goldenTicketArticles?: string[] | null;
     addressCoords?: { lat: number; lng: number } | null;
+    selectedGifts?: SelectedGiftSummary[] | null;
   };
 }
 

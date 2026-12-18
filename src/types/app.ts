@@ -98,6 +98,7 @@ export interface LeadQualification {
   telemarketingNoteAt?: string | null;
   captureChannel?: 'qr' | 'web' | 'manual' | null;
   googleCalendarEventId?: string | null;
+  selectedGifts?: SelectedGiftSummary[] | null;
 }
 
 export type GiftVisualKey =
@@ -110,6 +111,14 @@ export type GiftVisualKey =
   | 'pot'
   | 'blender'
   | 'kettle';
+
+export interface SelectedGiftSummary {
+  id: string;
+  name: string;
+  visualKey?: GiftVisualKey;
+  subtitle?: string;
+  customImageUrl?: string | null;
+}
 
 export type GiftThemeId =
   | 'autumn'
@@ -204,6 +213,7 @@ export interface Lead {
   giftId: string | null;
   giftName: string | null;
   giftVisualKey: GiftVisualKey | null;
+  selectedGifts?: SelectedGiftSummary[] | null;
   claimCode: string;
   called: boolean;
   calledAt: string | null;

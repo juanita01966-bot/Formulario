@@ -6,7 +6,6 @@ import {
   Briefcase,
   Check,
   ChefHat,
-  CreditCard,
   Droplets,
   Gift,
   GlassWater,
@@ -16,7 +15,6 @@ import {
   Users,
 } from 'lucide-react';
 import type {
-  CreditTier,
   HouseholdRoleOption,
   HouseholdWorkStatus,
   LeadQualification,
@@ -38,10 +36,8 @@ type QuizStage =
   | 'household_work'
   | 'water_source'
   | 'golden_ticket'
-  | 'future_product'
-  | 'us_credit';
+  | 'future_product';
 
-type UsCreditValue = 'yes' | 'building' | 'no';
 type GoldenTicketAction = 'use' | 'cede';
 
 interface WhoCooksOption {
@@ -89,17 +85,6 @@ interface ProductOptionItem {
   label: string;
   shortLabel: string;
   description: string;
-}
-
-interface UsCreditOption {
-  id: string;
-  value: UsCreditValue;
-  shortLabel: string;
-  label: string;
-  sublabel: string;
-  tier: CreditTier;
-  minScore: number;
-  maxScore: number;
 }
 
 const WHO_COOKS_OPTIONS: readonly WhoCooksOption[] = [
@@ -202,39 +187,6 @@ const FUTURE_PRODUCTS: readonly ProductOptionItem[] = ROYAL_PRESTIGE_PRODUCTS.ma
   description: product.description,
 }));
 
-const US_CREDIT_OPTIONS: readonly UsCreditOption[] = [
-  {
-    id: 'us-credit-yes',
-    value: 'yes',
-    shortLabel: 'Crédito establecido en EE. UU.',
-    label: 'Sí, ya tengo crédito establecido en EE. UU.',
-    sublabel: 'Cuento con tarjetas de crédito, financiamiento o historial crediticio activo.',
-    tier: 'alto',
-    minScore: 82,
-    maxScore: 100,
-  },
-  {
-    id: 'us-credit-building',
-    value: 'building',
-    shortLabel: 'Construyendo crédito en EE. UU.',
-    label: 'Estoy empezando a construir mi crédito en EE. UU.',
-    sublabel: 'Tengo historial reciente o estoy fortaleciendo mi perfil crediticio.',
-    tier: 'medio',
-    minScore: 52,
-    maxScore: 72,
-  },
-  {
-    id: 'us-credit-no',
-    value: 'no',
-    shortLabel: 'Sin crédito establecido en EE. UU.',
-    label: 'Aún no he establecido crédito en EE. UU.',
-    sublabel: 'Todavía no cuento con historial crediticio en Estados Unidos.',
-    tier: 'basico',
-    minScore: 20,
-    maxScore: 42,
-  },
-];
-
 export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, onComplete }) => {
   const prefersReduced = useReducedMotion();
   const [stage, setStage] = useState<QuizStage>('who_cooks');
@@ -247,6 +199,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
   const [selectedProductKeys, setSelectedProductKeys] = useState<RoyalProductKey[]>([]);
 
   const timerRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -258,26 +211,21 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
 
   const firstName = leadName.trim().split(/\s+/)[0] || 'Invitado';
 
-  const progressRatio = (() => {
-    if (stage === 'who_cooks') return 0.16;
-    if (stage === 'household_work') return 0.34;
-    if (stage === 'water_source') return 0.52;
-    if (stage === 'golden_ticket') return 0.68;
-    if (stage === 'future_product') return 0.84;
-    return 0.96;
+  const isCedePath = goldenTicketAction === 'cede' || pickedId === 'cede-ticket';
+  const totalSteps = isCedePath ? 4 : 5;
+  const currentStep = (() => {
+    if (stage === 'who_cooks') return 1;
+    if (stage === 'household_work') return 2;
+    if (stage === 'water_source') return 3;
+    if (stage === 'golden_ticket') return 4;
+    return 5;
   })();
 
-  const stepLabel = (() => {
-    if (stage === 'who_cooks') return 'Paso 1 de 6';
-    if (stage === 'household_work') return 'Paso 2 de 6';
-    if (stage === 'water_source') return 'Paso 3 de 6';
-    if (stage === 'golden_ticket') return 'Paso 4 de 6';
-    if (stage === 'future_product') return 'Paso 5 de 6';
-    return 'Último paso';
-  })();
+  const progressRatio = Math.min(1, currentStep / totalSteps);
+  const stepLabel = `Paso ${currentStep} de ${totalSteps}`;
 
   const advanceWithDelay = (choiceId: string, callback: () => void) => {
-    if (pickedId) return;
+    if (pickedId || completedRef.current) return;
     setPickedId(choiceId);
     const delayMs = prefersReduced ? 60 : 240;
     timerRef.current = window.setTimeout(() => {
@@ -285,6 +233,84 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       setPickedId(null);
       callback();
     }, delayMs);
+  };
+
+  const completeQuiz = (action: GoldenTicketAction, productKeys: RoyalProductKey[]) => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+
+    const cooksChoice = WHO_COOKS_OPTIONS.find((item) => item.value === whoCooks) ?? null;
+    const workChoice =
+      HOUSEHOLD_WORK_OPTIONS.find((item) => item.value === householdWorkStatus) ?? null;
+    const waterChoice = WATER_SOURCE_OPTIONS.find((item) => item.value === waterSource) ?? null;
+
+    const isCede = action === 'cede';
+    const usesGoldenTicket = !isCede;
+
+    const selectedProducts = usesGoldenTicket
+      ? productKeys
+          .map((key) => FUTURE_PRODUCTS.find((item) => item.productKey === key))
+          .filter((item): item is ProductOptionItem => Boolean(item))
+          .slice(0, 2)
+      : [];
+
+    const goldenTicketArticles =
+      usesGoldenTicket && selectedProducts.length > 0
+        ? selectedProducts.map((item) => item.value)
+        : null;
+    const goldenTicketArticle =
+      goldenTicketArticles && goldenTicketArticles.length > 0
+        ? goldenTicketArticles.join(' + ')
+        : null;
+    const desiredProductLabel =
+      usesGoldenTicket && selectedProducts.length > 0
+        ? selectedProducts.map((item) => item.value).join(' + ')
+        : undefined;
+    const selectedShortSummary =
+      usesGoldenTicket && selectedProducts.length > 0
+        ? selectedProducts.map((item) => item.shortLabel).join(' + ')
+        : 'Compartir QR · Programa de Anfitrión';
+
+    const cooksPts = cooksChoice?.points ?? 20;
+    const workPts = workChoice?.points ?? 18;
+    const waterPts = waterChoice?.points ?? 20;
+    const ticketPts = isCede ? 12 : 20 + (selectedProducts.length >= 2 ? 10 : 5);
+    const rawScore = cooksPts + workPts + waterPts + ticketPts;
+    const score = Math.min(100, Math.max(30, Math.round((rawScore / 110) * 100)));
+    const tier: NonNullable<LeadQualification['tier']> =
+      score >= 80 ? 'alto' : score >= 65 ? 'medio' : 'basico';
+
+    const householdProfileSummary = [
+      cooksChoice ? `Cocina: ${cooksChoice.shortLabel}` : null,
+      workChoice ? workChoice.label : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const housingStatusSummary = [
+      waterChoice ? `Agua: ${waterChoice.shortLabel}` : null,
+      isCede ? 'Cede Boleto Dorado (QR)' : 'Usa Boleto Dorado',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const payload: LeadQualification = {
+      whoCooks: whoCooks ?? null,
+      householdWorkStatus: householdWorkStatus ?? null,
+      waterSource: waterSource ?? null,
+      usesGoldenTicket,
+      cedeGoldenTicket: isCede,
+      goldenTicketArticles,
+      goldenTicketArticle,
+      ...(desiredProductLabel ? { desiredProduct: desiredProductLabel } : {}),
+      score,
+      tier,
+      creditProfile: householdProfileSummary || 'Perfil familiar registrado',
+      housingStatus: housingStatusSummary || 'Cualificación completada',
+      investmentPriority: selectedShortSummary,
+    };
+
+    onComplete(payload);
   };
 
   const handleSelectWhoCooks = (opt: WhoCooksOption) => {
@@ -313,7 +339,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       setGoldenTicketAction(opt.action);
       if (opt.action === 'cede') {
         setSelectedProductKeys([]);
-        setStage('us_credit');
+        completeQuiz('cede', []);
       } else {
         setStage('future_product');
       }
@@ -321,7 +347,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
   };
 
   const handleToggleProduct = (productKey: RoyalProductKey) => {
-    if (pickedId) return;
+    if (pickedId || completedRef.current) return;
     setSelectedProductKeys((prev) => {
       if (prev.includes(productKey)) {
         return prev.filter((item) => item !== productKey);
@@ -334,97 +360,12 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
   };
 
   const handleContinueFromProducts = () => {
-    if (pickedId || selectedProductKeys.length === 0) return;
-    setStage('us_credit');
-  };
-
-  const handleSelectUsCredit = (opt: UsCreditOption) => {
-    advanceWithDelay(opt.id, () => {
-      const cooksChoice = WHO_COOKS_OPTIONS.find((item) => item.value === whoCooks) ?? null;
-      const workChoice =
-        HOUSEHOLD_WORK_OPTIONS.find((item) => item.value === householdWorkStatus) ?? null;
-      const waterChoice = WATER_SOURCE_OPTIONS.find((item) => item.value === waterSource) ?? null;
-
-      const isCede = goldenTicketAction === 'cede';
-      const usesGoldenTicket = !isCede;
-
-      const selectedProducts = usesGoldenTicket
-        ? selectedProductKeys
-            .map((key) => FUTURE_PRODUCTS.find((item) => item.productKey === key))
-            .filter((item): item is ProductOptionItem => Boolean(item))
-            .slice(0, 2)
-        : [];
-
-      const goldenTicketArticles =
-        usesGoldenTicket && selectedProducts.length > 0
-          ? selectedProducts.map((item) => item.value)
-          : null;
-      const goldenTicketArticle =
-        goldenTicketArticles && goldenTicketArticles.length > 0
-          ? goldenTicketArticles.join(' + ')
-          : null;
-      const desiredProductLabel =
-        usesGoldenTicket && selectedProducts.length > 0
-          ? selectedProducts.map((item) => item.value).join(' + ')
-          : undefined;
-      const selectedShortSummary =
-        usesGoldenTicket && selectedProducts.length > 0
-          ? selectedProducts.map((item) => item.shortLabel).join(' + ')
-          : 'Compartir QR · Programa de Anfitrión';
-
-      const cooksPts = cooksChoice?.points ?? 20;
-      const workPts = workChoice?.points ?? 18;
-      const waterPts = waterChoice?.points ?? 20;
-      const ticketPts = isCede ? 12 : 20 + (selectedProducts.length >= 2 ? 10 : 5);
-      const rawEngagement = cooksPts + workPts + waterPts + ticketPts;
-      const engagementRatio = Math.min(1, Math.max(0, (rawEngagement - 65) / 45));
-
-      const score = Math.min(
-        opt.maxScore,
-        Math.max(
-          opt.minScore,
-          Math.round(opt.minScore + engagementRatio * (opt.maxScore - opt.minScore))
-        )
-      );
-
-      const creditProfileSummary = [
-        cooksChoice ? `Cocina: ${cooksChoice.shortLabel}` : null,
-        workChoice ? workChoice.label : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-
-      const housingStatusSummary = [
-        waterChoice ? `Agua: ${waterChoice.shortLabel}` : null,
-        isCede ? 'Cede Boleto Dorado (QR)' : 'Usa Boleto Dorado',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-
-      const payload: LeadQualification = {
-        whoCooks: whoCooks ?? null,
-        householdWorkStatus: householdWorkStatus ?? null,
-        waterSource: waterSource ?? null,
-        usesGoldenTicket,
-        cedeGoldenTicket: isCede,
-        goldenTicketArticles,
-        goldenTicketArticle,
-        ...(desiredProductLabel ? { desiredProduct: desiredProductLabel } : {}),
-        usCreditEstablished: opt.value,
-        usCreditLabel: opt.shortLabel,
-        score,
-        tier: opt.tier,
-        creditProfile: creditProfileSummary || 'Perfil familiar registrado',
-        housingStatus: housingStatusSummary || 'Cualificación completada',
-        investmentPriority: selectedShortSummary,
-      };
-
-      onComplete(payload);
-    });
+    if (pickedId || completedRef.current || selectedProductKeys.length === 0) return;
+    completeQuiz('use', selectedProductKeys);
   };
 
   const handleBack = () => {
-    if (pickedId) return;
+    if (pickedId || completedRef.current) return;
     if (stage === 'household_work') {
       setStage('who_cooks');
     } else if (stage === 'water_source') {
@@ -433,8 +374,6 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       setStage('water_source');
     } else if (stage === 'future_product') {
       setStage('golden_ticket');
-    } else if (stage === 'us_credit') {
-      setStage(goldenTicketAction === 'cede' ? 'golden_ticket' : 'future_product');
     }
   };
 
@@ -696,14 +635,13 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                 <span className="relative">Boleto Dorado VIP · Beneficio Exclusivo</span>
               </motion.div>
 
-              <h2 className="font-serif text-[19px] sm:text-[24px] font-semibold text-[#22150E] leading-snug break-words">
-                Si en un futuro usted tuviera la oportunidad de utilizar el bono especial: nuestro{' '}
-                <span className="gold-foil-text font-bold">Boleto Dorado</span>, ¿lo utilizaría con
-                algún producto de nuestro catálogo exclusivo o prefiere cederlo a un amigo o
-                familiar?
+              <h2 className="font-serif text-[20px] sm:text-[26px] font-semibold text-[#22150E] leading-snug break-words">
+                ¿Cómo deseas usar tu <span className="gold-foil-text font-bold">Boleto Dorado</span>?
               </h2>
-              <p className="mt-1.5 text-xs sm:text-sm text-[#5C4332]">
-                Elige cómo deseas activar tu Boleto Dorado hoy.
+              <p className="mt-1.5 text-xs sm:text-sm text-[#5C4332] leading-relaxed">
+                Si en un futuro tuviera la oportunidad de utilizar nuestro bono especial, ¿lo
+                utilizaría con algún producto de nuestro catálogo exclusivo o prefiere cederlo a un
+                amigo o familiar?
               </p>
 
               <div className="mt-4 sm:mt-5 space-y-3">
@@ -895,70 +833,10 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                   <span>
                     {selectedProductKeys.length === 0
                       ? 'Selecciona 1 o 2 productos para continuar'
-                      : selectedProductKeys.length === 1
-                        ? 'Continuar con 1 producto'
-                        : 'Continuar con 2 productos'}
+                      : 'Continuar y ver mi regalo'}
                   </span>
                   {selectedProductKeys.length > 0 && <ArrowRight className="h-4 w-4 shrink-0" />}
                 </motion.button>
-              </div>
-            </motion.div>
-          )}
-
-          {stage === 'us_credit' && (
-            <motion.div key="stage-us-credit" {...stageMotionProps} className="relative z-10">
-              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[#8C4A19] mb-2">
-                <CreditCard className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {goldenTicketAction === 'cede'
-                    ? 'Último paso · Para abrir tu Folleto Dorado'
-                    : 'Último paso · Para reclamar tu obsequio'}
-                </span>
-              </span>
-              <h2 className="font-serif text-[20px] sm:text-[26px] font-semibold text-[#22150E] leading-snug break-words">
-                ¿Has establecido historial de crédito en Estados Unidos?
-              </h2>
-              <p className="mt-1.5 text-xs sm:text-sm text-[#5C4332]">
-                Esta información es confidencial y nos ayuda a personalizar los beneficios disponibles
-                para ti.
-              </p>
-
-              <div className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3">
-                {US_CREDIT_OPTIONS.map((opt) => {
-                  const selected = pickedId === opt.id;
-                  return (
-                    <motion.button
-                      key={opt.id}
-                      type="button"
-                      whileHover={prefersReduced ? undefined : { y: -2 }}
-                      whileTap={prefersReduced ? undefined : { scale: 0.985 }}
-                      onClick={() => handleSelectUsCredit(opt)}
-                      className={`min-h-[58px] w-full rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                        selected
-                          ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
-                          : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug break-words">
-                          {opt.label}
-                        </p>
-                        <p className="mt-1 text-xs text-[#6E5341] leading-relaxed break-words">
-                          {opt.sublabel}
-                        </p>
-                      </div>
-                      <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-                          selected
-                            ? 'border-[#8C3318] bg-[#8C3318] text-white'
-                            : 'border-[#C6A787] bg-white'
-                        }`}
-                      >
-                        {selected && <Check className="h-3.5 w-3.5" />}
-                      </span>
-                    </motion.button>
-                  );
-                })}
               </div>
             </motion.div>
           )}

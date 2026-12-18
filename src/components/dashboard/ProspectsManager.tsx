@@ -64,6 +64,7 @@ import type {
   LeadQualification,
   LeadSourceType,
   ReferralPartner,
+  SelectedGiftSummary,
   TelemarketingRating,
   TimeSlot,
   UserAccount,
@@ -104,6 +105,15 @@ import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { EventsManagerModal } from './EventsManagerModal';
+import {
+  AssignedGiftsChipList,
+  GiftLightboxModal,
+  InteractiveGiftShowcasePicker,
+  formatLeadGiftNames,
+  getLeadGiftIds,
+  resolveLeadDisplayGifts,
+  toSelectedGiftSummaries,
+} from './InteractiveGiftShowcasePicker';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { SmartAddressInput } from './SmartAddressInput';
@@ -127,11 +137,15 @@ function sanitizeCsvCell(value: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-function buildLeadContactLinks(lead: Lead): { cleanTel: string; whatsappUrl?: string } {
+function buildLeadContactLinks(
+  lead: Lead,
+  catalogGifts: GiftItem[] = []
+): { cleanTel: string; whatsappUrl?: string } {
   const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+  const giftLabel = formatLeadGiftNames(lead, catalogGifts) || lead.giftName || 'regalo especial';
   const whatsappUrl = cleanTel
     ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
-        `Hola ${lead.name}, te saludo de Royal Prestige / Show de Cocina respecto a tu obsequio "${lead.giftName || 'regalo especial'}" (Número de orden ${lead.claimCode}).`
+        `Hola ${lead.name}, te saludo de Royal Prestige / Show de Cocina respecto a tu obsequio "${giftLabel}" (Número de orden ${lead.claimCode}).`
       )}`
     : undefined;
   return { cleanTel, whatsappUrl };
@@ -149,6 +163,8 @@ export interface ManualLeadCreatePayload {
   phone: string;
   address: string;
   giftId: string;
+  selectedGiftIds?: string[];
+  selectedGifts?: SelectedGiftSummary[];
   referrerId?: string | null;
   referralCode?: string | null;
   leaderAccountId?: string | null;
@@ -368,61 +384,6 @@ function isClientLead(lead: Lead): boolean | null {
   return null;
 }
 
-function inferUsCreditTierFromScore(score: number): 'yes' | 'building' | 'no' {
-  if (score >= 680) return 'yes';
-  if (score >= 580) return 'building';
-  return 'no';
-}
-
-function getUsCreditDisplay(lead: Lead): {
-  badgeLabel: string;
-  csvLabel: string;
-  className: string;
-} | null {
-  const q = lead.qualification;
-  const rawScore =
-    typeof q?.usCreditScore === 'number' &&
-    Number.isFinite(q.usCreditScore) &&
-    q.usCreditScore >= 300 &&
-    q.usCreditScore <= 850
-      ? Math.round(q.usCreditScore)
-      : null;
-  const scoreSuffix = rawScore !== null ? ` (${rawScore} pts)` : '';
-  const status =
-    q?.usCreditEstablished ??
-    (rawScore !== null ? inferUsCreditTierFromScore(rawScore) : null);
-  const rawLabel = q?.usCreditLabel?.trim() || '';
-  if (status === 'yes') {
-    return {
-      badgeLabel: `Crédito EE. UU.: Establecido${scoreSuffix}`,
-      csvLabel: `${rawLabel || 'Crédito establecido en EE. UU.'}${scoreSuffix}`,
-      className: 'bg-emerald-50 border-emerald-200 text-emerald-800',
-    };
-  }
-  if (status === 'building') {
-    return {
-      badgeLabel: `Crédito EE. UU.: En construcción${scoreSuffix}`,
-      csvLabel: `${rawLabel || 'Construyendo crédito en EE. UU.'}${scoreSuffix}`,
-      className: 'bg-amber-50 border-amber-200 text-amber-900',
-    };
-  }
-  if (status === 'no') {
-    return {
-      badgeLabel: `Crédito EE. UU.: Sin establecer${scoreSuffix}`,
-      csvLabel: `${rawLabel || 'Sin crédito establecido en EE. UU.'}${scoreSuffix}`,
-      className: 'bg-stone-100 border-stone-300 text-stone-700',
-    };
-  }
-  if (rawLabel) {
-    return {
-      badgeLabel: `${rawLabel}${scoreSuffix}`,
-      csvLabel: `${rawLabel}${scoreSuffix}`,
-      className: 'bg-[#FAF3E8] border-[#EAD9C2] text-[#4E382B]',
-    };
-  }
-  return null;
-}
-
 function TimeSlotSmallIcon({ slot }: { slot: TimeSlot }) {
   if (slot === 'manana') return <Sunrise className="h-3 w-3 shrink-0" />;
   if (slot === 'tarde') return <Sun className="h-3 w-3 shrink-0" />;
@@ -439,7 +400,6 @@ const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'orden', label: 'Órdenes' },
   { key: 'ambas', label: 'Demo + Orden' },
   { key: 'pending_verify', label: 'Por verificar' },
-  { key: 'vip', label: 'Buen Crédito (VIP)' },
   { key: 'client', label: 'Es cliente' },
   { key: 'non_client', label: 'No es cliente' },
   { key: 'called', label: 'Ya llamados' },
@@ -454,7 +414,6 @@ const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'orden', label: 'Orden' },
   { key: 'ambas', label: 'Demo + Orden' },
   { key: 'pending_verify', label: 'Pend. verificación' },
-  { key: 'vip', label: 'VIP' },
 ];
 
 function formatRelativeOrDate(iso: string): string {
@@ -596,11 +555,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualPhone, setManualPhone] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [manualAddressCoords, setManualAddressCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [manualGiftId, setManualGiftId] = useState(defaultGiftId);
+  const [manualSelectedGiftIds, setManualSelectedGiftIds] = useState<string[]>(() =>
+    defaultGiftId ? [defaultGiftId] : []
+  );
   // Optional Qualification fields
-  const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
-  const [manualUsCreditScore, setManualUsCreditScore] = useState('');
-  const [manualUsCreditPickedManually, setManualUsCreditPickedManually] = useState(false);
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [manualHouseholdWorkStatus, setManualHouseholdWorkStatus] =
     useState<HouseholdWorkStatus | null>(null);
@@ -694,9 +652,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   );
   const [editSourceType, setEditSourceType] = useState<LeadSourceType>('general');
   const [editEventId, setEditEventId] = useState('');
-  const [editUsCredit, setEditUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
-  const [editUsCreditScore, setEditUsCreditScore] = useState('');
-  const [editUsCreditPickedManually, setEditUsCreditPickedManually] = useState(false);
+  const [editSelectedGiftIds, setEditSelectedGiftIds] = useState<string[]>([]);
   const [editWhoCooks, setEditWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [editHouseholdWorkStatus, setEditHouseholdWorkStatus] =
     useState<HouseholdWorkStatus | null>(null);
@@ -715,6 +671,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [resetLeadSubmitting, setResetLeadSubmitting] = useState(false);
   const [resetLeadError, setResetLeadError] = useState<string | null>(null);
 
+  // Prospect card gift zoom presentation lightbox
+  const [cardGiftLightbox, setCardGiftLightbox] = useState<{
+    gifts: GiftItem[];
+    initialGiftId: string;
+    title: string;
+  } | null>(null);
+
   useEffect(() => {
     const busy =
       manualOpen ||
@@ -729,6 +692,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       editSubmitting ||
       Boolean(resettingLead) ||
       resetLeadSubmitting ||
+      Boolean(cardGiftLightbox) ||
       Boolean(updatingStatusLeadId) ||
       Boolean(verifyingLeadId) ||
       Boolean(savingOrderAmountId) ||
@@ -748,6 +712,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     editSubmitting,
     resettingLead,
     resetLeadSubmitting,
+    cardGiftLightbox,
     updatingStatusLeadId,
     verifyingLeadId,
     savingOrderAmountId,
@@ -1691,7 +1656,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   const editQualFilledCount = useMemo(() => {
     let count = 0;
-    if (editUsCredit || editUsCreditScore.trim()) count += 1;
     if (editWhoCooks) count += 1;
     if (editHouseholdWorkStatus) count += 1;
     if (editWaterSource) count += 1;
@@ -1699,8 +1663,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (editUsesGoldenTicket !== null) count += 1;
     return count;
   }, [
-    editUsCredit,
-    editUsCreditScore,
     editWhoCooks,
     editHouseholdWorkStatus,
     editWaterSource,
@@ -1727,19 +1689,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const openEditModal = (lead: Lead) => {
     if (!canEditLead(lead)) return;
     const q = lead.qualification;
-    const rawScore =
-      typeof q?.usCreditScore === 'number' &&
-      Number.isFinite(q.usCreditScore) &&
-      q.usCreditScore >= 300 &&
-      q.usCreditScore <= 850
-        ? String(Math.round(q.usCreditScore))
-        : '';
-    const initialCredit: 'yes' | 'building' | 'no' | null =
-      q?.usCreditEstablished === 'yes' ||
-      q?.usCreditEstablished === 'building' ||
-      q?.usCreditEstablished === 'no'
-        ? q.usCreditEstablished
-        : null;
     const initialGoldenArticles = resolveCanonicalGoldenArticles(q);
     const initialUsesGolden: boolean | null =
       typeof q?.usesGoldenTicket === 'boolean'
@@ -1757,9 +1706,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setEditAddressCoords(q?.addressCoords ?? null);
     setEditSourceType(initialSourceType);
     setEditEventId(initialSourceType === 'event' ? lead.eventId || '' : '');
-    setEditUsCredit(initialCredit);
-    setEditUsCreditScore(rawScore);
-    setEditUsCreditPickedManually(Boolean(initialCredit));
+    setEditSelectedGiftIds(getLeadGiftIds(lead));
     setEditWhoCooks(q?.whoCooks ?? null);
     setEditHouseholdWorkStatus(
       q?.householdWorkStatus === 'ambos' || q?.householdWorkStatus === 'uno_solo'
@@ -1809,30 +1756,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       return;
     }
 
-    const trimmedCreditScore = editUsCreditScore.trim();
-    let parsedUsCreditScore: number | null = null;
-    if (trimmedCreditScore !== '') {
-      const numericScore = Number(trimmedCreditScore);
-      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
-        setEditError(
-          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
-        );
-        return;
-      }
-      parsedUsCreditScore = numericScore;
-    }
-
     const resolvedGoldenArticles =
       editUsesGoldenTicket === true ? editGoldenArticles.slice(0, 2) : [];
-    const effectiveUsCredit =
-      editUsCredit ??
-      (parsedUsCreditScore !== null ? inferUsCreditTierFromScore(parsedUsCreditScore) : null);
+
+    // Resolve selected gifts (supports both active catalog gifts and any archived gift still assigned to this lead)
+    const leadFallbackGifts = resolveLeadDisplayGifts(editingLead, gifts);
+    const mergedGiftCatalog = [
+      ...gifts,
+      ...leadFallbackGifts.filter((fg) => !gifts.some((g) => g.id === fg.id)),
+    ];
+    const cleanEditGiftIds = Array.from(
+      new Set(editSelectedGiftIds.map((id) => id.trim()).filter(Boolean))
+    );
+    const editSelectedGifts = toSelectedGiftSummaries(cleanEditGiftIds, mergedGiftCatalog);
 
     const payload: EditLeadDetailsPayload = {
       name: trimmedName,
       phone: trimmedPhone,
       address: trimmedAddress,
       notes: trimmedNotes,
+      giftId: cleanEditGiftIds[0] || null,
+      selectedGiftIds: cleanEditGiftIds,
+      selectedGifts: editSelectedGifts,
       leadSourceType: editSourceType,
       eventId: editSourceType === 'event' ? editEventId || null : null,
       qualification: {
@@ -1840,8 +1785,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         householdWorkStatus: editHouseholdWorkStatus,
         waterSource: editWaterSource,
         preferredTimeSlot: editPreferredSlot,
-        usCreditEstablished: effectiveUsCredit,
-        usCreditScore: parsedUsCreditScore,
         usesGoldenTicket: editUsesGoldenTicket,
         goldenTicketArticles:
           editUsesGoldenTicket === true && resolvedGoldenArticles.length > 0
@@ -1912,19 +1855,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     ],
     [modalActiveEvents]
   );
-
-  const manualGiftSelectOptions = useMemo<DsbSelectOption[]>(() => {
-    if (gifts.length === 0) {
-      return [{ value: '', label: 'Sin regalo asignado' }];
-    }
-    return [
-      ...gifts.map((g) => ({
-        value: g.id,
-        label: `${g.name}${g.active ? '' : ' (Inactivo)'}`,
-      })),
-      { value: '', label: 'Sin regalo asignado' },
-    ];
-  }, [gifts]);
 
   // Reset cascading selections if current value no longer belongs
   useEffect(() => {
@@ -2045,18 +1975,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       const claimLower = (lead.claimCode || '').toLowerCase();
       const claimDigits = claimLower.replace(/^otn-/, '');
       const refInfo = resolveLeadReferral(lead);
-      const usCreditInfo = getUsCreditDisplay(lead);
       const reposoReasonLower = getLeadReposoReason(lead).toLowerCase();
+      const allGiftNamesLower = formatLeadGiftNames(lead, gifts).toLowerCase();
       const goldenArticlesLower = (
         Array.isArray(lead.qualification?.goldenTicketArticles) &&
         lead.qualification.goldenTicketArticles.length > 0
           ? lead.qualification.goldenTicketArticles.join(' ')
           : lead.qualification?.goldenTicketArticle || ''
       ).toLowerCase();
-      const creditScoreStr =
-        typeof lead.qualification?.usCreditScore === 'number'
-          ? String(lead.qualification.usCreditScore)
-          : '';
       const tmNoteLower = (
         lead.telemarketingNote ||
         lead.qualification?.telemarketingNote ||
@@ -2069,18 +1995,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         (lead.eventName || '').toLowerCase().includes(q) ||
         claimLower.includes(rawCodeQuery) ||
         claimDigits.includes(rawCodeQuery) ||
+        allGiftNamesLower.includes(q) ||
         (lead.giftName || '').toLowerCase().includes(q) ||
         (refInfo?.code || '').toLowerCase().includes(q) ||
         (refInfo?.name || '').toLowerCase().includes(q) ||
-        (lead.qualification?.usCreditLabel || '').toLowerCase().includes(q) ||
-        (usCreditInfo?.badgeLabel || '').toLowerCase().includes(q) ||
-        creditScoreStr.includes(q) ||
         goldenArticlesLower.includes(q) ||
         reposoReasonLower.includes(q) ||
         tmNoteLower.includes(q)
       );
     });
-  }, [leads, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor]);
+  }, [leads, gifts, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -2477,7 +2401,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'FranjaCita',
       'HoraCita',
       'EnCaliente',
-      'Regalo',
+      'Regalos',
       'Codigo',
       'Calificacion',
       'CalificacionTM',
@@ -2489,8 +2413,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'TomaDecisiones',
       'BoletoDorado',
       'ArticuloBoletoDorado',
-      'CreditoEEUU',
-      'PuntajeCreditoEEUU',
       'EstadoMarca',
       'Llamado',
       'MotivoReposo',
@@ -2507,9 +2429,19 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     ];
     const rows = filteredLeads.map((l) => {
       const refInfo = resolveLeadReferral(l);
-      const usCreditInfo = getUsCreditDisplay(l);
       const goldenExport = resolveCanonicalGoldenArticles(l.qualification).join(' + ');
       const reposoReasonExport = getLeadReposoReason(l);
+      const allGiftsExport = formatLeadGiftNames(l, gifts);
+      const brandParts: string[] = [];
+      if (typeof l.qualification?.isClient === 'boolean') {
+        brandParts.push(l.qualification.isClient ? 'Es cliente' : 'No es cliente');
+      }
+      if (typeof l.qualification?.knowsBrand === 'boolean') {
+        brandParts.push(
+          l.qualification.knowsBrand ? 'Conoce Royal Prestige' : 'No conocía la marca'
+        );
+      }
+      const brandExport = brandParts.join(' · ');
       const rawPriority = l.priorityLevel ?? l.qualification?.priorityLevel ?? null;
       const priorityExport =
         rawPriority === 1 || String(rawPriority) === '1'
@@ -2549,7 +2481,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         formatTimeSlot(l.appointmentSlot),
         formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime),
         Boolean(l.scheduledInHot || l.qualification?.scheduledInHot) ? 'Si' : 'No',
-        l.giftName || '',
+        allGiftsExport,
         l.claimCode || '',
         l.qualification?.tier || '',
         tmRatingExport,
@@ -2565,9 +2497,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             ? 'No'
             : '',
         goldenExport,
-        usCreditInfo?.csvLabel || '',
-        l.qualification?.usCreditScore ?? '',
-        l.qualification?.creditProfile || '',
+        brandExport,
         l.called ? 'Si' : 'No',
         reposoReasonExport,
         tmNoteExport,
@@ -2691,10 +2621,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualPhone('');
     setManualAddress('');
     setManualAddressCoords(null);
-    setManualGiftId(defaultGiftId);
-    setManualUsCredit(null);
-    setManualUsCreditScore('');
-    setManualUsCreditPickedManually(false);
+    setManualSelectedGiftIds(defaultGiftId ? [defaultGiftId] : []);
     setManualWhoCooks(null);
     setManualHouseholdWorkStatus(null);
     setManualWaterSource(null);
@@ -2795,56 +2722,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       resolvedReferralCode =
         (vendedorPartner ? normalizeCode(vendedorPartner.code) : '') || vendedorTagNorm || null;
     }
-    const resolvedGiftId =
-      manualGiftId && gifts.some((g) => g.id === manualGiftId)
-        ? manualGiftId
-        : defaultGiftId;
-
-    const trimmedCreditScore = manualUsCreditScore.trim();
-    let parsedUsCreditScore: number | null = null;
-    if (trimmedCreditScore !== '') {
-      const numericScore = Number(trimmedCreditScore);
-      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
-        setManualError(
-          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
-        );
-        return;
-      }
-      parsedUsCreditScore = numericScore;
-    }
+    const validGiftIds = Array.from(
+      new Set(manualSelectedGiftIds.filter((id) => gifts.some((g) => g.id === id)))
+    );
+    const resolvedSelectedGifts = toSelectedGiftSummaries(validGiftIds, gifts);
+    const resolvedGiftId = validGiftIds[0] || '';
 
     const resolvedGoldenArticles =
       manualUsesGoldenTicket === true ? manualGoldenArticles.slice(0, 2) : [];
     const resolvedGoldenArticle =
       resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles.join(' + ') : null;
-
-    const effectiveUsCredit =
-      manualUsCredit ??
-      (parsedUsCreditScore !== null ? inferUsCreditTierFromScore(parsedUsCreditScore) : null);
-
-    const creditMeta =
-      effectiveUsCredit === 'yes'
-        ? {
-            usCreditEstablished: 'yes' as const,
-            usCreditLabel: 'Sí, crédito establecido en EE. UU.',
-            tier: 'alto' as const,
-            score: 90,
-          }
-        : effectiveUsCredit === 'building'
-          ? {
-              usCreditEstablished: 'building' as const,
-              usCreditLabel: 'En proceso de construir crédito',
-              tier: 'medio' as const,
-              score: 62,
-            }
-          : effectiveUsCredit === 'no'
-            ? {
-                usCreditEstablished: 'no' as const,
-                usCreditLabel: 'Sin historial de crédito en EE. UU.',
-                tier: 'basico' as const,
-                score: 30,
-              }
-            : null;
 
     const hasAnyQualField =
       manualWhoCooks !== null ||
@@ -2853,8 +2740,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       manualPreferredSlot !== null ||
       manualUsesGoldenTicket !== null ||
       resolvedGoldenArticles.length > 0 ||
-      parsedUsCreditScore !== null ||
-      creditMeta !== null ||
       manualAddressCoords !== null;
 
     const qualificationPayload: Partial<LeadQualification> | null = hasAnyQualField
@@ -2866,8 +2751,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           usesGoldenTicket: manualUsesGoldenTicket,
           goldenTicketArticles: resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles : null,
           goldenTicketArticle: resolvedGoldenArticle,
-          ...(parsedUsCreditScore !== null ? { usCreditScore: parsedUsCreditScore } : {}),
-          ...(creditMeta ?? {}),
           ...(manualAddressCoords ? { addressCoords: manualAddressCoords } : {}),
         }
       : null;
@@ -2885,6 +2768,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         phone: manualPhone.trim(),
         address: manualAddress.trim(),
         giftId: resolvedGiftId,
+        selectedGiftIds: validGiftIds,
+        selectedGifts: resolvedSelectedGifts,
         referrerId: resolvedReferrerId,
         referralCode: resolvedReferralCode,
         ...(isAiManager && manualLeaderId ? { leaderAccountId: manualLeaderId } : {}),
@@ -3272,7 +3157,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             </div>
           ) : (
             paginatedLeads.map((lead) => {
-              const matchedGift = gifts.find((g) => g.id === lead.giftId);
+              const displayGifts = resolveLeadDisplayGifts(lead, gifts);
+              const matchedGift = displayGifts[0] || gifts.find((g) => g.id === lead.giftId);
               const referralSource = resolveLeadReferral(lead);
               const showLockHint = lockedHintId === lead.id;
               const notesOpen = expandedNotesId === lead.id;
@@ -3308,7 +3194,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 lead.orderAmount !== null &&
                 lead.orderAmount !== undefined;
               const isSavingAmountThis = savingOrderAmountId === lead.id;
-              const { cleanTel, whatsappUrl } = buildLeadContactLinks(lead);
+              const { cleanTel, whatsappUrl } = buildLeadContactLinks(lead, gifts);
               const isCompactCollapsed = viewMode === 'compact' && !expandedCompactIds[lead.id];
               const rawLeadPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
               const leadPriority: 1 | 2 | null =
@@ -3746,6 +3632,23 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             </span>
                           )}
                         </button>
+
+                        {displayGifts.length > 0 && (
+                          <div className="pt-1">
+                            <AssignedGiftsChipList
+                              lead={lead}
+                              catalogGifts={gifts}
+                              compact
+                              onOpenGift={(leadGifts, initialGiftId) =>
+                                setCardGiftLightbox({
+                                  gifts: leadGifts,
+                                  initialGiftId,
+                                  title: `Obsequio${leadGifts.length > 1 ? 's' : ''} de ${lead.name}`,
+                                })
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Right / Bottom Action Strip: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden) + Verify + Admin */}
@@ -4078,8 +3981,30 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-2 sm:gap-4 min-w-0">
                     {/* Left: Person, Gift, Badges & Actions */}
                     <div className="flex items-start gap-2 sm:gap-3.5 min-w-0 flex-1">
-                      <div
-                        className={`flex h-8 w-8 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border ${
+                      <button
+                        type="button"
+                        disabled={displayGifts.length === 0}
+                        onClick={() => {
+                          if (displayGifts.length === 0) return;
+                          setCardGiftLightbox({
+                            gifts: displayGifts,
+                            initialGiftId: displayGifts[0].id,
+                            title: `Obsequio${displayGifts.length > 1 ? 's' : ''} de ${lead.name}`,
+                          });
+                        }}
+                        title={
+                          displayGifts.length > 0
+                            ? `Ampliar obsequio${displayGifts.length > 1 ? 's' : ''}`
+                            : 'Sin regalo asignado'
+                        }
+                        aria-label={
+                          displayGifts.length > 0
+                            ? `Ampliar obsequio de ${lead.name}`
+                            : 'Sin regalo asignado'
+                        }
+                        className={`relative flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border transition-transform ${
+                          displayGifts.length > 0 ? 'cursor-pointer hover:scale-105' : 'cursor-default'
+                        } ${
                           isFinalStage
                             ? 'bg-stone-100 border-stone-200 opacity-75'
                             : 'bg-[#FAF3E8] border-[#E6D5BF]'
@@ -4091,7 +4016,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           accentColor={matchedGift?.accentColor || '#C88A2B'}
                           size={28}
                         />
-                      </div>
+                        {displayGifts.length > 1 && (
+                          <span
+                            data-preserve-surface="true"
+                            className="absolute -top-1.5 -right-1.5 inline-flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-gradient-to-r from-[#8B0018] to-[#C88A2B] border border-[#FDE68A]/80 px-1 text-[9px] font-extrabold text-white shadow tabular-nums"
+                          >
+                            {displayGifts.length}
+                          </span>
+                        )}
+                      </button>
 
                       <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
                         {/* Header row: Name + status badge + mobile 1-tap circular contact icons */}
@@ -4247,18 +4180,16 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 }`}
                               >
                                 {(() => {
-                                  const scoreLabel =
-                                    typeof lead.qualification.usCreditScore === 'number' &&
-                                    Number.isFinite(lead.qualification.usCreditScore) &&
-                                    lead.qualification.usCreditScore >= 300 &&
-                                    lead.qualification.usCreditScore <= 850
-                                      ? `${Math.round(lead.qualification.usCreditScore)} pts crédito`
-                                      : `${lead.qualification.score} pts`;
+                                  const scorePart =
+                                    typeof lead.qualification.score === 'number' &&
+                                    Number.isFinite(lead.qualification.score)
+                                      ? ` (${Math.round(lead.qualification.score)} pts)`
+                                      : '';
                                   if (lead.qualification.tier === 'alto') {
                                     return (
                                       <>
                                         <FireVipIcon className="h-3.5 w-3.5 shrink-0" />
-                                        <span>Buen Crédito · Alto Potencial ({scoreLabel})</span>
+                                        <span>Alto Potencial{scorePart}</span>
                                       </>
                                     );
                                   }
@@ -4266,14 +4197,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     return (
                                       <>
                                         <SparkleStarIcon className="h-3.5 w-3.5 shrink-0" />
-                                        <span>Crédito Calificable ({scoreLabel})</span>
+                                        <span>Potencial Medio{scorePart}</span>
                                       </>
                                     );
                                   }
                                   return (
                                     <>
                                       <SeedlingPotentialIcon className="h-3.5 w-3.5 shrink-0" />
-                                      <span>Potencial Básico ({scoreLabel})</span>
+                                      <span>Potencial Básico{scorePart}</span>
                                     </>
                                   );
                                 })()}
@@ -4289,12 +4220,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             {lead.phone}
                           </span>
                           <span className="text-[#C8B29A]">·</span>
-                          <span className="font-semibold text-[#8C3318] min-w-0 break-words">
-                            Regalo: {lead.giftName || 'Sin regalo'}
-                          </span>
-                          <span className="text-[#C8B29A]">·</span>
                           <span>{formatRelativeOrDate(lead.createdAt)}</span>
+                          {displayGifts.length === 0 && (
+                            <>
+                              <span className="text-[#C8B29A]">·</span>
+                              <span className="font-semibold text-[#8C3318]">Sin regalo</span>
+                            </>
+                          )}
                         </div>
+
+                        {displayGifts.length > 0 && (
+                          <AssignedGiftsChipList
+                            lead={lead}
+                            catalogGifts={gifts}
+                            onOpenGift={(leadGifts, initialGiftId) =>
+                              setCardGiftLightbox({
+                                gifts: leadGifts,
+                                initialGiftId,
+                                title: `Obsequio${leadGifts.length > 1 ? 's' : ''} de ${lead.name}`,
+                              })
+                            }
+                          />
+                        )}
 
                         {lead.address && (
                           <div className="flex items-start gap-1.5 text-[11px] sm:text-xs text-[#5C4332] min-w-0 max-w-full">
@@ -5499,45 +5446,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 />
               </div>
 
-              <div className={`grid grid-cols-1 ${isVendedor ? 'sm:grid-cols-2' : ''} gap-3`}>
+              {isVendedor && (
                 <div className="min-w-0">
                   <label
-                    htmlFor="manual-gift-select"
+                    htmlFor="manual-vendedor-embajador-select"
                     className="block text-xs font-semibold text-[#594133] mb-1"
                   >
-                    Regalo asignado
+                    Embajador (opcional)
                   </label>
                   <DsbSelect
-                    id="manual-gift-select"
-                    value={manualGiftId}
-                    onChange={setManualGiftId}
-                    options={manualGiftSelectOptions}
-                    placeholder="Sin regalo asignado"
-                    ariaLabel="Regalo asignado"
-                    searchable={gifts.length > 6}
+                    id="manual-vendedor-embajador-select"
+                    value={manualEmbajadorId}
+                    onChange={setManualEmbajadorId}
+                    options={manualEmbajadorSelectOptions}
+                    ariaLabel="Embajador asignado"
+                    searchable={cascadingEmbajadores.length > 5}
                     size="md"
                   />
                 </div>
+              )}
 
-                {isVendedor && (
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="manual-vendedor-embajador-select"
-                      className="block text-xs font-semibold text-[#594133] mb-1"
-                    >
-                      Embajador (opcional)
-                    </label>
-                    <DsbSelect
-                      id="manual-vendedor-embajador-select"
-                      value={manualEmbajadorId}
-                      onChange={setManualEmbajadorId}
-                      options={manualEmbajadorSelectOptions}
-                      ariaLabel="Embajador asignado"
-                      searchable={cascadingEmbajadores.length > 5}
-                      size="md"
-                    />
-                  </div>
-                )}
+              {/* Interactive Multi-Gift Showcase Picker */}
+              <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3 sm:p-3.5 min-w-0">
+                <InteractiveGiftShowcasePicker
+                  gifts={gifts}
+                  selectedIds={manualSelectedGiftIds}
+                  onChange={setManualSelectedGiftIds}
+                  disabled={manualSubmitting}
+                  label="Regalos asignados"
+                />
               </div>
 
               {/* 3. Cualificación Opcional */}
@@ -5550,138 +5487,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <span className="rounded-full bg-white/80 border border-[#DFCBB3] px-2 py-0.5 text-[10px] font-bold text-[#7B5D4A]">
                     Opcional
                   </span>
-                </div>
-
-                {/* Historial de crédito en EE. UU. (Potencial) */}
-                <div className="space-y-2">
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                    Historial de crédito en EE. UU. (Potencial)
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        {
-                          value: 'yes' as const,
-                          label: 'Sí · Buen Crédito (Alto / VIP)',
-                          activeClass:
-                            'bg-emerald-600 text-white border-emerald-500 shadow-xs',
-                        },
-                        {
-                          value: 'building' as const,
-                          label: 'En proceso / Construyendo (Medio)',
-                          activeClass:
-                            'bg-amber-500 text-white border-amber-400 shadow-xs',
-                        },
-                        {
-                          value: 'no' as const,
-                          label: 'Sin historial aún (Básico)',
-                          activeClass:
-                            'bg-slate-600 text-white border-slate-500 shadow-xs',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = manualUsCredit === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            if (active) {
-                              setManualUsCredit(null);
-                              setManualUsCreditPickedManually(false);
-                            } else {
-                              setManualUsCredit(opt.value);
-                              setManualUsCreditPickedManually(true);
-                            }
-                          }}
-                          data-preserve-surface={active ? 'true' : undefined}
-                          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                            active
-                              ? opt.activeClass
-                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Optional US Credit Score Numeric Input (300–850) */}
-                  <div className="pt-0.5 space-y-1">
-                    <label
-                      htmlFor="manual-us-credit-score"
-                      className="block text-[11px] font-semibold text-[#594133]"
-                    >
-                      Puntaje de crédito EE. UU. (opcional, 300–850)
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        id="manual-us-credit-score"
-                        type="number"
-                        inputMode="numeric"
-                        min={300}
-                        max={850}
-                        step={1}
-                        value={manualUsCreditScore}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
-                          setManualUsCreditScore(raw);
-                          setManualError(null);
-                          if (!raw) {
-                            if (!manualUsCreditPickedManually) {
-                              setManualUsCredit(null);
-                            }
-                            return;
-                          }
-                          const parsed = Number(raw);
-                          if (
-                            Number.isInteger(parsed) &&
-                            parsed >= 300 &&
-                            parsed <= 850 &&
-                            !manualUsCreditPickedManually
-                          ) {
-                            setManualUsCredit(inferUsCreditTierFromScore(parsed));
-                          }
-                        }}
-                        placeholder="Ej. 720"
-                        className="w-32 sm:w-36 min-h-[38px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 font-mono text-base sm:text-xs font-bold text-[#22150E] placeholder:font-sans placeholder:font-normal placeholder:text-[#9A806E] tabular-nums focus:border-[#B84A27] focus:outline-none"
-                      />
-                      {(() => {
-                        const trimmed = manualUsCreditScore.trim();
-                        if (!trimmed) return null;
-                        const num = Number(trimmed);
-                        if (!Number.isInteger(num) || num < 300 || num > 850) {
-                          return (
-                            <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
-                              Rango válido: 300–850
-                            </span>
-                          );
-                        }
-                        if (num >= 680) {
-                          return (
-                            <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
-                              {num} pts · Alto potencial (VIP)
-                            </span>
-                          );
-                        }
-                        if (num >= 580) {
-                          return (
-                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
-                              {num} pts · Potencial medio
-                            </span>
-                          );
-                        }
-                        return (
-                          <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                            {num} pts · Básico
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  </div>
                 </div>
 
                 {/* 1. ¿Quién cocina en su casa: usted, su esposo/a o ambos? */}
@@ -7199,6 +7004,25 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </AnimatePresence>
                     </div>
 
+                    {/* 2b. Regalos asignados (Multi-selección interactiva + Presentación) */}
+                    <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3 sm:p-3.5 min-w-0">
+                      <InteractiveGiftShowcasePicker
+                        gifts={(() => {
+                          const leadGifts = editingLead
+                            ? resolveLeadDisplayGifts(editingLead, gifts)
+                            : [];
+                          return [
+                            ...gifts,
+                            ...leadGifts.filter((fg) => !gifts.some((g) => g.id === fg.id)),
+                          ];
+                        })()}
+                        selectedIds={editSelectedGiftIds}
+                        onChange={setEditSelectedGiftIds}
+                        disabled={editSubmitting}
+                        label="Regalos asignados"
+                      />
+                    </div>
+
                     {/* 3. Cualificación Opcional (collapsible) */}
                     <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3.5 space-y-3">
                       <button
@@ -7361,139 +7185,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       </button>
                                     );
                                   })}
-                                </div>
-                              </div>
-
-                              {/* Crédito en EE. UU. */}
-                              <div className="space-y-2">
-                                <span className="flex items-center gap-1 text-[11px] font-semibold text-[#594133]">
-                                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                                  Crédito en EE. UU.
-                                </span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {(
-                                    [
-                                      {
-                                        value: 'yes' as const,
-                                        label: 'Sí · Establecido (VIP)',
-                                        activeClass:
-                                          'bg-emerald-600 text-white border-emerald-500 shadow-xs',
-                                      },
-                                      {
-                                        value: 'building' as const,
-                                        label: 'En construcción (Medio)',
-                                        activeClass:
-                                          'bg-amber-500 text-white border-amber-400 shadow-xs',
-                                      },
-                                      {
-                                        value: 'no' as const,
-                                        label: 'No / Sin historial (Básico)',
-                                        activeClass:
-                                          'bg-slate-600 text-white border-slate-500 shadow-xs',
-                                      },
-                                    ] as const
-                                  ).map((opt) => {
-                                    const active = editUsCredit === opt.value;
-                                    return (
-                                      <button
-                                        key={opt.value}
-                                        type="button"
-                                        disabled={editSubmitting}
-                                        aria-pressed={active}
-                                        onClick={() => {
-                                          if (active) {
-                                            setEditUsCredit(null);
-                                            setEditUsCreditPickedManually(false);
-                                          } else {
-                                            setEditUsCredit(opt.value);
-                                            setEditUsCreditPickedManually(true);
-                                          }
-                                        }}
-                                        data-preserve-surface={active ? 'true' : undefined}
-                                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
-                                          active
-                                            ? opt.activeClass
-                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
-                                        }`}
-                                      >
-                                        {opt.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-
-                                <div className="pt-0.5 space-y-1">
-                                  <label
-                                    htmlFor="edit-us-credit-score"
-                                    className="block text-[11px] font-semibold text-[#594133]"
-                                  >
-                                    Puntaje de crédito EE. UU. (opcional, 300–850)
-                                  </label>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <input
-                                      id="edit-us-credit-score"
-                                      type="number"
-                                      inputMode="numeric"
-                                      min={300}
-                                      max={850}
-                                      step={1}
-                                      disabled={editSubmitting}
-                                      value={editUsCreditScore}
-                                      onChange={(e) => {
-                                        const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
-                                        setEditUsCreditScore(raw);
-                                        setEditError(null);
-                                        if (!raw) {
-                                          if (!editUsCreditPickedManually) {
-                                            setEditUsCredit(null);
-                                          }
-                                          return;
-                                        }
-                                        const parsed = Number(raw);
-                                        if (
-                                          Number.isInteger(parsed) &&
-                                          parsed >= 300 &&
-                                          parsed <= 850 &&
-                                          !editUsCreditPickedManually
-                                        ) {
-                                          setEditUsCredit(inferUsCreditTierFromScore(parsed));
-                                        }
-                                      }}
-                                      placeholder="Ej. 720"
-                                      className="w-32 sm:w-36 min-h-[38px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 font-mono text-base sm:text-xs font-bold text-[#22150E] placeholder:font-sans placeholder:font-normal placeholder:text-[#9A806E] tabular-nums focus:border-[#B84A27] focus:outline-none disabled:opacity-60"
-                                    />
-                                    {(() => {
-                                      const trimmed = editUsCreditScore.trim();
-                                      if (!trimmed) return null;
-                                      const num = Number(trimmed);
-                                      if (!Number.isInteger(num) || num < 300 || num > 850) {
-                                        return (
-                                          <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
-                                            Rango válido: 300–850
-                                          </span>
-                                        );
-                                      }
-                                      if (num >= 680) {
-                                        return (
-                                          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
-                                            {num} pts · Alto potencial (VIP)
-                                          </span>
-                                        );
-                                      }
-                                      if (num >= 580) {
-                                        return (
-                                          <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
-                                            {num} pts · Potencial medio
-                                          </span>
-                                        );
-                                      }
-                                      return (
-                                        <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                                          {num} pts · Básico
-                                        </span>
-                                      );
-                                    })()}
-                                  </div>
                                 </div>
                               </div>
 
@@ -7894,6 +7585,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           onDeleteEvent={onDeleteEvent}
         />
       )}
+
+      <GiftLightboxModal
+        open={Boolean(cardGiftLightbox)}
+        gifts={cardGiftLightbox?.gifts ?? []}
+        initialGiftId={cardGiftLightbox?.initialGiftId ?? null}
+        title={cardGiftLightbox?.title}
+        onClose={() => setCardGiftLightbox(null)}
+      />
     </>
   );
 };

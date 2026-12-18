@@ -232,7 +232,9 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
         const preservedCaptureChannel =
           currentLead.captureChannel ??
           currentLead.qualification?.captureChannel ??
-          (currentLead.referralCode || capturedReferralCode ? 'qr' : null);
+          (currentLead.referralCode || capturedReferralCode || activeReferralPartner?.code
+            ? 'qr'
+            : null);
         const mergedQualification: LeadQualification = {
           ...qualification,
           ...(preservedAddressCoords ? { addressCoords: preservedAddressCoords } : {}),

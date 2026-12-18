@@ -2342,6 +2342,127 @@ function sanitizeCaptureChannel(raw) {
   return VALID_CAPTURE_CHANNELS.has(val) ? val : null;
 }
 
+const MAX_SELECTED_GIFTS = 10;
+
+function sanitizeSelectedGifts(rawGifts, storeGifts = []) {
+  if (!Array.isArray(rawGifts) || rawGifts.length === 0) return [];
+  const giftById = new Map();
+  if (Array.isArray(storeGifts)) {
+    for (const g of storeGifts) {
+      if (g && typeof g === 'object' && typeof g.id === 'string' && g.id.trim()) {
+        const key = g.id.trim();
+        if (!giftById.has(key) || g.active !== false) {
+          giftById.set(key, g);
+        }
+      }
+    }
+  }
+  const seen = new Set();
+  const result = [];
+  for (const item of rawGifts) {
+    if (result.length >= MAX_SELECTED_GIFTS) break;
+    if (typeof item === 'string') {
+      const id = item.trim().slice(0, 120);
+      if (!id || seen.has(id)) continue;
+      const matched = giftById.get(id);
+      if (!matched) continue;
+      const name =
+        typeof matched.name === 'string' && matched.name.trim()
+          ? matched.name.trim().slice(0, 160)
+          : '';
+      if (!name) continue;
+      const visualKey = VALID_VISUAL_KEYS.has(matched.visualKey) ? matched.visualKey : 'cutlery';
+      const subtitle =
+        typeof matched.subtitle === 'string' ? matched.subtitle.trim().slice(0, 200) : '';
+      const imgCheck = sanitizeGiftImageUrl(matched.customImageUrl);
+      const customImageUrl = imgCheck.ok && imgCheck.value ? imgCheck.value : null;
+      seen.add(id);
+      result.push({ id, name, visualKey, subtitle, customImageUrl });
+      continue;
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim().slice(0, 120) : '';
+    if (!id || seen.has(id)) continue;
+    const matched = giftById.get(id) || null;
+    const rawName =
+      matched && typeof matched.name === 'string' && matched.name.trim()
+        ? matched.name
+        : typeof item.name === 'string'
+          ? item.name
+          : '';
+    const name = rawName.trim().slice(0, 160);
+    if (!name) continue;
+    const visualKey =
+      matched && VALID_VISUAL_KEYS.has(matched.visualKey)
+        ? matched.visualKey
+        : typeof item.visualKey === 'string' && VALID_VISUAL_KEYS.has(item.visualKey)
+          ? item.visualKey
+          : 'cutlery';
+    const rawSubtitle =
+      matched && typeof matched.subtitle === 'string'
+        ? matched.subtitle
+        : typeof item.subtitle === 'string'
+          ? item.subtitle
+          : '';
+    const subtitle = rawSubtitle.trim().slice(0, 200);
+    const rawImg = matched ? matched.customImageUrl : item.customImageUrl;
+    const imgCheck = sanitizeGiftImageUrl(rawImg);
+    const customImageUrl = imgCheck.ok && imgCheck.value ? imgCheck.value : null;
+    seen.add(id);
+    result.push({ id, name, visualKey, subtitle, customImageUrl });
+  }
+  return result;
+}
+
+function resolveSelectedGiftsFromPayload(
+  { selectedGiftIds, selectedGifts, qualificationSelectedGifts } = {},
+  storeGifts = []
+) {
+  const fallbackById = new Map();
+  const fallbackSources = [
+    ...(Array.isArray(selectedGifts) ? selectedGifts : []),
+    ...(Array.isArray(qualificationSelectedGifts) ? qualificationSelectedGifts : []),
+  ];
+  for (const item of fallbackSources) {
+    if (item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string') {
+      const id = item.id.trim();
+      if (id && !fallbackById.has(id)) {
+        fallbackById.set(id, item);
+      }
+    }
+  }
+
+  if (Array.isArray(selectedGiftIds)) {
+    const storeIds = new Set(
+      Array.isArray(storeGifts)
+        ? storeGifts
+            .filter((g) => g && typeof g.id === 'string' && g.id.trim())
+            .map((g) => g.id.trim())
+        : []
+    );
+    const mergedInputs = selectedGiftIds.map((rawId) => {
+      if (typeof rawId === 'string') {
+        const trimmed = rawId.trim();
+        if (storeIds.has(trimmed)) return trimmed;
+        if (fallbackById.has(trimmed)) return fallbackById.get(trimmed);
+        return trimmed;
+      }
+      return rawId;
+    });
+    return sanitizeSelectedGifts(mergedInputs, storeGifts);
+  }
+
+  if (Array.isArray(selectedGifts)) {
+    return sanitizeSelectedGifts(selectedGifts, storeGifts);
+  }
+
+  if (Array.isArray(qualificationSelectedGifts)) {
+    return sanitizeSelectedGifts(qualificationSelectedGifts, storeGifts);
+  }
+
+  return [];
+}
+
 function applyLeadMetaToQualification(next, meta = {}) {
   const keys = [
     'priorityLevel',
@@ -2353,6 +2474,7 @@ function applyLeadMetaToQualification(next, meta = {}) {
     'telemarketingNoteAt',
     'captureChannel',
     'googleCalendarEventId',
+    'selectedGifts',
   ];
   const hasAny = keys.some((k) => Object.prototype.hasOwnProperty.call(meta, k));
   if (!hasAny) return;
@@ -2553,6 +2675,16 @@ function sanitizeQualification(raw) {
   if (hasOwn('scheduledInHot') && raw.scheduledInHot !== undefined) {
     cleaned.scheduledInHot = Boolean(raw.scheduledInHot);
   }
+  if (hasOwn('selectedGifts') && raw.selectedGifts !== undefined) {
+    if (raw.selectedGifts === null) {
+      cleaned.selectedGifts = null;
+    } else if (Array.isArray(raw.selectedGifts)) {
+      const sanitizedGifts = sanitizeSelectedGifts(raw.selectedGifts);
+      cleaned.selectedGifts = sanitizedGifts.length > 0 ? sanitizedGifts : null;
+    } else {
+      cleaned.selectedGifts = null;
+    }
+  }
   return cleaned;
 }
 
@@ -2744,6 +2876,19 @@ function normalizeLeadRecord(lead) {
     typeof rawGcalEventId === 'string' && rawGcalEventId.trim()
       ? rawGcalEventId.trim().slice(0, 160)
       : null;
+  const rawSelectedGifts = Array.isArray(lead.selectedGifts)
+    ? lead.selectedGifts
+    : Array.isArray(lead.selected_gifts)
+      ? lead.selected_gifts
+      : Array.isArray(qualification?.selectedGifts)
+        ? qualification.selectedGifts
+        : null;
+  const sanitizedSelectedGifts = rawSelectedGifts ? sanitizeSelectedGifts(rawSelectedGifts) : [];
+  const selectedGifts = sanitizedSelectedGifts.length > 0 ? sanitizedSelectedGifts : null;
+  const normalizedQualification =
+    selectedGifts && (!qualification || !Array.isArray(qualification.selectedGifts))
+      ? { ...(qualification || {}), selectedGifts }
+      : qualification;
 
   return {
     ...lead,
@@ -2753,7 +2898,8 @@ function normalizeLeadRecord(lead) {
     calledBy,
     scheduledAt,
     category,
-    qualification,
+    selectedGifts,
+    qualification: normalizedQualification,
     promoCodeInvalidated,
     promoCodeInvalidatedAt,
     sellerLocked,
@@ -5579,6 +5725,19 @@ function mapLeadRow(row) {
     typeof rawGcalEventId === 'string' && rawGcalEventId.trim()
       ? rawGcalEventId.trim().slice(0, 160)
       : null;
+  const rawSelectedGifts = Array.isArray(row.selected_gifts)
+    ? row.selected_gifts
+    : Array.isArray(row.selectedGifts)
+      ? row.selectedGifts
+      : Array.isArray(qualification?.selectedGifts)
+        ? qualification.selectedGifts
+        : null;
+  const sanitizedSelectedGifts = rawSelectedGifts ? sanitizeSelectedGifts(rawSelectedGifts) : [];
+  const selectedGifts = sanitizedSelectedGifts.length > 0 ? sanitizedSelectedGifts : null;
+  const normalizedQualification =
+    selectedGifts && (!qualification || !Array.isArray(qualification.selectedGifts))
+      ? { ...(qualification || {}), selectedGifts }
+      : qualification;
 
   return {
     id: row.id,
@@ -5589,6 +5748,7 @@ function mapLeadRow(row) {
     giftId: row.gift_id ?? null,
     giftName: row.gift_name ?? null,
     giftVisualKey: row.gift_visual_key ?? null,
+    selectedGifts,
     claimCode: row.claim_code,
     called,
     calledAt,
@@ -5599,7 +5759,7 @@ function mapLeadRow(row) {
     orderAmount:
       row.order_amount !== null && row.order_amount !== undefined ? Number(row.order_amount) : null,
     notes: row.notes || '',
-    qualification,
+    qualification: normalizedQualification,
     promoCodeInvalidated,
     promoCodeInvalidatedAt,
     sellerLocked,
@@ -7245,6 +7405,23 @@ function buildGoogleCalendarEventPayload(lead, link, accounts = [], referrers = 
     descLines.push(`Evento: ${lead.eventName}`);
   }
 
+  const assignedGiftsList = sanitizeSelectedGifts(
+    Array.isArray(lead.selectedGifts) && lead.selectedGifts.length > 0
+      ? lead.selectedGifts
+      : Array.isArray(qual.selectedGifts) && qual.selectedGifts.length > 0
+        ? qual.selectedGifts
+        : []
+  );
+  const assignedGiftNames =
+    assignedGiftsList.length > 0
+      ? assignedGiftsList.map((g) => g.name).filter(Boolean)
+      : typeof lead.giftName === 'string' && lead.giftName.trim()
+        ? [lead.giftName.trim()]
+        : [];
+  if (assignedGiftNames.length > 0) {
+    descLines.push(`Regalo(s): ${assignedGiftNames.join(', ')}`);
+  }
+
   const qualParts = [];
   if (qual.whoCooks) qualParts.push(`Cocina: ${qual.whoCooks}`);
   if (qual.householdWorkStatus) {
@@ -7267,8 +7444,6 @@ function buildGoogleCalendarEventPayload(lead, link, accounts = [], referrers = 
   }
   if (qual.preferredTimeSlot) qualParts.push(`Horario pref.: ${qual.preferredTimeSlot}`);
   if (qual.decisionMaker) qualParts.push(`Decisiones: ${qual.decisionMaker}`);
-  if (qual.usCreditLabel) qualParts.push(`Crédito EE.UU.: ${qual.usCreditLabel}`);
-  if (qual.usCreditScore) qualParts.push(`Score: ${qual.usCreditScore}`);
   if (qual.desiredProduct) qualParts.push(`Interés: ${qual.desiredProduct}`);
   if (qual.usesGoldenTicket) {
     const articles = Array.isArray(qual.goldenTicketArticles) && qual.goldenTicketArticles.length > 0
@@ -7665,6 +7840,8 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         giftId: l.giftId ?? null,
         giftName: l.giftName ?? null,
         giftVisualKey: l.giftVisualKey ?? null,
+        selectedGifts:
+          Array.isArray(l.selectedGifts) && l.selectedGifts.length > 0 ? l.selectedGifts : null,
         notes: l.notes || '',
         qualification: l.qualification ?? null,
         called: l.called,
@@ -11169,6 +11346,8 @@ app.post('/api/leads', async (req, res) => {
     giftId,
     giftName,
     giftVisualKey,
+    selectedGiftIds,
+    selectedGifts: rawSelectedGiftsInput,
     claimCode,
     notes,
     qualification,
@@ -11629,13 +11808,6 @@ app.post('/api/leads', async (req, res) => {
         leaderScopedLeadsForSuspicious
       );
 
-      const activeGifts = store.gifts.filter((g) => g.active);
-      const chosenGift =
-        store.gifts.find((g) => g.id === giftId) ||
-        (activeGifts.length > 0 ? pickWeightedGift(activeGifts) : null) ||
-        store.gifts[0] ||
-        null;
-
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const isManualAuthed = Boolean(
@@ -11648,6 +11820,76 @@ app.post('/api/leads', async (req, res) => {
         : Boolean(matchedPartner) || Boolean(matchedVendedor) || Boolean(normalizedRefCode)
           ? 'qr'
           : 'web';
+
+      const rawQualSelectedGifts =
+        qualification && typeof qualification === 'object' && !Array.isArray(qualification)
+          ? qualification.selectedGifts
+          : undefined;
+      const hasExplicitMultiGift =
+        Array.isArray(selectedGiftIds) ||
+        Array.isArray(rawSelectedGiftsInput) ||
+        Array.isArray(rawQualSelectedGifts);
+
+      let resolvedSelectedGifts = null;
+      let primaryGiftId = null;
+      let primaryGiftName = null;
+      let primaryGiftVisualKey = null;
+
+      if (hasExplicitMultiGift) {
+        const sanitizedMulti = resolveSelectedGiftsFromPayload(
+          {
+            selectedGiftIds,
+            selectedGifts: rawSelectedGiftsInput,
+            qualificationSelectedGifts: rawQualSelectedGifts,
+          },
+          store.gifts
+        );
+        if (sanitizedMulti.length > 0) {
+          resolvedSelectedGifts = sanitizedMulti;
+          primaryGiftId = sanitizedMulti[0].id;
+          primaryGiftName = sanitizedMulti[0].name;
+          primaryGiftVisualKey = sanitizedMulti[0].visualKey;
+        } else if (typeof giftId === 'string' && giftId.trim()) {
+          const matchedSingle = store.gifts.find((g) => g.id === giftId.trim()) || null;
+          if (matchedSingle) {
+            const singleList = sanitizeSelectedGifts([matchedSingle], store.gifts);
+            resolvedSelectedGifts = singleList.length > 0 ? singleList : null;
+            primaryGiftId = matchedSingle.id;
+            primaryGiftName = matchedSingle.name;
+            primaryGiftVisualKey = matchedSingle.visualKey;
+          } else {
+            primaryGiftId = giftId.trim();
+            primaryGiftName = giftName || null;
+            primaryGiftVisualKey = giftVisualKey || null;
+          }
+        } else {
+          resolvedSelectedGifts = null;
+          primaryGiftId = null;
+          primaryGiftName = null;
+          primaryGiftVisualKey = null;
+        }
+      } else {
+        const activeGifts = store.gifts.filter((g) => g.active);
+        const matchedSingleGift =
+          typeof giftId === 'string' && giftId.trim()
+            ? store.gifts.find((g) => g.id === giftId.trim()) || null
+            : null;
+        const chosenGift =
+          matchedSingleGift ||
+          (activeGifts.length > 0 ? pickWeightedGift(activeGifts) : null) ||
+          store.gifts[0] ||
+          null;
+        primaryGiftId = chosenGift ? chosenGift.id : giftId || null;
+        primaryGiftName = chosenGift ? chosenGift.name : giftName || null;
+        primaryGiftVisualKey = chosenGift ? chosenGift.visualKey : giftVisualKey || null;
+        if (matchedSingleGift) {
+          const singleList = sanitizeSelectedGifts([matchedSingleGift], store.gifts);
+          resolvedSelectedGifts = singleList.length > 0 ? singleList : null;
+        } else if (chosenGift && isManualAuthed) {
+          const singleList = sanitizeSelectedGifts([chosenGift], store.gifts);
+          resolvedSelectedGifts = singleList.length > 0 ? singleList : null;
+        }
+      }
       if (isAuthed && qualification && typeof qualification === 'object' && !Array.isArray(qualification)) {
         if ('whoCooks' in qualification && qualification.whoCooks !== undefined) {
           const parsedWhoCooks = parseStrictQualificationEnum(
@@ -11702,6 +11944,11 @@ app.post('/api/leads', async (req, res) => {
       const finalQualification = {
         ...(baseQualification || {}),
         captureChannel: resolvedCaptureChannel,
+        ...(resolvedSelectedGifts && resolvedSelectedGifts.length > 0
+          ? { selectedGifts: resolvedSelectedGifts }
+          : hasExplicitMultiGift
+            ? { selectedGifts: null }
+            : {}),
         ...(isHotScheduled
           ? {
               appointmentTime: hotAppointmentTime,
@@ -11718,9 +11965,11 @@ app.post('/api/leads', async (req, res) => {
         phone: cleanPhone,
         address: cleanAddress,
         acceptedTerms: Boolean(acceptedTerms),
-        giftId: chosenGift ? chosenGift.id : giftId || null,
-        giftName: chosenGift ? chosenGift.name : giftName || null,
-        giftVisualKey: chosenGift ? chosenGift.visualKey : giftVisualKey || null,
+        giftId: primaryGiftId,
+        giftName: primaryGiftName,
+        giftVisualKey: primaryGiftVisualKey,
+        selectedGifts:
+          resolvedSelectedGifts && resolvedSelectedGifts.length > 0 ? resolvedSelectedGifts : null,
         claimCode: typeof claimCode === 'string' && claimCode.trim() ? claimCode.trim() : generateClaimCode(),
         called: isHotScheduled,
         calledAt: isHotScheduled ? nowIso : null,
@@ -14286,6 +14535,14 @@ app.patch('/api/leads/:id', async (req, res) => {
           );
           const existingGcalEventId =
             next.googleCalendarEventId ?? next.qualification?.googleCalendarEventId ?? null;
+          const existingSelectedGifts = sanitizeSelectedGifts(
+            Array.isArray(next.selectedGifts)
+              ? next.selectedGifts
+              : Array.isArray(next.qualification?.selectedGifts)
+                ? next.qualification.selectedGifts
+                : [],
+            store.gifts
+          );
 
           const preservedMeta = {
             ...(existingReposoReason ? { reposoReason: existingReposoReason } : {}),
@@ -14302,6 +14559,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
             ...(existingCaptureChannel ? { captureChannel: existingCaptureChannel } : {}),
             ...(existingGcalEventId ? { googleCalendarEventId: existingGcalEventId } : {}),
+            ...(existingSelectedGifts.length > 0 ? { selectedGifts: existingSelectedGifts } : {}),
           };
 
           if (sanitizedIncomingQual) {
@@ -14354,10 +14612,17 @@ app.patch('/api/leads/:id', async (req, res) => {
               ...(sanitizedIncomingQual.googleCalendarEventId === undefined && existingGcalEventId
                 ? { googleCalendarEventId: existingGcalEventId }
                 : {}),
+              ...(sanitizedIncomingQual.selectedGifts === undefined && existingSelectedGifts.length > 0
+                ? { selectedGifts: existingSelectedGifts }
+                : {}),
             };
           } else {
             next.qualification = Object.keys(preservedMeta).length > 0 ? preservedMeta : null;
           }
+          next.selectedGifts =
+            Array.isArray(next.qualification?.selectedGifts) && next.qualification.selectedGifts.length > 0
+              ? next.qualification.selectedGifts
+              : null;
           if (isElevatedAdminRole(role) && next.qualification) {
             if (next.qualification.appointmentTime !== undefined && updates.appointmentTime === undefined) {
               next.appointmentTime = sanitizeAppointmentTime(next.qualification.appointmentTime);
@@ -14397,7 +14662,13 @@ app.patch('/api/leads/:id', async (req, res) => {
                 appointmentTime: next.appointmentTime ?? null,
                 scheduledInHot: Boolean(next.scheduledInHot),
                 createdAt: next.createdAt,
+                giftId: next.giftId ?? null,
                 giftName: next.giftName ?? null,
+                giftVisualKey: next.giftVisualKey ?? null,
+                selectedGifts:
+                  Array.isArray(next.selectedGifts) && next.selectedGifts.length > 0
+                    ? next.selectedGifts
+                    : null,
                 notes: next.notes || '',
                 qualification: next.qualification ?? null,
                 called: next.called,
@@ -14424,6 +14695,10 @@ app.patch('/api/leads/:id', async (req, res) => {
                 giftId: next.giftId,
                 giftName: next.giftName,
                 giftVisualKey: next.giftVisualKey,
+                selectedGifts:
+                  Array.isArray(next.selectedGifts) && next.selectedGifts.length > 0
+                    ? next.selectedGifts
+                    : null,
                 qualification: next.qualification,
                 claimCode: next.claimCode,
               };
@@ -15072,8 +15347,135 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
         ) {
           mergedQual.addressCoords = current.qualification.addressCoords;
         }
+        if (
+          !('selectedGifts' in rawQual) &&
+          Array.isArray(current.selectedGifts) &&
+          current.selectedGifts.length > 0
+        ) {
+          mergedQual.selectedGifts = current.selectedGifts;
+        }
 
         nextQualification = sanitizeQualification(mergedQual);
+      }
+
+      // 6b. Optional multi-gift / single-gift update (selectedGiftIds / selectedGifts / giftId)
+      let nextGiftId = current.giftId ?? null;
+      let nextGiftName = current.giftName ?? null;
+      let nextGiftVisualKey = current.giftVisualKey ?? null;
+      let nextSelectedGifts =
+        Array.isArray(current.selectedGifts) && current.selectedGifts.length > 0
+          ? current.selectedGifts
+          : null;
+
+      const hasSelectedGiftIds =
+        'selectedGiftIds' in rawBody && rawBody.selectedGiftIds !== undefined;
+      const hasSelectedGifts = 'selectedGifts' in rawBody && rawBody.selectedGifts !== undefined;
+      const hasQualSelectedGifts =
+        rawBody.qualification &&
+        typeof rawBody.qualification === 'object' &&
+        !Array.isArray(rawBody.qualification) &&
+        'selectedGifts' in rawBody.qualification &&
+        rawBody.qualification.selectedGifts !== undefined;
+      const hasGiftId = 'giftId' in rawBody && rawBody.giftId !== undefined;
+      const hasAnyGiftUpdate =
+        hasSelectedGiftIds || hasSelectedGifts || hasQualSelectedGifts || hasGiftId;
+
+      if (
+        hasSelectedGiftIds &&
+        rawBody.selectedGiftIds !== null &&
+        !Array.isArray(rawBody.selectedGiftIds)
+      ) {
+        return res.status(400).json({ error: 'La lista de regalos seleccionados es inválida.' });
+      }
+      if (
+        hasSelectedGifts &&
+        rawBody.selectedGifts !== null &&
+        !Array.isArray(rawBody.selectedGifts)
+      ) {
+        return res.status(400).json({ error: 'La lista de regalos seleccionados es inválida.' });
+      }
+      if (
+        hasQualSelectedGifts &&
+        rawBody.qualification.selectedGifts !== null &&
+        !Array.isArray(rawBody.qualification.selectedGifts)
+      ) {
+        return res.status(400).json({ error: 'La lista de regalos seleccionados es inválida.' });
+      }
+      if (hasGiftId && rawBody.giftId !== null && typeof rawBody.giftId !== 'string') {
+        return res.status(400).json({ error: 'El regalo seleccionado es inválido.' });
+      }
+
+      if (hasSelectedGiftIds || hasSelectedGifts || hasQualSelectedGifts) {
+        const sanitizedMulti = resolveSelectedGiftsFromPayload(
+          {
+            selectedGiftIds: rawBody.selectedGiftIds,
+            selectedGifts: rawBody.selectedGifts,
+            qualificationSelectedGifts: hasQualSelectedGifts
+              ? rawBody.qualification.selectedGifts
+              : undefined,
+          },
+          store.gifts
+        );
+        if (sanitizedMulti.length > 0) {
+          nextSelectedGifts = sanitizedMulti;
+          nextGiftId = sanitizedMulti[0].id;
+          nextGiftName = sanitizedMulti[0].name;
+          nextGiftVisualKey = sanitizedMulti[0].visualKey;
+        } else {
+          nextSelectedGifts = null;
+          nextGiftId = null;
+          nextGiftName = null;
+          nextGiftVisualKey = null;
+        }
+      } else if (hasGiftId) {
+        const cleanGiftId = typeof rawBody.giftId === 'string' ? rawBody.giftId.trim() : '';
+        if (!cleanGiftId) {
+          nextSelectedGifts = null;
+          nextGiftId = null;
+          nextGiftName = null;
+          nextGiftVisualKey = null;
+        } else {
+          const matchedGift = (store.gifts || []).find((g) => g && g.id === cleanGiftId) || null;
+          if (matchedGift) {
+            const sanitizedSingle = sanitizeSelectedGifts([matchedGift], store.gifts);
+            nextSelectedGifts = sanitizedSingle.length > 0 ? sanitizedSingle : null;
+            nextGiftId = matchedGift.id;
+            nextGiftName = matchedGift.name;
+            nextGiftVisualKey = VALID_VISUAL_KEYS.has(matchedGift.visualKey)
+              ? matchedGift.visualKey
+              : 'cutlery';
+          } else if (cleanGiftId === current.giftId) {
+            nextGiftId = current.giftId;
+            nextGiftName = current.giftName ?? null;
+            nextGiftVisualKey = current.giftVisualKey ?? null;
+          } else {
+            return res.status(400).json({ error: 'El regalo seleccionado no existe.' });
+          }
+        }
+      }
+
+      if (hasAnyGiftUpdate) {
+        if (nextSelectedGifts && nextSelectedGifts.length > 0) {
+          nextQualification = sanitizeQualification({
+            ...(nextQualification && typeof nextQualification === 'object' ? nextQualification : {}),
+            selectedGifts: nextSelectedGifts,
+          });
+        } else if (nextQualification && typeof nextQualification === 'object') {
+          const clearedQual = { ...nextQualification, selectedGifts: null };
+          nextQualification = sanitizeQualification(clearedQual);
+        }
+      } else if (
+        current.selectedGifts &&
+        Array.isArray(current.selectedGifts) &&
+        current.selectedGifts.length > 0 &&
+        nextQualification &&
+        typeof nextQualification === 'object' &&
+        !Array.isArray(nextQualification.selectedGifts)
+      ) {
+        nextQualification = {
+          ...nextQualification,
+          selectedGifts: current.selectedGifts,
+        };
       }
 
       // 7. Build updatedLead preserving ALL immutable & workflow fields strictly intact
@@ -15083,6 +15485,10 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
         phone: cleanPhone,
         address: nextAddress,
         notes: nextNotes,
+        giftId: nextGiftId,
+        giftName: nextGiftName,
+        giftVisualKey: nextGiftVisualKey,
+        selectedGifts: nextSelectedGifts,
         leadSourceType: nextLeadSourceType,
         eventId: nextEventId,
         eventName: nextEventName,
@@ -15106,6 +15512,13 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
       if ((current.name || '') !== updatedLead.name) changedFields.push('nombre');
       if ((current.phone || '') !== updatedLead.phone) changedFields.push('teléfono');
       if ((current.address || '') !== (updatedLead.address || '')) changedFields.push('dirección');
+      if (
+        (current.giftId ?? null) !== (updatedLead.giftId ?? null) ||
+        JSON.stringify(current.selectedGifts ?? null) !==
+          JSON.stringify(updatedLead.selectedGifts ?? null)
+      ) {
+        changedFields.push('regalos');
+      }
       if (
         (current.leadSourceType || 'general') !== (updatedLead.leadSourceType || 'general') ||
         (current.eventId ?? null) !== (updatedLead.eventId ?? null)
@@ -15167,6 +15580,9 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
             phone: updatedLead.phone,
             address: updatedLead.address || '',
             notes: updatedLead.notes || '',
+            gift_id: updatedLead.giftId ?? null,
+            gift_name: updatedLead.giftName ?? null,
+            gift_visual_key: updatedLead.giftVisualKey ?? null,
             lead_source_type: updatedLead.leadSourceType || 'general',
             event_id: updatedLead.eventId ?? null,
             event_name: updatedLead.eventName ?? null,
@@ -23657,6 +24073,7 @@ export {
   stripDangerousKeys,
   sanitizeAvatarUrl,
   sanitizeGiftImageUrl,
+  sanitizeSelectedGifts,
   sanitizeQualification,
   sanitizePriorityLevel,
   sanitizeTelemarketingRating,

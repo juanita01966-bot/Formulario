@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  GiftItem,
   Lead,
   ReferralPartner,
   ReposoHistoryEntry,
@@ -36,12 +37,18 @@ import {
 } from '../../shared/qualificationCatalog';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
+import {
+  AssignedGiftsChipList,
+  GiftLightboxModal,
+  formatLeadGiftNames,
+} from './InteractiveGiftShowcasePicker';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { getRoleTheme } from './roleTheme';
 
 interface ReposoProspectsSectionProps {
   leads: Lead[];
+  gifts?: GiftItem[];
   referrers?: ReferralPartner[];
   accounts?: UserAccount[];
   userRole: UserRole;
@@ -89,6 +96,7 @@ function getReposoHistoryEntries(lead: Lead): ReposoHistoryEntry[] {
 
 export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   leads,
+  gifts = [],
   referrers = [],
   accounts = [],
   userRole,
@@ -99,6 +107,11 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [giftLightbox, setGiftLightbox] = useState<{
+    gifts: GiftItem[];
+    initialGiftId: string;
+    title: string;
+  } | null>(null);
 
   // Schedule modal for Distribuidor / AI Manager promoting from Reposo to Agendado
   const [scheduleLead, setScheduleLead] = useState<Lead | null>(null);
@@ -108,9 +121,9 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   useEffect(() => {
-    onBusyChange?.(Boolean(busyId) || Boolean(scheduleLead));
+    onBusyChange?.(Boolean(busyId) || Boolean(scheduleLead) || Boolean(giftLightbox));
     return () => onBusyChange?.(false);
-  }, [busyId, scheduleLead, onBusyChange]);
+  }, [busyId, scheduleLead, giftLightbox, onBusyChange]);
 
   const roleTheme = getRoleTheme(userRole);
 
@@ -368,9 +381,10 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                     {reposoLeads.map((lead) => {
                       const seller = resolveSeller(lead);
                       const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+                      const giftNamesLabel = formatLeadGiftNames(lead, gifts);
                       const whatsappUrl = cleanTel
                         ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
-                            `Hola ${lead.name}, te saludamos de Royal Prestige / Show de Cocina para dar seguimiento a tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
+                            `Hola ${lead.name}, te saludamos de Royal Prestige / Show de Cocina para dar seguimiento a tu obsequio "${giftNamesLabel || 'regalo especial'}" (Orden ${lead.claimCode}).`
                           )}`
                         : undefined;
                       const isBusy = busyId === lead.id;
@@ -514,6 +528,19 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                 <span className="min-w-0 break-words">{lead.address}</span>
                               </p>
                             )}
+
+                            <AssignedGiftsChipList
+                              lead={lead}
+                              catalogGifts={gifts}
+                              compact
+                              onOpenGift={(leadGifts, initialGiftId) =>
+                                setGiftLightbox({
+                                  gifts: leadGifts,
+                                  initialGiftId,
+                                  title: `Obsequio${leadGifts.length > 1 ? 's' : ''} de ${lead.name}`,
+                                })
+                              }
+                            />
 
                             {reposoReason && (
                               <div className="rounded-xl border border-orange-300/85 bg-orange-50/85 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs text-orange-950 space-y-1 sm:space-y-1.5 min-w-0 max-w-full">
@@ -800,6 +827,14 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <GiftLightboxModal
+        open={Boolean(giftLightbox)}
+        gifts={giftLightbox?.gifts ?? []}
+        initialGiftId={giftLightbox?.initialGiftId ?? null}
+        title={giftLightbox?.title}
+        onClose={() => setGiftLightbox(null)}
+      />
     </>
   );
 };

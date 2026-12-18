@@ -1143,7 +1143,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const handleCreateManualLead = async (payload: ManualLeadCreatePayload) => {
-    const chosen = appState.gifts.find((g) => g.id === payload.giftId);
+    const rawGiftIds = Array.isArray(payload.selectedGiftIds)
+      ? payload.selectedGiftIds.filter((id) => typeof id === 'string' && id.trim().length > 0)
+      : payload.giftId
+        ? [payload.giftId]
+        : [];
+    const primaryGiftId = rawGiftIds[0] || payload.giftId || '';
+    const chosen = primaryGiftId ? appState.gifts.find((g) => g.id === primaryGiftId) : undefined;
     const res = await createLead({
       name: payload.name,
       phone: payload.phone,
@@ -1152,6 +1158,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       giftId: chosen?.id || null,
       giftName: chosen?.name || null,
       giftVisualKey: chosen?.visualKey || null,
+      ...(Array.isArray(payload.selectedGiftIds) ? { selectedGiftIds: rawGiftIds } : {}),
+      ...(Array.isArray(payload.selectedGifts) ? { selectedGifts: payload.selectedGifts } : {}),
       referrerId: payload.referrerId || null,
       referralCode: payload.referralCode || null,
       ...(payload.leaderAccountId ? { leaderAccountId: payload.leaderAccountId } : {}),
@@ -2188,6 +2196,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <Suspense fallback={<TabPanelSkeleton />}>
               <TelemarketingProspectsView
                 leads={appState.leads}
+                gifts={appState.gifts}
                 referrers={appState.referrers ?? []}
                 operatorName={currentUser?.displayName || currentUser?.username}
                 onUpdateLead={handleUpdateLead}
@@ -2424,6 +2433,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <ReposoProspectsSection
                     leads={filteredLeads}
+                    gifts={appState.gifts}
                     referrers={appState.referrers ?? []}
                     userRole="vendedor"
                   />
@@ -2530,6 +2540,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <ReposoProspectsSection
                     leads={filteredLeads}
+                    gifts={appState.gifts}
                     referrers={leaderScopedReferrers}
                     accounts={leaderScopedAccounts}
                     userRole={userRole}

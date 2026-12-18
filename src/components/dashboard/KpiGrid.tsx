@@ -112,7 +112,12 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending' &&
       l.category === 'none'
   ).length;
-  const vipLeads = leads.filter((l) => l.qualification?.tier === 'alto').length;
+  const priority1Leads = leads.filter(
+    (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 1
+  ).length;
+  const priority2Leads = leads.filter(
+    (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 2
+  ).length;
   const citasCount = leads.filter((l) => {
     const hasDemo = Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas';
     const hasOrder = Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas';
@@ -142,6 +147,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const demosPct = pct(demosCount, totalLeads);
   const ordenesPct = pct(ordenesCount, totalLeads);
   const reposoPct = pct(reposoCount, totalLeads);
+  const priority1Pct = pct(priority1Leads, totalLeads);
 
   const orderAmounts = ordenesLeads
     .map((l) => l.orderAmount)
@@ -428,25 +434,17 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           </div>
         </motion.div>
 
-        {/* VIP Credit Spotlight Card */}
-        <motion.button
-          type="button"
-          onClick={() => onSelectFilter(activeFilter === 'vip' ? 'all' : 'vip')}
+        {/* Priority 1 Hot Prospects Spotlight Card */}
+        <motion.div
           onPointerMove={handleCardPointerMove}
           onPointerLeave={handleCardPointerLeave}
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: prefersReducedMotion ? 0 : 0.2, duration: 0.35 }}
           whileHover={prefersReducedMotion ? undefined : { y: -2, scale: 1.005 }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
-          className={`group relative overflow-hidden lg:col-span-5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 rounded-[16px] sm:rounded-[22px] dsb-glass border p-2.5 sm:px-4 sm:py-3.5 text-left transition-all cursor-pointer ${
-            activeFilter === 'vip'
-              ? theme.ringClass
-              : 'hover:border-[#68AB8E]/45'
-          }`}
+          className="group relative overflow-hidden lg:col-span-5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 rounded-[16px] sm:rounded-[22px] dsb-glass border p-2.5 sm:px-4 sm:py-3.5 text-left transition-all hover:border-orange-300/60"
           style={{
             ['--spot-color' as string]: theme.spotlightRgba,
-            borderColor: activeFilter === 'vip' ? theme.mid : undefined,
           }}
         >
           <span
@@ -460,30 +458,33 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           />
           <div className="relative z-10 flex items-center gap-1.5 sm:gap-3 min-w-0">
             <span
-              data-dsb-icon-tile="vip"
-              className="flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-emerald-100/90 to-amber-100/90 text-emerald-700 border border-emerald-200/80 shadow-xs group-hover:scale-105 transition-transform"
+              data-dsb-icon-tile="orange"
+              className="flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-orange-100/90 to-amber-100/90 text-orange-700 border border-orange-200/80 shadow-xs group-hover:scale-105 transition-transform"
             >
               <Flame className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
             </span>
             <div className="min-w-0">
               <p className="text-[10.5px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
-                <span className="sm:hidden">VIP Crédito</span>
-                <span className="hidden sm:inline">Buen Crédito (VIP)</span>
+                <span className="sm:hidden">Prioridad 1</span>
+                <span className="hidden sm:inline">Prospectos Prioridad 1 (Calientes)</span>
               </p>
               <p className="hidden sm:block text-xs text-slate-600 leading-snug break-words">
-                {pct(vipLeads, totalLeads)}% con alto potencial crediticio
+                {priority1Pct}% del total
+                {priority2Leads > 0
+                  ? ` · ${priority2Leads} en Prioridad 2`
+                  : ' · Seguimiento prioritario'}
               </p>
             </div>
           </div>
           <div className="relative z-10 flex items-baseline justify-between gap-1.5 w-full sm:w-auto sm:block sm:text-right shrink-0">
-            <span className="text-lg sm:text-2xl font-extrabold sm:font-bold text-emerald-700 leading-none tabular-nums">
-              <AnimatedNumber value={vipLeads} />
+            <span className="text-lg sm:text-2xl font-extrabold sm:font-bold text-orange-700 leading-none tabular-nums">
+              <AnimatedNumber value={priority1Leads} />
             </span>
-            <span className="text-[9px] sm:block sm:text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
-              {activeFilter === 'vip' ? 'VIP Activo' : 'Filtrar VIP'}
+            <span className="text-[9px] sm:block sm:text-[10px] font-semibold uppercase tracking-wider text-orange-700 tabular-nums">
+              {priority1Pct}% calientes
             </span>
           </div>
-        </motion.button>
+        </motion.div>
       </div>
     </section>
   );

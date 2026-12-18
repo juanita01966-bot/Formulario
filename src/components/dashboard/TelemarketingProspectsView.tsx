@@ -16,7 +16,6 @@ import {
   Droplets,
   Flag,
   Flame,
-  Gift,
   History,
   MapPin,
   MessageCircle,
@@ -35,6 +34,7 @@ import {
 } from 'lucide-react';
 import type {
   CallOutcome,
+  GiftItem,
   HouseholdRoleOption,
   HouseholdWorkStatus,
   Lead,
@@ -55,6 +55,11 @@ import {
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
+import {
+  AssignedGiftsChipList,
+  GiftLightboxModal,
+  formatLeadGiftNames,
+} from './InteractiveGiftShowcasePicker';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { RoleEmblemBadge, RoleSymbolSvg } from './RoleEmblem';
@@ -62,6 +67,7 @@ import { getRoleTheme } from './roleTheme';
 
 interface TelemarketingProspectsViewProps {
   leads: Lead[];
+  gifts?: GiftItem[];
   referrers?: ReferralPartner[];
   operatorName?: string;
   onUpdateLead: (id: string, updates: UpdateLeadPayload) => Promise<void>;
@@ -398,11 +404,15 @@ function getLatestReposoReason(lead: Lead, history?: ReposoHistoryEntry[]): stri
   return (entries.length > 0 ? entries[entries.length - 1]?.reason || '' : '').trim();
 }
 
-function buildTelemarketingContactLinks(lead: Lead): { cleanTel: string; whatsappUrl?: string } {
+function buildTelemarketingContactLinks(
+  lead: Lead,
+  catalogGifts: GiftItem[] = []
+): { cleanTel: string; whatsappUrl?: string } {
   const cleanTel = (lead.phone || '').replace(/[^\d+]/g, '');
+  const giftLabel = formatLeadGiftNames(lead, catalogGifts) || lead.giftName || 'regalo especial';
   const whatsappUrl = cleanTel
     ? `https://wa.me/${cleanTel.replace(/^\+/, '')}?text=${encodeURIComponent(
-        `Hola ${lead.name}, te saludamos del equipo de Royal Prestige / Show de Cocina para coordinar tu obsequio "${lead.giftName || 'regalo especial'}" (Orden ${lead.claimCode}).`
+        `Hola ${lead.name}, te saludamos del equipo de Royal Prestige / Show de Cocina para coordinar tu obsequio "${giftLabel}" (Orden ${lead.claimCode}).`
       )}`
     : undefined;
   return { cleanTel, whatsappUrl };
@@ -428,6 +438,7 @@ function SlotIcon({ slot, className = 'h-4 w-4 shrink-0' }: { slot: TimeSlot; cl
 
 export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProps> = ({
   leads,
+  gifts = [],
   referrers = [],
   operatorName,
   onUpdateLead,
@@ -435,6 +446,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
 }) => {
   const [search, setSearch] = useState('');
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
+  const [giftLightbox, setGiftLightbox] = useState<{
+    gifts: GiftItem[];
+    initialGiftId: string;
+    title: string;
+  } | null>(null);
 
   // 2-step Agendar Cita modal state
   const [scheduleModal, setScheduleModal] = useState<{
@@ -497,6 +513,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     onBusyChange?.(
       Boolean(scheduleModal) ||
         Boolean(reposoModal) ||
+        Boolean(giftLightbox) ||
         Boolean(submittingId) ||
         Boolean(openNoteLeadId) ||
         Boolean(savingNoteId) ||
@@ -507,6 +524,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   }, [
     scheduleModal,
     reposoModal,
+    giftLightbox,
     submittingId,
     openNoteLeadId,
     savingNoteId,
@@ -642,6 +660,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
       const eventName = (lead.eventName || '').toLowerCase();
       const reposoReasonText = getLatestReposoReason(lead).toLowerCase();
       const tmNoteText = (lead.telemarketingNote || lead.qualification?.telemarketingNote || '').toLowerCase();
+      const giftText = formatLeadGiftNames(lead, gifts).toLowerCase();
       const attr = resolveAttribution(lead);
       const sellerStr = `${attr.sellerName || ''} ${attr.code || ''}`.toLowerCase();
       return (
@@ -649,6 +668,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         phone.includes(q) ||
         address.includes(q) ||
         eventName.includes(q) ||
+        giftText.includes(q) ||
         reposoReasonText.includes(q) ||
         tmNoteText.includes(q) ||
         sellerStr.includes(q) ||
@@ -657,7 +677,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
           : false)
       );
     });
-  }, [queueLeads, queueFilter, search, referrerLookup]);
+  }, [queueLeads, queueFilter, search, referrerLookup, gifts]);
 
   const handleToggleInlineNote = (lead: Lead) => {
     if (savingNoteId) return;
@@ -1177,7 +1197,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 const outcome: CallOutcome =
                   lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
                 const isReposo = outcome === 'not_scheduled';
-                const { cleanTel, whatsappUrl } = buildTelemarketingContactLinks(lead);
+                const { cleanTel, whatsappUrl } = buildTelemarketingContactLinks(lead, gifts);
                 const attr = resolveAttribution(lead);
                 const isBusy = submittingId === lead.id;
                 const reposoHistory = getReposoHistory(lead);
@@ -1314,13 +1334,6 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             {lead.phone || 'Sin teléfono'}
                           </span>
 
-                          {lead.giftName && (
-                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#0B4F6C]">
-                              <Gift className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[#0891B2]" />
-                              <span className="min-w-0 break-words">{lead.giftName}</span>
-                            </span>
-                          )}
-
                           {lead.createdAt && (
                             <span className="text-[11px] sm:text-xs text-[#4C7385]">
                               {formatDate(lead.createdAt)}
@@ -1334,6 +1347,19 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             </span>
                           )}
                         </div>
+
+                        <AssignedGiftsChipList
+                          lead={lead}
+                          catalogGifts={gifts}
+                          compact
+                          onOpenGift={(leadGifts, initialGiftId) =>
+                            setGiftLightbox({
+                              gifts: leadGifts,
+                              initialGiftId,
+                              title: `Obsequio${leadGifts.length > 1 ? 's' : ''} de ${lead.name}`,
+                            })
+                          }
+                        />
 
                         {lead.address && (
                           <p className="flex items-start gap-1.5 w-full min-w-0 text-[11px] sm:text-xs text-[#31596B]">
@@ -2503,6 +2529,14 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
           </AnimatePresence>,
           document.querySelector('.dsb-theme-root') ?? document.body
         )}
+
+      <GiftLightboxModal
+        open={Boolean(giftLightbox)}
+        gifts={giftLightbox?.gifts ?? []}
+        initialGiftId={giftLightbox?.initialGiftId ?? null}
+        title={giftLightbox?.title}
+        onClose={() => setGiftLightbox(null)}
+      />
     </>
   );
 };

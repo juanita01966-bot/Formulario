@@ -4,7 +4,6 @@ import {
   CalendarCheck2,
   ChefHat,
   Clock,
-  CreditCard,
   Droplets,
   Flag,
   Flame,
@@ -65,15 +64,6 @@ function formatShortDateTime(iso?: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
-}
-
-function getValidUsCreditScore(q?: LeadQualification | null): number | null {
-  if (!q || typeof q.usCreditScore !== 'number' || !Number.isFinite(q.usCreditScore)) {
-    return null;
-  }
-  const rounded = Math.round(q.usCreditScore);
-  if (rounded < 300 || rounded > 850) return null;
-  return rounded;
 }
 
 function getGoldenTicketArticles(q?: LeadQualification | null): string[] {
@@ -188,61 +178,6 @@ function resolveCaptureChannel(lead: Lead): 'qr' | 'web' | 'manual' | null {
   return null;
 }
 
-function getUsCreditBadge(lead: Lead): {
-  label: string;
-  title: string;
-  className: string;
-  preserveSurface?: boolean;
-} | null {
-  const q = lead.qualification;
-  if (!q) return null;
-
-  const creditScore = getValidUsCreditScore(q);
-  const scorePart = creditScore !== null ? ` · ${creditScore} pts` : '';
-  const inferredStatus: 'yes' | 'building' | 'no' | null =
-    q.usCreditEstablished ??
-    (creditScore !== null
-      ? creditScore >= 680
-        ? 'yes'
-        : creditScore >= 580
-          ? 'building'
-          : 'no'
-      : null);
-  const rawLabel = (q.usCreditLabel || '').trim();
-
-  if (inferredStatus === 'yes') {
-    return {
-      label: `Crédito VIP${scorePart}`,
-      title: `${rawLabel || 'Buen crédito establecido en EE. UU. · Alto potencial (VIP)'}${scorePart}`,
-      className:
-        'border-amber-300/75 bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 font-bold text-white shadow-[0_4px_12px_-4px_rgba(5,150,105,0.45)]',
-      preserveSurface: true,
-    };
-  }
-  if (inferredStatus === 'building') {
-    return {
-      label: `Crédito medio${scorePart}`,
-      title: `${rawLabel || 'Construyendo crédito en EE. UU. · Potencial medio'}${scorePart}`,
-      className: 'border-amber-300/85 bg-amber-50 font-bold text-amber-950',
-    };
-  }
-  if (inferredStatus === 'no') {
-    return {
-      label: `Sin historial${scorePart}`,
-      title: `${rawLabel || 'Sin historial de crédito en EE. UU. · Básico'}${scorePart}`,
-      className: 'border-slate-300 bg-slate-100 font-semibold text-slate-700',
-    };
-  }
-  if (rawLabel) {
-    return {
-      label: `${rawLabel}${scorePart}`,
-      title: `${rawLabel}${scorePart}`,
-      className: 'border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B]',
-    };
-  }
-  return null;
-}
-
 function getCleanClientNote(notes?: string | null): string | null {
   const trimmed = (notes || '').trim();
   if (!trimmed) return null;
@@ -296,8 +231,6 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       Number.isFinite(q.addressCoords.lat) &&
       Number.isFinite(q.addressCoords.lng)
   );
-
-  const usCredit = getUsCreditBadge(lead);
 
   // 2. Structured Qualification Grid items
   const whoCooksLabel = formatWhoCooksLabel(q?.whoCooks);
@@ -428,12 +361,12 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
     });
   }
 
-  const hasStructuredQual = Boolean(qualRows.length > 0 || hasGoldenTicketInfo || usCredit);
+  const hasStructuredQual = Boolean(qualRows.length > 0 || hasGoldenTicketInfo);
   const legacySummaries =
     !hasStructuredQual && q
       ? [q.creditProfile, q.housingStatus, q.investmentPriority]
           .map((item) => (item || '').trim())
-          .filter(Boolean)
+          .filter((item) => Boolean(item) && !/cr[eé]dito|credit/i.test(item))
       : [];
 
   // 3. Notes Block (Telemarketing Observation + Client Note + Reposo Reason)
@@ -554,17 +487,6 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
           >
             <Globe className={`${iconClass} opacity-75`} />
             <span>General</span>
-          </span>
-        )}
-
-        {usCredit && (
-          <span
-            title={usCredit.title}
-            data-preserve-surface={usCredit.preserveSurface ? 'true' : undefined}
-            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border leading-snug ${usCredit.className} ${pillPadding}`}
-          >
-            <CreditCard className={iconClass} />
-            <span className="min-w-0 break-words">{usCredit.label}</span>
           </span>
         )}
 
