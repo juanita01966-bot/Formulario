@@ -861,7 +861,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
     qrAssets && qrAssets.targetUrl === expectedLandingUrl
       ? qrAssets.targetUrl
       : expectedLandingUrl;
-  const whatsappQrMessage = `¡Hola! Participa en la experiencia exclusiva de QR Caliente, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${publicLandingUrl}`;
+  const whatsappQrMessage = `¡Hola! Regístrate en la experiencia de QR Caliente para participar con probabilidad de ganar un obsequio de cocina y hasta $2,000 USD (no es un premio asegurado). Un asesor te atenderá: ${publicLandingUrl}`;
   const whatsappQrHref = `https://wa.me/?text=${encodeURIComponent(whatsappQrMessage)}`;
 
   const triggerBoostCelebration = (msg: string) => {
@@ -900,7 +900,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
     setSharingQr(true);
     try {
       const assets = await ensureQrAssets();
-      const shareMessage = `¡Hola! Participa en la experiencia exclusiva de QR Caliente, destapa tu regalo de cocina y participa por hasta $2,000 USD aquí: ${assets.targetUrl}`;
+      const shareMessage = `¡Hola! Regístrate en la experiencia de QR Caliente para participar con probabilidad de ganar un obsequio de cocina y hasta $2,000 USD (no es un premio asegurado). Un asesor te atenderá: ${assets.targetUrl}`;
       const shareWhatsappHref = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
 
       const nav = navigator as Navigator & {
@@ -910,7 +910,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
         try {
           if (nav.canShare({ files: [assets.file] })) {
             await nav.share({
-              title: 'QR Caliente · Código QR de Premio',
+              title: 'QR Caliente · Participación Royal Prestige',
               text: shareMessage,
               files: [assets.file],
             });
@@ -993,7 +993,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
         setInvoiceSaved(false);
       }, 3200);
     } catch {
-      setInvoiceError('No se pudo generar la factura en este navegador. Intenta de nuevo.');
+      setInvoiceError('No se pudo generar el comprobante en este navegador. Intenta de nuevo.');
     } finally {
       setSavingInvoice(false);
     }
@@ -1001,10 +1001,10 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
 
   const stageHeadline =
     phase === 'floating'
-      ? `Elevando tu regalo, ${firstName}...`
+      ? `Elevando tu cajita, ${firstName}...`
       : phase === 'spinning'
-        ? 'Preparando tu obsequio...'
-        : 'Abriendo tu obsequio exclusivo...';
+        ? 'Revelando tu posible obsequio...'
+        : 'Abriendo tu participación...';
 
   return (
     <motion.div
@@ -1124,7 +1124,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                 {stageHeadline}
               </h3>
               <p className="mt-2 text-xs sm:text-sm text-amber-200/80 max-w-xs sm:max-w-sm">
-                Un instante mientras descubrimos el obsequio de cocina de tu caja.
+                Un instante mientras descubrimos por qué obsequio de cocina participas.
               </p>
             </motion.div>
           ) : (
@@ -1135,11 +1135,11 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               className="relative z-10 flex flex-col items-center text-center"
             >
-              {/* Bespoke Concierge Certificate Header (fits cleanly on 360px+ without overflow) */}
+              {/* Bespoke Concierge Participation Header (fits cleanly on 360px+ without overflow) */}
               <div className="flex items-center justify-center gap-2 sm:gap-3 w-full max-w-sm mb-4 sm:mb-5">
                 <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C88A2B]/65" />
                 <span className="text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-[0.11em] sm:tracking-[0.2em] text-[#E5AE4E] leading-tight sm:whitespace-nowrap">
-                  Certificado Oficial · QR Caliente
+                  Comprobante de Participación · QR Caliente
                 </span>
                 <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C88A2B]/65" />
               </div>
@@ -1155,7 +1155,9 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                 {gift.name}
               </h2>
               <p className="mt-2 max-w-md text-xs sm:text-sm leading-relaxed text-[#DECAB4] px-1">
-                {gift.subtitle}
+                Participas con probabilidad de ganar este posible obsequio.{' '}
+                {gift.subtitle ? `${gift.subtitle.replace(/\.+$/, '')}. ` : ''}
+                No constituye un premio asegurado.
               </p>
 
               {/* Dedicated "Máximo Provecho" Card Strip */}
@@ -1173,12 +1175,12 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                 </p>
               </div>
 
-              {/* Refined Order Number & Delivery Information Card */}
+              {/* Refined Registration Code & Contact Information Card */}
               <div className="mt-3.5 sm:mt-4 w-full rounded-2xl bg-[#160B06]/68 backdrop-blur-md border border-[#C88A2B]/35 px-3.5 sm:px-5 py-3.5 sm:py-4 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-left">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#B89B7A]">
-                      Número de orden
+                      Código de participación
                     </p>
                     <p className="mt-0.5 font-mono text-lg sm:text-2xl font-bold tracking-[0.14em] text-[#F4CA73] tabular-nums">
                       {claimCode}
@@ -1186,7 +1188,7 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-300">
                     <Check className="h-3 w-3" />
-                    Código válido
+                    Registro activo
                   </span>
                 </div>
 
@@ -1213,18 +1215,28 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-center gap-2.5 text-xs text-[#C4AC92] max-w-sm px-1">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#090909] border border-[#D4A437]/85">
-                  <img
-                    src="/logo.jpg"
-                    alt="QR Caliente"
-                    className="h-full w-full rounded-full object-cover"
-                  />
+              <div className="mt-4 w-full rounded-2xl border border-[#D4A437]/40 bg-[#1B0F08]/75 px-4 py-3.5 text-left">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#090909] border border-[#D4A437]/85">
+                    <img
+                      src="/logo.jpg"
+                      alt="QR Caliente"
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-serif text-base sm:text-lg font-semibold text-[#FFFDF9] leading-snug">
+                      Un asesor te atenderá
+                    </p>
+                    <p className="mt-1 text-xs sm:text-[13px] text-[#DECAB4] leading-relaxed">
+                      Tu registro te otorga una{' '}
+                      <strong className="text-[#FFFDF9] font-semibold">probabilidad de ganar</strong> uno
+                      de los regalos de la experiencia (no constituye un premio asegurado). Un asesor de{' '}
+                      <strong className="text-[#F4CA73] font-semibold">QR Caliente</strong> se pondrá en
+                      contacto contigo muy pronto.
+                    </p>
+                  </div>
                 </div>
-                <p className="text-left leading-snug">
-                  Un asesor de <strong className="text-[#F4E6D2] font-semibold">QR Caliente</strong> se
-                  comunicará contigo para coordinar la entrega sin costo.
-                </p>
               </div>
 
               {/* Masterized Post-Reveal Dopamine QR Booster Card ($2,000 USD) */}
@@ -1396,17 +1408,17 @@ export const GiftRevealStage: React.FC<GiftRevealStageProps> = ({
                   {savingInvoice ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Generando factura...
+                      Generando comprobante...
                     </>
                   ) : invoiceSaved ? (
                     <>
                       <Check className="h-4 w-4" />
-                      Factura guardada
+                      Comprobante guardado
                     </>
                   ) : (
                     <>
                       <Download className="h-4 w-4" />
-                      Guardar cupón (Factura)
+                      Guardar comprobante de participación
                     </>
                   )}
                 </button>

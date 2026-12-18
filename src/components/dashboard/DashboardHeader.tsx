@@ -329,12 +329,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const nextMobileSurfaceTheme: DashboardSurfaceTheme =
     surfaceTheme === 'porcelain' ? 'obsidian-marble' : 'porcelain';
 
+  const isAiRainbow = userRole === 'ai_manager' && Boolean(theme.isRainbow);
+  const isAiCustomHex = userRole === 'ai_manager' && Boolean(theme.isCustomAccent && !theme.isRainbow);
   const mobileRoleLightColor =
     userRole === 'ai_manager'
-      ? theme.isCustomAccent
+      ? isAiCustomHex
         ? isDarkSurface
-          ? theme.textAccentDarkColor
-          : theme.textAccentColor
+          ? theme.rankTextColorDark || theme.textAccentDarkColor
+          : theme.rankTextColor || theme.textAccentColor
         : '#8A5610'
       : userRole === 'lider'
         ? '#6D28D9'
@@ -380,7 +382,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       }}
     >
       {/* Role signature top accent hairline */}
-      <div className="h-[2px] sm:h-[2.5px] w-full opacity-95" style={{ background: theme.headerStrip }} />
+      <div
+        className={`h-[2px] sm:h-[2.5px] w-full opacity-95 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+        style={isAiRainbow ? undefined : { background: theme.headerStrip }}
+      />
 
       <div className="mx-auto max-w-6xl pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-5 lg:px-6 py-1.5 sm:py-3.5">
         {/* Identity + Adjacent Free Rank & Controls Bar */}
@@ -396,9 +401,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 onClick={() => setIsAvatarModalOpen(true)}
                 title="Cambiar foto de perfil o avatar"
                 aria-label="Cambiar foto de perfil o avatar"
-                className="group relative flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                className={`group relative flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
                 style={{
-                  background: theme.headerStrip,
+                  background: isAiRainbow ? undefined : theme.headerStrip,
                   boxShadow: isDarkSurface
                     ? '0 6px 16px -6px rgba(0,0,0,0.65)'
                     : `0 6px 16px -6px ${theme.glowRgba}`,
@@ -424,9 +429,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               </motion.button>
             ) : (
               <div
-                className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none"
+                className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
                 style={{
-                  background: theme.headerStrip,
+                  background: isAiRainbow ? undefined : theme.headerStrip,
                   boxShadow: isDarkSurface
                     ? '0 6px 16px -6px rgba(0,0,0,0.65)'
                     : `0 6px 16px -6px ${theme.glowRgba}`,
@@ -447,13 +452,28 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 {/* Mobile (< 640px): Inline Fraktur Role Signature right beside title */}
                 <span
                   data-dsb-role-label={userRole}
-                  className="sm:hidden font-role-fraktur text-base min-[390px]:text-[17px] leading-none truncate min-w-0 pr-0.5"
-                  style={{ color: mobileRoleLightColor }}
+                  data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                  className={`sm:hidden font-role-fraktur text-base min-[390px]:text-[17px] leading-none truncate min-w-0 pr-0.5 ${
+                    isAiRainbow ? 'dsb-ai-rainbow-text' : ''
+                  }`}
+                  style={
+                    isAiRainbow
+                      ? undefined
+                      : {
+                          color: mobileRoleLightColor,
+                          textShadow:
+                            isAiCustomHex && isDarkSurface
+                              ? `0 2px 10px rgba(0, 0, 0, 0.74), 0 0 16px ${theme.rankGlowColor || theme.glowRgba}`
+                              : undefined,
+                        }
+                  }
                 >
                   {theme.label}
                 </span>
                 <RoleEmblemBadge
                   role={userRole}
+                  customAccentColor={effectiveAiAccent}
+                  isDarkSurface={isDarkSurface}
                   size="md"
                   className="hidden md:inline-flex shrink-0 pr-1 [&_[data-dsb-role-label]]:md:text-[19px] [&_[data-dsb-role-label]]:lg:text-[21px] [&_[data-dsb-role-label]]:xl:text-[22px]"
                 />
@@ -479,6 +499,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           <div className="hidden sm:flex md:hidden sm:col-start-1 sm:row-start-2 items-center min-w-0">
             <RoleEmblemBadge
               role={userRole}
+              customAccentColor={effectiveAiAccent}
+              isDarkSurface={isDarkSurface}
               size="sm"
               className="inline-flex min-w-0 max-w-full pr-1 [&_[data-dsb-role-label]]:sm:text-[19px]"
             />

@@ -478,19 +478,21 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
 
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#FDF6E2] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#8A5610]">
                 <Crown className="h-3.5 w-3.5" />
-                Confirmación VIP Registrada
+                Participación Registrada
               </span>
 
               <h2 className="mt-3 font-serif text-2xl sm:text-3xl font-bold text-[#22150E]">
-                ¡Gracias, {currentLead.name}!
+                Un asesor te atenderá
               </h2>
               <p className="mt-2 text-sm text-[#594133] leading-relaxed">
-                Tus datos han sido registrados con éxito. Nuestro equipo se comunicará contigo muy pronto para coordinar tu experiencia.
+                Gracias, <strong className="font-semibold text-[#22150E]">{currentLead.name}</strong>. Tu registro te otorga una{' '}
+                <strong className="font-semibold text-[#8A5610]">probabilidad de ganar</strong> uno de los regalos de la experiencia (no constituye un premio asegurado). Un asesor de{' '}
+                <strong className="font-semibold text-[#22150E]">QR Caliente</strong> se pondrá en contacto contigo muy pronto.
               </p>
 
               <div className="mt-5 rounded-2xl border border-[#D4A437]/40 bg-gradient-to-b from-[#FDF6E2] to-[#F9EDCE] p-4">
                 <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-[#8A5610]">
-                  Tu Código de Confirmación VIP
+                  Tu Código de Participación
                 </p>
                 <div className="mt-2 flex items-center justify-center gap-2.5">
                   <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-widest text-[#22150E]">
@@ -499,7 +501,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
                   <button
                     type="button"
                     onClick={() => void handleCopyClaimCode(currentLead.claimCode)}
-                    aria-label="Copiar código VIP"
+                    aria-label="Copiar código de participación"
                     className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#C8962E]/40 bg-white/85 text-[#8A5610] hover:bg-white transition-colors cursor-pointer"
                   >
                     {copiedClaimCode ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}

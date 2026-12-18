@@ -323,6 +323,7 @@ export interface ProcessControls {
   rapidLeadBypassAccountIds?: string[];
   rapidLeadBypassDisabledAccountIds?: string[];
   googleCalendarLinks?: Record<string, GoogleCalendarOrgLink>;
+  /** Exclusive AI Manager accent color: '#RRGGBB', 'rainbow', or null (default Imperial Gold). */
   aiManagerAccentColor?: string | null;
 }
 

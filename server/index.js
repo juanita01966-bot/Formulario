@@ -1895,13 +1895,17 @@ function normalizeAiManagerAccentColor(raw) {
     if (!trimmed) {
       return { ok: true, value: null };
     }
+    if (trimmed.toLowerCase() === 'rainbow') {
+      return { ok: true, value: 'rainbow' };
+    }
     if (AI_MANAGER_ACCENT_HEX_RE.test(trimmed)) {
       return { ok: true, value: trimmed.toUpperCase() };
     }
   }
   return {
     ok: false,
-    error: 'El color exclusivo debe ser un código hexadecimal válido de 6 dígitos (ej. #C8962E).',
+    error:
+      'El color exclusivo debe ser un código hexadecimal válido de 6 dígitos (ej. #C8962E) o "rainbow".',
   };
 }
 

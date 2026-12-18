@@ -362,7 +362,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
     try {
       const assets = await ensureQrAssets();
       const inviteMessage =
-        '¡Participa en la experiencia Royal Prestige con QR Caliente! Escanea este código QR o entra al enlace oficial para destapar tu regalo directo y participar por hasta $2,000 USD en productos exclusivos:';
+        '¡Participa en la experiencia Royal Prestige con QR Caliente! Escanea este código QR o entra al enlace oficial para participar con probabilidad de ganar un obsequio de cocina y hasta $2,000 USD en productos exclusivos (no es un premio asegurado). Un asesor te atenderá:';
 
       const isTouchDevice =
         typeof window !== 'undefined' &&
@@ -508,8 +508,9 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
             </span>
           </h2>
           <p className="mt-1.5 text-xs sm:text-sm text-[#DECAB4] leading-relaxed">
-            Gira o desliza el cuaderno 3D para descubrir los premios de alto nivel y comparte tu
-            código QR para multiplicar tus probabilidades.
+            Gira o desliza el cuaderno 3D para conocer los obsequios por los que participas con
+            probabilidad de ganar (no constituye un premio asegurado) y comparte tu código QR para
+            multiplicar tus oportunidades.
           </p>
         </div>
 
@@ -617,7 +618,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
                   >
                     <img
                       src={INSTRUCTIVO_PAGE1_SRC}
-                      alt="Equipa tu cocina con Royal Prestige y gana premios de alto nivel"
+                      alt="Equipa tu cocina con Royal Prestige y participa con probabilidad de ganar premios de alto nivel"
                       draggable={false}
                       className="h-full w-full object-cover object-center select-none pointer-events-none"
                     />
@@ -840,8 +841,13 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
 
             <div className="text-center min-[400px]:text-left min-w-0 flex-1">
               <p className="text-xs sm:text-[13.5px] font-semibold leading-relaxed text-[#FFFDF9]">
-                Envía esta tarjeta QR a tus amigos y familiares para participar por premios de hasta{' '}
-                <span className="text-[#FDE047]">$2,000 USD</span>.
+                Envía esta tarjeta QR a tus amigos y familiares para participar con probabilidad de
+                ganar premios de hasta <span className="text-[#FDE047]">$2,000 USD</span> (no es un
+                premio asegurado).
+              </p>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-[#DECAB4]">
+                <strong className="font-semibold text-[#F4CA73]">Un asesor te atenderá</strong> para
+                dar seguimiento a tu participación con QR Caliente.
               </p>
               {effectiveReferralCode && (
                 <div className="mt-2 inline-flex flex-wrap items-center justify-center min-[400px]:justify-start gap-2 rounded-full border border-[#E5AE4E]/45 bg-[#E5AE4E]/14 pl-1.5 pr-3 py-1 text-[11px] font-medium text-[#F4CA73]">
@@ -972,7 +978,7 @@ export const GoldenTicketBooklet: React.FC<GoldenTicketBookletProps> = ({
                   className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full border border-emerald-400/45 bg-emerald-900/35 px-4 py-2.5 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-800/45 transition-colors cursor-pointer"
                 >
                   <Gift className="h-4 w-4 text-emerald-300" />
-                  También quiero abrir mi regalo
+                  También quiero elegir mi cajita
                 </motion.button>
               )}
               <button

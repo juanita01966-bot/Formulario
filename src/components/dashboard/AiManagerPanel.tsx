@@ -89,8 +89,10 @@ import { RoleSymbolSvg } from './RoleEmblem';
 import { DsbSelect } from './DsbSelect';
 import {
   AI_MANAGER_COLOR_SWATCHES,
+  AI_MANAGER_RAINBOW_VALUE,
   DEFAULT_AI_MANAGER_ACCENT_HEX,
   getEffectiveRoleTheme,
+  isRainbowAccent,
   isValidHexColor,
 } from './roleTheme';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
@@ -251,6 +253,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     [currentControls.aiManagerAccentColor]
   );
 
+  const isRainbowSaved = isRainbowAccent(currentControls.aiManagerAccentColor);
   const savedAccentHex = isValidHexColor(currentControls.aiManagerAccentColor)
     ? currentControls.aiManagerAccentColor.toUpperCase()
     : DEFAULT_AI_MANAGER_ACCENT_HEX;
@@ -1113,12 +1116,18 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
-  const handleApplyAccentColor = async (nextHex: string | null) => {
+  const handleApplyAccentColor = async (nextValue: string | null) => {
     if (savingAccentColor) return;
     const normalized =
-      nextHex && isValidHexColor(nextHex) ? nextHex.trim().toUpperCase() : null;
-    if (nextHex !== null && !normalized) {
-      showToast('error', 'Selecciona un color hexadecimal válido (#RRGGBB).');
+      nextValue === null
+        ? null
+        : isRainbowAccent(nextValue)
+          ? AI_MANAGER_RAINBOW_VALUE
+          : isValidHexColor(nextValue)
+            ? nextValue.trim().toUpperCase()
+            : undefined;
+    if (normalized === undefined) {
+      showToast('error', 'Selecciona un color hexadecimal válido (#RRGGBB) o el modo Rainbow.');
       return;
     }
     setSavingAccentColor(true);
@@ -1132,12 +1141,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         const res = await updateProcessControlsRemote(updates);
         onStateUpdated(res.state);
       }
-      setCustomAccentDraft(normalized ?? DEFAULT_AI_MANAGER_ACCENT_HEX);
+      if (normalized !== AI_MANAGER_RAINBOW_VALUE) {
+        setCustomAccentDraft(normalized ?? DEFAULT_AI_MANAGER_ACCENT_HEX);
+      }
       showToast(
         'success',
-        normalized
-          ? `Color exclusivo del panel AI Manager actualizado a ${normalized}.`
-          : 'Color del panel AI Manager restablecido a Oro Imperial (#C8962E).'
+        normalized === AI_MANAGER_RAINBOW_VALUE
+          ? 'Modo Rainbow activado exclusivamente para el panel AI Manager.'
+          : normalized
+            ? `Color exclusivo del panel AI Manager actualizado a ${normalized}.`
+            : 'Color del panel AI Manager restablecido a Oro Imperial (#C8962E).'
       );
     } catch (err) {
       showToast(
@@ -1784,11 +1797,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     { id: 'my_account', label: 'Mi Cuenta AI', icon: UserCog },
   ];
 
-  const primaryActionStyle: React.CSSProperties = {
-    background: activeAiTheme.activePillBg,
-    borderColor: activeAiTheme.activePillBorder,
-    boxShadow: activeAiTheme.activePillShadow,
-  };
+  const isAiRainbow = Boolean(activeAiTheme.isRainbow);
+  const isAiCustomHex = Boolean(activeAiTheme.isCustomAccent && !activeAiTheme.isRainbow);
+  const primaryActionBgClass = isAiRainbow ? 'dsb-ai-rainbow-bg' : '';
+  const primaryActionStyle: React.CSSProperties = isAiRainbow
+    ? {
+        borderColor: activeAiTheme.activePillBorder,
+        boxShadow: activeAiTheme.activePillShadow,
+      }
+    : {
+        background: activeAiTheme.activePillBg,
+        borderColor: activeAiTheme.activePillBorder,
+        boxShadow: activeAiTheme.activePillShadow,
+      };
 
   return (
     <div className="space-y-4">
@@ -1798,10 +1819,14 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         style={{ borderColor: activeAiTheme.borderTint }}
       >
         <div
-          className="h-1.5 w-full"
-          style={{
-            background: activeAiTheme.headerStrip,
-          }}
+          className={`h-1.5 w-full ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+          style={
+            isAiRainbow
+              ? undefined
+              : {
+                  background: activeAiTheme.headerStrip,
+                }
+          }
         />
         <div className="p-3.5 sm:p-4 flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
@@ -1809,6 +1834,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               <div className="shrink-0">
                 <RoleSymbolSvg
                   role="ai_manager"
+                  customAccentColor={currentControls.aiManagerAccentColor}
                   className="w-11 h-11 sm:w-12 sm:h-12 drop-shadow-[0_3px_10px_rgba(200,150,46,0.34)]"
                 />
               </div>
@@ -1817,9 +1843,25 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   <h2 className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#22150E] break-words">
                     Centro AI · Control Supremo
                   </h2>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#8A5610]">
+                  <span
+                    data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#8A5610]"
+                    style={
+                      isAiRainbow || isAiCustomHex
+                        ? {
+                            backgroundColor: activeAiTheme.chipBg,
+                            borderColor: activeAiTheme.chipBorder,
+                            color: isDark
+                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
+                          }
+                        : undefined
+                    }
+                  >
                     <Crown className="h-3 w-3" />
-                    24K Imperial
+                    <span className={isAiRainbow ? 'dsb-ai-rainbow-text' : undefined}>
+                      {isAiRainbow ? 'Rainbow Vivo' : '24K Imperial'}
+                    </span>
                   </span>
                 </div>
                 <p className="text-xs text-[#6B5447] break-words">
@@ -1866,7 +1908,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   style={active ? primaryActionStyle : undefined}
                   className={`min-h-[42px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] xl:text-xs font-bold transition-all cursor-pointer ${
                     active
-                      ? 'border text-white'
+                      ? `border text-white ${primaryActionBgClass}`
                       : 'text-[#594133] hover:bg-white/50'
                   }`}
                 >
@@ -2079,7 +2121,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               disabled={savingPauseCopy}
               data-preserve-surface="true"
               style={primaryActionStyle}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
+              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-60 ${primaryActionBgClass}`}
             >
               <Save className="h-3.5 w-3.5" />
               {savingPauseCopy ? 'Guardando mensaje...' : 'Guardar Título y Mensaje'}
@@ -2094,8 +2136,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1"
-              style={{ background: activeAiTheme.headerStrip }}
+              className={`pointer-events-none absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+              style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
             />
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0 flex-1">
@@ -2184,7 +2226,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 disabled={savingBrandSettings}
                 data-preserve-surface="true"
                 style={primaryActionStyle}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border px-5 py-2 text-xs font-bold text-white hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border px-5 py-2 text-xs font-bold text-white hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60 ${primaryActionBgClass}`}
               >
                 {savedBrandSettings ? (
                   <Check className="h-4 w-4 text-emerald-300" />
@@ -2206,17 +2248,48 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <div className="lg:col-span-6 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1"
-              style={{ background: activeAiTheme.headerStrip }}
+              className={`pointer-events-none absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+              style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
             />
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0 flex-1">
                 <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
-                  <Palette className="h-4 w-4 shrink-0 text-[#8A5610]" />
+                  <Palette
+                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                    className={`h-4 w-4 shrink-0 ${
+                      isAiCustomHex || isAiRainbow ? '' : 'text-[#8A5610]'
+                    }`}
+                    style={
+                      isAiCustomHex || isAiRainbow
+                        ? {
+                            color: isDark
+                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
+                          }
+                        : undefined
+                    }
+                  />
                   <span>Color Exclusivo del Panel AI Manager</span>
                 </h3>
                 <p className="text-[11px] text-[#6B5447] mt-0.5 leading-snug">
-                  Personaliza los acentos, pestañas activas y atmósfera del fondo exclusivamente para tu cuenta AI Manager. No afecta a otros roles.
+                  Personaliza la insignia{' '}
+                  <span
+                    data-dsb-role-label="ai_manager"
+                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                    className={`font-role-fraktur text-sm leading-none ${isAiRainbow ? 'dsb-ai-rainbow-text' : ''}`}
+                    style={
+                      isAiCustomHex
+                        ? {
+                            color: isDark
+                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
+                          }
+                        : undefined
+                    }
+                  >
+                    AI Manager
+                  </span>
+                  , el emblema, las pestañas activas y la atmósfera del fondo exclusivamente para tu cuenta AI Manager. No afecta a otros roles.
                 </p>
               </div>
               <span
@@ -2233,10 +2306,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               </span>
             </div>
 
-            {/* 8 Curated Luxury Swatches */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {/* 8 Curated Luxury Swatches + Dedicated Rainbow Mode */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {AI_MANAGER_COLOR_SWATCHES.map((swatch) => {
-                const isSelected = savedAccentHex === swatch.hex.toUpperCase();
+                const isSelected = !isRainbowSaved && savedAccentHex === swatch.hex.toUpperCase();
                 return (
                   <button
                     key={swatch.id}
@@ -2273,6 +2346,44 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   </button>
                 );
               })}
+
+              {/* Dedicated Rainbow Mode Swatch */}
+              <button
+                type="button"
+                disabled={savingAccentColor}
+                aria-pressed={isRainbowSaved}
+                onClick={() => void handleApplyAccentColor(AI_MANAGER_RAINBOW_VALUE)}
+                className="col-span-2 sm:col-span-1 dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
+                style={{
+                  borderColor: isRainbowSaved ? '#E879F9' : undefined,
+                  boxShadow: isRainbowSaved
+                    ? '0 0 0 1.5px #E879F9, 0 6px 18px -6px rgba(168, 85, 247, 0.55)'
+                    : undefined,
+                }}
+              >
+                <span
+                  data-preserve-surface="true"
+                  className="dsb-ai-rainbow-strip flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/55 shadow-sm"
+                  style={{
+                    background:
+                      'linear-gradient(135deg, #FF5F6D, #FFC371, #4ADE80, #38BDF8, #A855F7, #EC4899)',
+                  }}
+                >
+                  {isRainbowSaved ? (
+                    <Check className="h-3.5 w-3.5 text-white drop-shadow" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-white drop-shadow" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="dsb-ai-rainbow-text block text-[11px] font-extrabold truncate leading-tight">
+                    Rainbow
+                  </span>
+                  <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
+                    Espectro Vivo
+                  </span>
+                </span>
+              </button>
             </div>
 
             {/* Custom Color Picker + Live Hex Pill + Reset */}
@@ -2308,21 +2419,21 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   }`}
                 >
                   <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/40"
-                    style={{ backgroundColor: customAccentDraft }}
+                    className={`h-2.5 w-2.5 rounded-full border border-white/40 ${isRainbowSaved ? 'dsb-ai-rainbow-strip' : ''}`}
+                    style={isRainbowSaved ? undefined : { backgroundColor: customAccentDraft }}
                   />
-                  {customAccentDraft}
+                  {isRainbowSaved ? 'RAINBOW' : customAccentDraft}
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={savingAccentColor || customAccentDraft === savedAccentHex}
+                  disabled={savingAccentColor || (!isRainbowSaved && customAccentDraft === savedAccentHex)}
                   onClick={() => void handleApplyAccentColor(customAccentDraft)}
                   data-preserve-surface="true"
                   style={primaryActionStyle}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
+                  className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-50 ${primaryActionBgClass}`}
                 >
                   <Palette className="h-3.5 w-3.5 shrink-0" />
                   <span>{savingAccentColor ? 'Aplicando...' : 'Aplicar color elegido'}</span>
@@ -4318,16 +4429,48 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             <div className="flex items-center gap-3.5">
               <RoleSymbolSvg
                 role="ai_manager"
+                customAccentColor={currentControls.aiManagerAccentColor}
                 className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 drop-shadow-[0_4px_12px_rgba(200,150,46,0.38)]"
               />
               <div className="min-w-0">
-                <span
-                  data-dsb-role-label="ai_manager"
-                  className="inline-flex items-center gap-1.5 font-role-fraktur text-[24px] sm:text-[26px] leading-none text-[#8A5610]"
-                >
-                  <Sparkles className="h-4 w-4 shrink-0" />
-                  AI Manager
-                </span>
+                <div className="inline-flex items-center gap-1.5 leading-none">
+                  <Sparkles
+                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                    className={`h-4 w-4 shrink-0 ${
+                      isAiCustomHex || isAiRainbow ? '' : 'text-[#8A5610]'
+                    }`}
+                    style={
+                      isAiCustomHex || isAiRainbow
+                        ? {
+                            color: isDark
+                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
+                          }
+                        : undefined
+                    }
+                  />
+                  <span
+                    data-dsb-role-label="ai_manager"
+                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                    className={`font-role-fraktur text-[24px] sm:text-[26px] leading-none ${
+                      isAiRainbow ? 'dsb-ai-rainbow-text' : isAiCustomHex ? '' : 'text-[#8A5610]'
+                    }`}
+                    style={
+                      isAiCustomHex
+                        ? {
+                            color: isDark
+                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
+                            textShadow: isDark
+                              ? `0 2px 10px rgba(0, 0, 0, 0.74), 0 0 16px ${activeAiTheme.rankGlowColor || activeAiTheme.glowRgba}`
+                              : undefined,
+                          }
+                        : undefined
+                    }
+                  >
+                    AI Manager
+                  </span>
+                </div>
                 <h3 className="mt-1 font-serif text-lg font-bold text-[#22150E] truncate">
                   {currentUser?.displayName || 'Juan Orozco'}
                 </h3>

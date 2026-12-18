@@ -373,7 +373,7 @@ export async function renderCouponInvoiceCanvas(
 
   ctx.fillStyle = '#FFFDF9';
   ctx.font = '700 32px "Fraunces", Georgia, serif';
-  ctx.fillText('FACTURA DE OBSEQUIO · CUPÓN OFICIAL', CANVAS_W / 2, 222);
+  ctx.fillText('COMPROBANTE DE PARTICIPACIÓN', CANVAS_W / 2, 222);
 
   ctx.fillStyle = 'rgba(244, 202, 115, 0.55)';
   ctx.fillRect(220, 240, 270, 1);
@@ -382,7 +382,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillStyle = '#F4CA73';
   ctx.fillText('✦', CANVAS_W / 2, 245);
 
-  // 3. Highlighted Metallic Gold NÚMERO DE ORDEN Block
+  // 3. Highlighted Metallic Gold CÓDIGO DE PARTICIPACIÓN Block
   const orderX = 64;
   const orderY = 266;
   const orderW = CANVAS_W - 128;
@@ -402,7 +402,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillStyle = '#F4CA73';
   ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('NÚMERO DE ORDEN · CÓDIGO DE RECLAMO', CANVAS_W / 2, orderY + 38);
+  ctx.fillText('CÓDIGO DE PARTICIPACIÓN · REGISTRO OFICIAL', CANVAS_W / 2, orderY + 38);
 
   const codeGrad = ctx.createLinearGradient(340, orderY + 52, 740, orderY + 112);
   codeGrad.addColorStop(0, '#FDE68A');
@@ -417,7 +417,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillStyle = '#C8A986';
   ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(
-    `VERIFIED · CIPRIAN-ATELIER · ${params.claimCode}`,
+    `VERIFICADO · QR-CALIENTE · ${params.claimCode}`,
     CANVAS_W / 2,
     orderY + 170
   );
@@ -456,7 +456,7 @@ export async function renderCouponInvoiceCanvas(
   ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('DETALLES DEL COMPROBANTE', tableX + 32, tableY + 42);
 
-  const badgeText = 'CÓDIGO VÁLIDO · PENDIENTE DE CANJE';
+  const badgeText = 'PARTICIPACIÓN ACTIVA · PROBABILIDAD DE GANAR';
   ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
   const badgeW = ctx.measureText(badgeText).width + 28;
   const badgeX = tableX + tableW - 32 - badgeW;
@@ -479,11 +479,11 @@ export async function renderCouponInvoiceCanvas(
   const cleanAddress = params.leadAddress?.trim() || 'Cobertura autorizada';
 
   const rows: Array<{ label: string; value: string; highlight?: boolean }> = [
-    { label: 'Fecha y hora de emisión', value: issuedStr },
-    { label: 'Titular del cupón', value: params.leadName.trim() || 'Invitado Especial' },
+    { label: 'Fecha y hora de registro', value: issuedStr },
+    { label: 'Participante registrado', value: params.leadName.trim() || 'Invitado Especial' },
     { label: 'Teléfono de contacto', value: cleanPhone },
     { label: 'Ubicación', value: cleanAddress },
-    { label: 'Total Cortesía', value: '$0.00 USD · Sin obligación de compra', highlight: true },
+    { label: 'Tipo de registro', value: 'Probabilidad de ganar · No es premio asegurado', highlight: true },
   ];
 
   rows.forEach((row, idx) => {
@@ -585,7 +585,7 @@ export async function renderCouponInvoiceCanvas(
   const infoX = stageX + stageW + 32;
   const infoW = prizeX + prizeW - infoX - 30;
 
-  const tagLabel = (params.gift.tag || 'OBSEQUIO EXCLUSIVO ROYAL PRESTIGE').toUpperCase();
+  const tagLabel = 'POSIBLE OBSEQUIO EN PARTICIPACIÓN';
   ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
   const tagPillW = Math.min(infoW, ctx.measureText(tagLabel).width + 26);
   drawRoundedRectPath(ctx, infoX, stageY + 2, tagPillW, 28, 14);
@@ -610,7 +610,11 @@ export async function renderCouponInvoiceCanvas(
   const subtitleStartY = stageY + 68 + nameLines.length * 38 + 6;
   ctx.fillStyle = '#DECAB4';
   ctx.font = '400 17px "Plus Jakarta Sans", sans-serif';
-  const subLines = wrapTextLines(ctx, params.gift.subtitle || '', infoW, 3);
+  const baseSubtitle = (params.gift.subtitle || '').trim().replace(/\.+$/, '');
+  const participationSubtitle = baseSubtitle
+    ? `${baseSubtitle}. Participas con probabilidad de ganar (no es un premio asegurado).`
+    : 'Participas con probabilidad de ganar este obsequio. No constituye un premio asegurado.';
+  const subLines = wrapTextLines(ctx, participationSubtitle, infoW, 3);
   subLines.forEach((line, i) => {
     ctx.fillText(line, infoX, subtitleStartY + i * 24);
   });
@@ -645,13 +649,13 @@ export async function renderCouponInvoiceCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#E5AE4E';
   ctx.font = '700 13.5px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('VALIDACIÓN OFICIAL DEL CUPÓN', noteX, 1344);
+  ctx.fillText('UN ASESOR TE ATENDERÁ', noteX, 1344);
 
   ctx.fillStyle = '#EFE3D2';
   ctx.font = '500 18px "Plus Jakarta Sans", sans-serif';
   const validityLines = wrapTextLines(
     ctx,
-    'Presenta este Número de Orden para validar tu obsequio. El código se invalida automáticamente una vez asignado en sistema.',
+    'Tu registro otorga una probabilidad de ganar uno de los obsequios exhibidos (no constituye un premio asegurado). Un asesor de QR Caliente te atenderá pronto.',
     noteW,
     3
   );
@@ -672,8 +676,8 @@ export async function renderCouponInvoiceCanvas(
 
 export async function saveCouponInvoicePng(params: CouponInvoiceParams): Promise<void> {
   const canvas = await renderCouponInvoiceCanvas(params);
-  const safeCode = (params.claimCode || 'CUPON').replace(/[^a-zA-Z0-9_-]/g, '');
-  const filename = `Factura-Cupon-${safeCode}.png`;
+  const safeCode = (params.claimCode || 'REGISTRO').replace(/[^a-zA-Z0-9_-]/g, '');
+  const filename = `Comprobante-Participacion-${safeCode}.png`;
 
   const blob = await new Promise<Blob | null>((resolve) => {
     try {
@@ -713,8 +717,8 @@ export async function saveCouponInvoicePng(params: CouponInvoiceParams): Promise
         try {
           await navigator.share({
             files: [file],
-            title: `Factura de Obsequio · ${params.claimCode}`,
-            text: `Cupón oficial ${params.claimCode} - ${params.gift.name}`,
+            title: `Comprobante de Participación · ${params.claimCode}`,
+            text: `Participación ${params.claimCode} (${params.gift.name}) · Probabilidad de ganar, no es premio asegurado. Un asesor te atenderá.`,
           });
           return;
         } catch (err) {

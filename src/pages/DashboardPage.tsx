@@ -2102,13 +2102,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       ? appState.settings.processControls?.aiManagerAccentColor ?? null
       : null;
   const activeRoleTheme = getEffectiveRoleTheme(userRole, aiManagerAccentColor);
-  const customActivePillStyle: React.CSSProperties | undefined = activeRoleTheme.isCustomAccent
+  const isAiRainbowMode = userRole === 'ai_manager' && Boolean(activeRoleTheme.isRainbow);
+  const aiAccentMode: 'rainbow' | 'custom' | undefined =
+    userRole === 'ai_manager'
+      ? activeRoleTheme.isRainbow
+        ? 'rainbow'
+        : activeRoleTheme.isCustomAccent
+          ? 'custom'
+          : undefined
+      : undefined;
+  const rootAiAccentStyle: React.CSSProperties | undefined =
+    userRole === 'ai_manager' && (activeRoleTheme.isCustomAccent || activeRoleTheme.isRainbow)
+      ? ({
+          '--ai-rank-color': activeRoleTheme.rankTextColor || activeRoleTheme.textAccentColor,
+          '--ai-rank-color-light':
+            activeRoleTheme.rankTextColorDark || activeRoleTheme.textAccentDarkColor,
+          '--ai-rank-glow': activeRoleTheme.rankGlowColor || activeRoleTheme.glowRgba,
+        } as React.CSSProperties)
+      : undefined;
+  const customActivePillStyle: React.CSSProperties | undefined = isAiRainbowMode
     ? {
-        background: activeRoleTheme.activePillBg,
         borderColor: activeRoleTheme.activePillBorder,
         boxShadow: activeRoleTheme.activePillShadow,
       }
-    : undefined;
+    : activeRoleTheme.isCustomAccent
+      ? {
+          background: activeRoleTheme.activePillBg,
+          borderColor: activeRoleTheme.activePillBorder,
+          boxShadow: activeRoleTheme.activePillShadow,
+        }
+      : undefined;
 
   const handleAiManagerSessionTokenUpdated = (_sessionToken?: string) => {
     void verifyDsbSession().then((res) => {
@@ -2153,6 +2176,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     <div
       className="relative min-h-[100dvh] sm:pb-16 overflow-x-clip dsb-theme-root"
       data-dsb-surface={surfaceTheme}
+      data-ai-accent-mode={aiAccentMode}
+      style={rootAiAccentStyle}
     >
       <DashboardBackdrop
         role={userRole}
@@ -2867,8 +2892,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           }`}
         >
           <div
-            className="h-[1.5px] w-full opacity-85"
-            style={{ background: activeRoleTheme.headerStrip }}
+            className={`h-[1.5px] w-full opacity-85 ${isAiRainbowMode ? 'dsb-ai-rainbow-strip' : ''}`}
+            style={isAiRainbowMode ? undefined : { background: activeRoleTheme.headerStrip }}
           />
           <div className="px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <div
@@ -2898,9 +2923,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         : 'snap-start shrink-0 min-w-[64px] flex-1'
                     } ${
                       isActive
-                        ? activeRoleTheme.isCustomAccent
-                          ? 'border text-white'
-                          : activeRoleTheme.activePillClass
+                        ? isAiRainbowMode
+                          ? 'border text-white dsb-ai-rainbow-bg'
+                          : activeRoleTheme.isCustomAccent
+                            ? 'border text-white'
+                            : activeRoleTheme.activePillClass
                         : isDarkSurface
                           ? surfaceTheme === 'royal-blue'
                             ? 'text-[#C9DCF5]/85 active:bg-[#93C5FD]/12'

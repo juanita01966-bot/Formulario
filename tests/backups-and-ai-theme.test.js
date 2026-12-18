@@ -673,13 +673,17 @@ describe('Automated Daily Backups, AI Manager Backups API & Exclusive AI Accent 
   });
 
   describe('4. Exclusive AI Manager Accent Color (aiManagerAccentColor) & Passwordless Settings Save', () => {
-    test('Unit validation accepts strict #RRGGBB, null, empty string and rejects invalid formats', () => {
+    test('Unit validation accepts strict #RRGGBB, rainbow (case-insensitive), null, empty string and rejects invalid formats', () => {
       assert.deepStrictEqual(normalizeAiManagerAccentColor('#2563eb'), { ok: true, value: '#2563EB' });
       assert.deepStrictEqual(normalizeAiManagerAccentColor('  #C81E2B  '), { ok: true, value: '#C81E2B' });
+      assert.deepStrictEqual(normalizeAiManagerAccentColor('rainbow'), { ok: true, value: 'rainbow' });
+      assert.deepStrictEqual(normalizeAiManagerAccentColor('RAINBOW'), { ok: true, value: 'rainbow' });
+      assert.deepStrictEqual(normalizeAiManagerAccentColor('  Rainbow  '), { ok: true, value: 'rainbow' });
       assert.deepStrictEqual(normalizeAiManagerAccentColor(null), { ok: true, value: null });
       assert.deepStrictEqual(normalizeAiManagerAccentColor(''), { ok: true, value: null });
       assert.strictEqual(normalizeAiManagerAccentColor('#FFF').ok, false);
       assert.strictEqual(normalizeAiManagerAccentColor('red').ok, false);
+      assert.strictEqual(normalizeAiManagerAccentColor('rainbows').ok, false);
       assert.strictEqual(normalizeAiManagerAccentColor('#GGGGGG').ok, false);
       assert.strictEqual(normalizeAiManagerAccentColor('2563EB').ok, false);
       assert.strictEqual(normalizeAiManagerAccentColor(123456).ok, false);
@@ -838,6 +842,61 @@ describe('Automated Daily Backups, AI Manager Backups API & Exclusive AI Accent 
       });
       assert.strictEqual(setAgainRes.status, 200);
       assert.strictEqual((await setAgainRes.json()).processControls.aiManagerAccentColor, '#7C3AED');
+
+      const setRainbowRes = await fetch(`${baseUrl}/api/ai-manager/process-controls`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiManagerToken}`,
+        },
+        body: JSON.stringify({ aiManagerAccentColor: 'RAINBOW' }),
+      });
+      assert.strictEqual(setRainbowRes.status, 200);
+      const savedRainbow = await setRainbowRes.json();
+      assert.strictEqual(savedRainbow.ok, true);
+      assert.strictEqual(savedRainbow.processControls.aiManagerAccentColor, 'rainbow');
+      assert.strictEqual(savedRainbow.state.settings.processControls.aiManagerAccentColor, 'rainbow');
+
+      // AI Manager receives 'rainbow' in GET /api/state
+      const aiRainbowStateRes = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${aiManagerToken}` },
+      });
+      assert.strictEqual(aiRainbowStateRes.status, 200);
+      const aiRainbowState = await aiRainbowStateRes.json();
+      assert.strictEqual(aiRainbowState.settings.processControls.aiManagerAccentColor, 'rainbow');
+
+      // Public + non-ai_manager roles NEVER receive 'rainbow'
+      const publicRainbowStateRes = await fetch(`${baseUrl}/api/state`);
+      assert.strictEqual(publicRainbowStateRes.status, 200);
+      const publicRainbowState = await publicRainbowStateRes.json();
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(
+          publicRainbowState.settings.processControls,
+          'aiManagerAccentColor'
+        ),
+        false
+      );
+
+      for (const [roleName, token] of [
+        ['lider', liderToken],
+        ['admin', adminToken],
+        ['vendedor', vendedorToken],
+        ['telemarketing', telemarketingToken],
+      ]) {
+        const roleRainbowRes = await fetch(`${baseUrl}/api/state`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.strictEqual(roleRainbowRes.status, 200);
+        const roleRainbowState = await roleRainbowRes.json();
+        assert.strictEqual(
+          Object.prototype.hasOwnProperty.call(
+            roleRainbowState.settings.processControls,
+            'aiManagerAccentColor'
+          ),
+          false,
+          `rainbow aiManagerAccentColor leaked to ${roleName}`
+        );
+      }
 
       const resetNullRes = await fetch(`${baseUrl}/api/settings/process-controls`, {
         method: 'PATCH',

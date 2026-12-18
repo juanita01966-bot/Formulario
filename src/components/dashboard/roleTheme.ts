@@ -39,7 +39,11 @@ export interface RoleThemeConfig {
   ringStroke: string;
   glowRgba: string;
   isCustomAccent?: boolean;
+  isRainbow?: boolean;
   customHex?: string | null;
+  rankTextColor?: string;
+  rankTextColorDark?: string;
+  rankGlowColor?: string;
 }
 
 export type RoleTheme = RoleThemeConfig;
@@ -52,6 +56,7 @@ export interface AiManagerColorSwatch {
 }
 
 export const DEFAULT_AI_MANAGER_ACCENT_HEX = '#C8962E';
+export const AI_MANAGER_RAINBOW_VALUE = 'rainbow';
 
 export const AI_MANAGER_COLOR_SWATCHES: AiManagerColorSwatch[] = [
   { id: 'oro-imperial', name: 'Oro Imperial', hex: '#C8962E', subtitle: '24K Predeterminado' },
@@ -108,7 +113,11 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     ringStroke: 'rgba(184, 134, 30, 0.26)',
     glowRgba: 'rgba(184, 134, 30, 0.28)',
     isCustomAccent: false,
+    isRainbow: false,
     customHex: null,
+    rankTextColor: '#8A5610',
+    rankTextColorDark: '#F7DC88',
+    rankGlowColor: 'rgba(200, 150, 46, 0.42)',
   },
   lider: {
     role: 'lider',
@@ -290,6 +299,10 @@ export function isValidHexColor(hex?: string | null): hex is string {
   return typeof hex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(hex.trim());
 }
 
+export function isRainbowAccent(value?: string | null): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === AI_MANAGER_RAINBOW_VALUE;
+}
+
 export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '').trim();
   const num = parseInt(clean, 16);
@@ -298,6 +311,20 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } {
     g: (num >> 8) & 255,
     b: num & 255,
   };
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function contrastRatio(lumA: number, lumB: number): number {
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -384,17 +411,69 @@ export function getRoleTheme(role?: UserRole | null): RoleThemeConfig {
 
 /**
  * Computes the effective dashboard role theme.
- * - For any role !== 'ai_manager', or empty/invalid hex, returns getRoleTheme(role) unchanged.
+ * - For any role !== 'ai_manager', or empty/invalid accent, returns getRoleTheme(role) unchanged.
+ * - For role === 'ai_manager' with 'rainbow', returns a cohesive iridescent Rainbow theme.
  * - For role === 'ai_manager' with a valid custom #RRGGBB hex, derives a cohesive,
- *   high-contrast luxury palette via HSL luminance calibration so every tint, glow,
- *   pill gradient, and text accent stays legible across porcelain, obsidian-marble, and royal-blue.
+ *   high-contrast luxury palette via HSL + WCAG luminance calibration so every tint, glow,
+ *   rank tag, pill gradient, and text accent stays legible across porcelain, obsidian-marble, and royal-blue.
  */
 export function getEffectiveRoleTheme(
   role?: UserRole | null,
   aiManagerAccentColor?: string | null
 ): RoleTheme {
   const base = getRoleTheme(role);
-  if (role !== 'ai_manager' || !isValidHexColor(aiManagerAccentColor)) {
+  if (role !== 'ai_manager') {
+    return base;
+  }
+
+  if (isRainbowAccent(aiManagerAccentColor)) {
+    return {
+      ...base,
+      primary: '#7C3AED',
+      mid: '#EC4899',
+      bright: '#38BDF8',
+      brass: '#F7E06E',
+      light: '#FDF4FF',
+      accentMetallic: '#E879F9',
+      headerStrip:
+        'linear-gradient(90deg, #FF5F6D 0%, #FFC371 16%, #F7E06E 32%, #4ADE80 48%, #38BDF8 64%, #818CF8 80%, #E879F9 100%)',
+      heroGradient:
+        'linear-gradient(135deg, #5B1246 0%, #7C2D12 24%, #0E5A5A 52%, #1D4ED8 76%, #6D28D9 100%)',
+      progressGradient:
+        'linear-gradient(90deg, #FF5F6D 0%, #F7E06E 30%, #4ADE80 55%, #38BDF8 78%, #E879F9 100%)',
+      gradient:
+        'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
+      activePillBg:
+        'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
+      activePillBorder: 'rgba(255, 255, 255, 0.42)',
+      activePillShadow:
+        '0 6px 22px -4px rgba(139, 92, 246, 0.52), 0 0 16px -3px rgba(56, 189, 248, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42)',
+      badgeBg: 'rgba(139, 92, 246, 0.14)',
+      chipBg: 'rgba(139, 92, 246, 0.14)',
+      chipBorder: 'rgba(232, 121, 249, 0.42)',
+      chipText: '#6D28D9',
+      spotlightRgba: 'rgba(139, 92, 246, 0.14)',
+      spotlightBorderRgba: 'rgba(232, 121, 249, 0.46)',
+      borderTint: 'rgba(139, 92, 246, 0.32)',
+      textAccentColor: '#7C3AED',
+      textAccentDarkColor: '#F0ABFC',
+      rankTextColor: '#7C3AED',
+      rankTextColorDark: '#F0ABFC',
+      rankGlowColor: 'rgba(168, 85, 247, 0.48)',
+      backdropWash:
+        'radial-gradient(ellipse 85% 65% at 15% 12%, rgba(255, 95, 109, 0.13) 0%, transparent 56%), radial-gradient(ellipse 75% 60% at 86% 82%, rgba(56, 189, 248, 0.14) 0%, transparent 58%), radial-gradient(ellipse 58% 48% at 72% 16%, rgba(168, 85, 247, 0.15) 0%, transparent 56%), linear-gradient(155deg, #FEFCFF 0%, #FAF5FF 48%, #F2F7FF 100%)',
+      orbPrimary: 'rgba(232, 121, 249, 0.20)',
+      orbSecondary: 'rgba(56, 189, 248, 0.18)',
+      orbTertiary: 'rgba(251, 191, 36, 0.18)',
+      ringStroke: 'rgba(139, 92, 246, 0.30)',
+      glowRgba: 'rgba(168, 85, 247, 0.30)',
+      isCustomAccent: true,
+      isRainbow: true,
+      customHex: AI_MANAGER_RAINBOW_VALUE,
+    };
+  }
+
+  if (!isValidHexColor(aiManagerAccentColor)) {
     return base;
   }
 
@@ -409,6 +488,7 @@ export function getEffectiveRoleTheme(
   // Calibrate saturation & luminance bands so even very bright or very dark user picks stay luxurious and accessible
   const satRich = s < 14 ? clamp(s, 4, 16) : clamp(s, 36, 88);
   const satSoft = s < 14 ? clamp(s, 4, 14) : clamp(s * 0.72, 22, 68);
+  const satRank = s < 14 ? clamp(s, 6, 18) : clamp(s, 48, 92);
 
   const deepHex = hslToHex(h, clamp(satRich + 4, 6, 90), clamp(l * 0.34, 11, 20));
   const darkMidHex = hslToHex(h, satRich, clamp(l * 0.68, 24, 36));
@@ -419,6 +499,24 @@ export function getEffectiveRoleTheme(
   const lightHex = hslToHex(h, satSoft, 95);
   const washMidHex = hslToHex(h, clamp(satSoft * 0.55, 4, 36), 96);
   const washEndHex = hslToHex(h, clamp(satSoft * 0.62, 6, 42), 92);
+
+  // WCAG-calibrated rank tag color for light porcelain (#FAF7F2, lum ~0.93): darken until >= 4.6:1 contrast
+  let rankLightL = clamp(l, 22, 44);
+  let rankLightRgb = hslToRgb(h, satRank, rankLightL);
+  while (contrastRatio(0.92, relativeLuminance(rankLightRgb.r, rankLightRgb.g, rankLightRgb.b)) < 4.6 && rankLightL > 14) {
+    rankLightL -= 2;
+    rankLightRgb = hslToRgb(h, satRank, rankLightL);
+  }
+  const rankTextColor = rgbToHex(rankLightRgb.r, rankLightRgb.g, rankLightRgb.b);
+
+  // Luminous high-contrast rank tag color for dark obsidian-marble & royal-blue (lum ~0.025): brighten until >= 6.5:1
+  let rankDarkL = clamp(Math.max(l + 22, 68), 66, 84);
+  let rankDarkRgb = hslToRgb(h, clamp(satRank, 12, 92), rankDarkL);
+  while (contrastRatio(0.03, relativeLuminance(rankDarkRgb.r, rankDarkRgb.g, rankDarkRgb.b)) < 6.5 && rankDarkL < 90) {
+    rankDarkL += 2;
+    rankDarkRgb = hslToRgb(h, clamp(satRank, 12, 92), rankDarkL);
+  }
+  const rankTextColorDark = rgbToHex(rankDarkRgb.r, rankDarkRgb.g, rankDarkRgb.b);
 
   const primaryRgb = hexToRgb(darkMidHex);
   const midRgb = hexToRgb(midHex);
@@ -450,12 +548,15 @@ export function getEffectiveRoleTheme(
     badgeBg: rgbaStr(midRgb, 0.14),
     chipBg: rgbaStr(midRgb, 0.14),
     chipBorder: rgbaStr(midRgb, 0.36),
-    chipText: darkMidHex,
+    chipText: rankTextColor,
     spotlightRgba: rgbaStr(midRgb, 0.13),
     spotlightBorderRgba: rgbaStr(brightRgb, 0.42),
     borderTint: rgbaStr(primaryRgb, 0.30),
-    textAccentColor: darkMidHex,
-    textAccentDarkColor: metallicHex,
+    textAccentColor: rankTextColor,
+    textAccentDarkColor: rankTextColorDark,
+    rankTextColor,
+    rankTextColorDark,
+    rankGlowColor: rgbaStr(brightRgb, 0.46),
     backdropWash: `radial-gradient(ellipse 85% 65% at 15% 12%, ${rgbaStr(midRgb, 0.17)} 0%, transparent 58%), radial-gradient(ellipse 75% 60% at 86% 82%, ${rgbaStr(primaryRgb, 0.13)} 0%, transparent 60%), radial-gradient(ellipse 55% 45% at 72% 16%, ${rgbaStr(metallicRgb, 0.20)} 0%, transparent 55%), linear-gradient(155deg, #FEFCF8 0%, ${washMidHex} 48%, ${washEndHex} 100%)`,
     orbPrimary: rgbaStr(midRgb, 0.20),
     orbSecondary: rgbaStr(primaryRgb, 0.16),
@@ -463,6 +564,7 @@ export function getEffectiveRoleTheme(
     ringStroke: rgbaStr(primaryRgb, 0.26),
     glowRgba: rgbaStr(midRgb, 0.28),
     isCustomAccent: true,
+    isRainbow: false,
     customHex: normalizedHex,
   };
 }

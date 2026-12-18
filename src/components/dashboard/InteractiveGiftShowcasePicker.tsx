@@ -677,9 +677,11 @@ export const GiftLightboxModal: React.FC<GiftLightboxModalProps> = ({
 
 export interface InteractiveGiftShowcasePickerProps {
   gifts: GiftItem[];
-  selectedIds: string[];
-  onChange: (nextIds: string[]) => void;
+  selectedIds?: string[];
+  selectedGiftIds?: string[];
+  onChange?: (nextIds: string[]) => void;
   disabled?: boolean;
+  readOnly?: boolean;
   label?: string;
   maxGifts?: number;
 }
@@ -687,81 +689,107 @@ export interface InteractiveGiftShowcasePickerProps {
 export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePickerProps> = ({
   gifts,
   selectedIds,
+  selectedGiftIds,
   onChange,
   disabled = false,
-  label = 'Regalos asignados',
+  readOnly = false,
+  label,
   maxGifts = 10,
 }) => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxGiftId, setLightboxGiftId] = useState<string | null>(null);
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
 
-  // Show all active gifts + any currently selected gift even if inactive
+  const effectiveSelectedIds = useMemo(
+    () => (readOnly ? [] : (selectedIds ?? selectedGiftIds ?? [])),
+    [readOnly, selectedIds, selectedGiftIds]
+  );
+
+  // In readOnly showcase mode, show all active gifts; in picker mode, also keep any currently selected inactive gift visible
   const visibleGifts = useMemo(() => {
-    const selectedSet = new Set(selectedIds);
+    if (readOnly) {
+      return gifts.filter((g) => g.active);
+    }
+    const selectedSet = new Set(effectiveSelectedIds);
     return gifts.filter((g) => g.active || selectedSet.has(g.id));
-  }, [gifts, selectedIds]);
+  }, [gifts, effectiveSelectedIds, readOnly]);
 
   const handleToggleGift = useCallback(
     (giftId: string) => {
-      if (disabled) return;
-      if (selectedIds.includes(giftId)) {
-        onChange(selectedIds.filter((id) => id !== giftId));
+      if (disabled || readOnly || !onChange) return;
+      if (effectiveSelectedIds.includes(giftId)) {
+        onChange(effectiveSelectedIds.filter((id) => id !== giftId));
       } else {
-        if (selectedIds.length >= maxGifts) return;
-        onChange([...selectedIds, giftId]);
+        if (effectiveSelectedIds.length >= maxGifts) return;
+        onChange([...effectiveSelectedIds, giftId]);
       }
     },
-    [disabled, selectedIds, onChange, maxGifts]
+    [disabled, readOnly, effectiveSelectedIds, onChange, maxGifts]
   );
 
   const openPresentation = (giftId?: string | null) => {
     if (visibleGifts.length === 0) return;
     const targetId =
       giftId ||
-      selectedIds.find((id) => visibleGifts.some((g) => g.id === id)) ||
+      (!readOnly
+        ? effectiveSelectedIds.find((id) => visibleGifts.some((g) => g.id === id))
+        : undefined) ||
       visibleGifts[0]?.id ||
       null;
     setLightboxGiftId(targetId);
     setLightboxOpen(true);
   };
 
+  const resolvedLabel = label ?? (readOnly ? 'Regalos disponibles' : 'Regalos asignados');
+
   const countLabel =
-    selectedIds.length === 0
+    effectiveSelectedIds.length === 0
       ? 'Sin regalo seleccionado'
-      : selectedIds.length === 1
+      : effectiveSelectedIds.length === 1
         ? '1 regalo seleccionado'
-        : `${selectedIds.length} regalos seleccionados`;
+        : `${effectiveSelectedIds.length} regalos seleccionados`;
 
   return (
     <div className="space-y-2.5 min-w-0 max-w-full">
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {readOnly ? (
+          <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#22150E]">
               <Gift className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
-              <span>{label}</span>
+              <span>{resolvedLabel}</span>
             </span>
-            <span
-              data-preserve-surface={selectedIds.length > 0 ? 'true' : undefined}
-              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
-                selectedIds.length > 0
-                  ? 'border-[#E5AE4E]/80 bg-gradient-to-r from-[#8B0018] via-[#B45309] to-[#C88A2B] text-white shadow-2xs'
-                  : 'border-[#DFCBB3] bg-white/80 text-[#6E5341]'
-              }`}
-            >
-              {countLabel}
-            </span>
+            <p className="text-[11px] text-[#6E5341] mt-0.5 leading-snug">
+              Toca cualquiera para ampliar y mostrar
+            </p>
           </div>
-          <p className="text-[11px] text-[#6E5341] mt-0.5 leading-snug">
-            Toca uno o varios regalos para asignarlos · Usa{' '}
-            <span className="font-semibold">Ampliar</span> para mostrarlo al cliente.
-          </p>
-        </div>
+        ) : (
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#22150E]">
+                <Gift className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                <span>{resolvedLabel}</span>
+              </span>
+              <span
+                data-preserve-surface={effectiveSelectedIds.length > 0 ? 'true' : undefined}
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                  effectiveSelectedIds.length > 0
+                    ? 'border-[#E5AE4E]/80 bg-gradient-to-r from-[#8B0018] via-[#B45309] to-[#C88A2B] text-white shadow-2xs'
+                    : 'border-[#DFCBB3] bg-white/80 text-[#6E5341]'
+                }`}
+              >
+                {countLabel}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#6E5341] mt-0.5 leading-snug">
+              Toca uno o varios regalos para asignarlos · Usa{' '}
+              <span className="font-semibold">Ampliar</span> para mostrarlo al cliente.
+            </p>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {selectedIds.length > 0 && !disabled && (
+          {!readOnly && effectiveSelectedIds.length > 0 && !disabled && onChange && (
             <button
               type="button"
               onClick={() => onChange([])}
@@ -793,24 +821,33 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 min-w-0">
           {visibleGifts.map((gift) => {
-            const selectedIdx = selectedIds.indexOf(gift.id);
-            const isSelected = selectedIdx >= 0;
+            const selectedIdx = readOnly ? -1 : effectiveSelectedIds.indexOf(gift.id);
+            const isSelected = !readOnly && selectedIdx >= 0;
             const customOk = Boolean(gift.customImageUrl && !imgErrors[gift.id]);
             const accent = gift.accentColor || DEFAULT_GIFT_ACCENT;
+            const handleCardActivate = () => {
+              if (disabled) return;
+              if (readOnly) {
+                openPresentation(gift.id);
+              } else {
+                handleToggleGift(gift.id);
+              }
+            };
 
             return (
               <div
                 key={gift.id}
                 role="button"
                 tabIndex={disabled ? -1 : 0}
-                aria-pressed={isSelected}
+                aria-pressed={readOnly ? undefined : isSelected}
+                aria-label={readOnly ? `Ampliar ${gift.name}` : undefined}
                 aria-disabled={disabled}
-                onClick={() => handleToggleGift(gift.id)}
+                onClick={handleCardActivate}
                 onKeyDown={(e) => {
                   if (disabled) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    handleToggleGift(gift.id);
+                    handleCardActivate();
                   }
                 }}
                 className={`group relative flex flex-col min-w-0 rounded-2xl border p-2 sm:p-2.5 text-left transition-all select-none ${
@@ -829,17 +866,18 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
                     background: `radial-gradient(85% 80% at 50% 42%, ${accent}38 0%, #241710 68%, #140C08 100%)`,
                   }}
                 >
-                  {/* Selection Order Pill (Top-Left) */}
-                  {isSelected ? (
-                    <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#FDE68A]/80 bg-gradient-to-r from-[#8B0018] via-[#B45309] to-[#C88A2B] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-md tabular-nums">
-                      <Check className="h-2.5 w-2.5 shrink-0" />
-                      <span>#{selectedIdx + 1}</span>
-                    </span>
-                  ) : (
-                    <span className="absolute top-1.5 left-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/70 group-hover:border-[#F4D084] transition-colors">
-                      <span className="h-2 w-2 rounded-full bg-white/25 group-hover:bg-[#F4D084]/75" />
-                    </span>
-                  )}
+                  {/* Selection Order Pill (Top-Left, interactive picker mode only) */}
+                  {!readOnly &&
+                    (isSelected ? (
+                      <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#FDE68A]/80 bg-gradient-to-r from-[#8B0018] via-[#B45309] to-[#C88A2B] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-md tabular-nums">
+                        <Check className="h-2.5 w-2.5 shrink-0" />
+                        <span>#{selectedIdx + 1}</span>
+                      </span>
+                    ) : (
+                      <span className="absolute top-1.5 left-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/70 group-hover:border-[#F4D084] transition-colors">
+                        <span className="h-2 w-2 rounded-full bg-white/25 group-hover:bg-[#F4D084]/75" />
+                      </span>
+                    ))}
 
                   {/* Dedicated Ampliar (Enlarge) Icon Button (Top-Right — stops propagation!) */}
                   <button
@@ -906,10 +944,10 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
         open={lightboxOpen}
         gifts={visibleGifts}
         initialGiftId={lightboxGiftId}
-        selectedIds={selectedIds}
-        onToggleSelect={disabled ? undefined : handleToggleGift}
+        selectedIds={readOnly ? [] : effectiveSelectedIds}
+        onToggleSelect={readOnly || disabled || !onChange ? undefined : handleToggleGift}
         onClose={() => setLightboxOpen(false)}
-        title="Catálogo Interactivo de Obsequios"
+        title={readOnly ? 'Presentación de Obsequios' : 'Catálogo Interactivo de Obsequios'}
       />
     </div>
   );

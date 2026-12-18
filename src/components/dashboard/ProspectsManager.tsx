@@ -110,9 +110,7 @@ import {
   GiftLightboxModal,
   InteractiveGiftShowcasePicker,
   formatLeadGiftNames,
-  getLeadGiftIds,
   resolveLeadDisplayGifts,
-  toSelectedGiftSummaries,
 } from './InteractiveGiftShowcasePicker';
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
@@ -494,11 +492,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
 
-  const defaultGiftId = useMemo(
-    () => gifts.find((g) => g.active)?.id || gifts[0]?.id || '',
-    [gifts]
-  );
-
   const modalAccountsPool = allAccounts ?? accounts;
   const modalReferrersPool = allReferrers ?? referrers;
   const modalEventsPool = allEvents ?? events;
@@ -555,9 +548,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualPhone, setManualPhone] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [manualAddressCoords, setManualAddressCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [manualSelectedGiftIds, setManualSelectedGiftIds] = useState<string[]>(() =>
-    defaultGiftId ? [defaultGiftId] : []
-  );
   // Optional Qualification fields
   const [manualWhoCooks, setManualWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [manualHouseholdWorkStatus, setManualHouseholdWorkStatus] =
@@ -652,7 +642,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   );
   const [editSourceType, setEditSourceType] = useState<LeadSourceType>('general');
   const [editEventId, setEditEventId] = useState('');
-  const [editSelectedGiftIds, setEditSelectedGiftIds] = useState<string[]>([]);
   const [editWhoCooks, setEditWhoCooks] = useState<HouseholdRoleOption | null>(null);
   const [editHouseholdWorkStatus, setEditHouseholdWorkStatus] =
     useState<HouseholdWorkStatus | null>(null);
@@ -1706,7 +1695,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setEditAddressCoords(q?.addressCoords ?? null);
     setEditSourceType(initialSourceType);
     setEditEventId(initialSourceType === 'event' ? lead.eventId || '' : '');
-    setEditSelectedGiftIds(getLeadGiftIds(lead));
     setEditWhoCooks(q?.whoCooks ?? null);
     setEditHouseholdWorkStatus(
       q?.householdWorkStatus === 'ambos' || q?.householdWorkStatus === 'uno_solo'
@@ -1759,25 +1747,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const resolvedGoldenArticles =
       editUsesGoldenTicket === true ? editGoldenArticles.slice(0, 2) : [];
 
-    // Resolve selected gifts (supports both active catalog gifts and any archived gift still assigned to this lead)
-    const leadFallbackGifts = resolveLeadDisplayGifts(editingLead, gifts);
-    const mergedGiftCatalog = [
-      ...gifts,
-      ...leadFallbackGifts.filter((fg) => !gifts.some((g) => g.id === fg.id)),
-    ];
-    const cleanEditGiftIds = Array.from(
-      new Set(editSelectedGiftIds.map((id) => id.trim()).filter(Boolean))
-    );
-    const editSelectedGifts = toSelectedGiftSummaries(cleanEditGiftIds, mergedGiftCatalog);
-
+    // Omit giftId/selectedGiftIds/selectedGifts so existing historical/QR gift data stays untouched
     const payload: EditLeadDetailsPayload = {
       name: trimmedName,
       phone: trimmedPhone,
       address: trimmedAddress,
       notes: trimmedNotes,
-      giftId: cleanEditGiftIds[0] || null,
-      selectedGiftIds: cleanEditGiftIds,
-      selectedGifts: editSelectedGifts,
       leadSourceType: editSourceType,
       eventId: editSourceType === 'event' ? editEventId || null : null,
       qualification: {
@@ -2621,7 +2596,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualPhone('');
     setManualAddress('');
     setManualAddressCoords(null);
-    setManualSelectedGiftIds(defaultGiftId ? [defaultGiftId] : []);
     setManualWhoCooks(null);
     setManualHouseholdWorkStatus(null);
     setManualWaterSource(null);
@@ -2722,11 +2696,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       resolvedReferralCode =
         (vendedorPartner ? normalizeCode(vendedorPartner.code) : '') || vendedorTagNorm || null;
     }
-    const validGiftIds = Array.from(
-      new Set(manualSelectedGiftIds.filter((id) => gifts.some((g) => g.id === id)))
-    );
-    const resolvedSelectedGifts = toSelectedGiftSummaries(validGiftIds, gifts);
-    const resolvedGiftId = validGiftIds[0] || '';
 
     const resolvedGoldenArticles =
       manualUsesGoldenTicket === true ? manualGoldenArticles.slice(0, 2) : [];
@@ -2767,9 +2736,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         name: createdName,
         phone: manualPhone.trim(),
         address: manualAddress.trim(),
-        giftId: resolvedGiftId,
-        selectedGiftIds: validGiftIds,
-        selectedGifts: resolvedSelectedGifts,
+        giftId: '',
+        selectedGiftIds: [],
+        selectedGifts: [],
         referrerId: resolvedReferrerId,
         referralCode: resolvedReferralCode,
         ...(isAiManager && manualLeaderId ? { leaderAccountId: manualLeaderId } : {}),
@@ -5466,14 +5435,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 </div>
               )}
 
-              {/* Interactive Multi-Gift Showcase Picker */}
+              {/* Catálogo visual de regalos disponibles (solo exhibición / zoom) */}
               <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3 sm:p-3.5 min-w-0">
                 <InteractiveGiftShowcasePicker
                   gifts={gifts}
-                  selectedIds={manualSelectedGiftIds}
-                  onChange={setManualSelectedGiftIds}
+                  selectedGiftIds={[]}
+                  onChange={() => {}}
                   disabled={manualSubmitting}
-                  label="Regalos asignados"
+                  readOnly
                 />
               </div>
 
@@ -7004,22 +6973,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                       </AnimatePresence>
                     </div>
 
-                    {/* 2b. Regalos asignados (Multi-selección interactiva + Presentación) */}
+                    {/* 2b. Catálogo visual de regalos disponibles (solo exhibición / zoom) */}
                     <div className="rounded-2xl border border-[#E6D5BF] bg-[#FAF3E8]/55 p-3 sm:p-3.5 min-w-0">
                       <InteractiveGiftShowcasePicker
-                        gifts={(() => {
-                          const leadGifts = editingLead
-                            ? resolveLeadDisplayGifts(editingLead, gifts)
-                            : [];
-                          return [
-                            ...gifts,
-                            ...leadGifts.filter((fg) => !gifts.some((g) => g.id === fg.id)),
-                          ];
-                        })()}
-                        selectedIds={editSelectedGiftIds}
-                        onChange={setEditSelectedGiftIds}
+                        gifts={gifts}
+                        selectedGiftIds={[]}
+                        onChange={() => {}}
                         disabled={editSubmitting}
-                        label="Regalos asignados"
+                        readOnly
                       />
                     </div>
 

@@ -818,7 +818,7 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
   const handleShareInvite = async () => {
     const shareUrl = getPublicLandingUrl(referralPartner?.code || referralCode);
     const text =
-      'Reclama tu obsequio exclusivo y comparte este acceso para participar por hasta $2,000 USD en productos Royal Prestige con QR Caliente.';
+      'Regístrate para participar con probabilidad de ganar uno de los obsequios Royal Prestige (no es un premio asegurado) y comparte este acceso para participar por hasta $2,000 USD con QR Caliente.';
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -953,14 +953,15 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
           {/* Hero Copy */}
           <div className="relative z-10 text-center space-y-2 sm:space-y-2.5 mb-4 sm:mb-5">
             <h1 className="font-serif text-[20px] sm:text-[26px] leading-[1.24] font-semibold tracking-tight text-[#22150E]">
-              Reclama tu obsequio exclusivo y participa por hasta{' '}
+              Participa por la probabilidad de ganar un obsequio exclusivo y hasta{' '}
               <span className="gold-foil-text font-bold">$2,000 USD</span> en productos Royal Prestige.
             </h1>
 
             <p className="text-xs sm:text-[13.5px] text-[#4E382B] leading-relaxed">
-              Registra tus datos para destapar tu regalo directo y comparte nuestro código QR con amigos o
-              familiares para participar por premios de hasta{' '}
-              <strong className="text-[#8C3318]">$2,000 USD</strong> en productos exclusivos de la marca.
+              Registra tus datos para participar con probabilidad de ganar uno de los obsequios exhibidos
+              (no constituye un premio asegurado) y comparte nuestro código QR con amigos o familiares para
+              participar por hasta <strong className="text-[#8C3318]">$2,000 USD</strong> en productos exclusivos
+              de la marca.
             </p>
 
             <p className="text-[11.5px] sm:text-xs text-[#6E5341] leading-relaxed">
@@ -981,7 +982,7 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
 
           {/* Compact 3-Step Experience Progress Strip */}
           <ol
-            aria-label="Pasos para reclamar tu obsequio"
+            aria-label="Pasos para registrar tu participación"
             className="relative z-10 mb-3.5 sm:mb-4 grid grid-cols-3 gap-1.5 sm:gap-2"
           >
             <li className="flex items-center gap-1.5 rounded-xl border border-[#C88A2B]/65 bg-gradient-to-br from-[#FFF9EE] to-[#F8E9CF] px-2 py-1.5 sm:px-2.5 sm:py-2 shadow-2xs">
@@ -1005,19 +1006,19 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
                 3
               </span>
               <span className="text-[10px] sm:text-[11px] font-semibold leading-tight text-[#5C4332]">
-                Destapa tu regalo
+                Elige tu cajita
               </span>
             </li>
           </ol>
 
-          {/* Form Header with adapted 3D Gift Box beside "Reclama tu premio" */}
+          {/* Form Header with adapted 3D Gift Box */}
           <div className="relative z-10 mb-4 sm:mb-5 flex items-center justify-between gap-3 rounded-2xl bg-[#FAF3E8]/70 border border-[#E6D5BF]/80 px-3.5 py-2.5 sm:px-4 sm:py-3">
             <div className="min-w-0">
               <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#22150E] leading-tight">
-                Reclama tu premio
+                Registra tu participación
               </h2>
               <p className="text-xs sm:text-[13px] text-[#5C4332] mt-1 leading-snug">
-                Completa tus datos, responde unas breves preguntas y destapa tu obsequio.
+                Completa tus datos, responde unas breves preguntas y participa con probabilidad de ganar uno de nuestros obsequios.
               </p>
             </div>
             <StylizedHeroGift3D
@@ -1442,8 +1443,9 @@ export const LeadFormCard: React.FC<LeadFormCardProps> = ({
                 className="mt-0.5 h-5 w-5 shrink-0 rounded border-[#C6A787] accent-[#8C3318] cursor-pointer"
               />
               <span className="text-[12.5px] leading-snug text-[#4E382B]">
-                Confirmo que soy mayor de 18 años y autorizo que me contacten por llamada, mensaje de texto o WhatsApp
-                para validar mi información y coordinar la entrega de mi regalo.
+                Confirmo que soy mayor de 18 años, comprendo que mi registro otorga una probabilidad de ganar
+                (no es un premio asegurado) y autorizo que un asesor me contacte por llamada, mensaje de texto
+                o WhatsApp para validar mi participación.
               </span>
             </label>
 

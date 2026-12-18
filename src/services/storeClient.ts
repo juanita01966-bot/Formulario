@@ -419,9 +419,12 @@ export function normalizeProcessControls(
   const googleCalendarLinks = normalizeGoogleCalendarLinks(src.googleCalendarLinks);
   const rawAiAccent =
     typeof src.aiManagerAccentColor === 'string' ? src.aiManagerAccentColor.trim() : '';
-  const aiManagerAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAiAccent)
-    ? rawAiAccent.toUpperCase()
-    : null;
+  const aiManagerAccentColor =
+    rawAiAccent.toLowerCase() === 'rainbow'
+      ? 'rainbow'
+      : /^#[0-9A-Fa-f]{6}$/.test(rawAiAccent)
+        ? rawAiAccent.toUpperCase()
+        : null;
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'

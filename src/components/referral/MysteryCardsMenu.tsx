@@ -473,7 +473,7 @@ const GiftBox3DTile: React.FC<GiftBox3DTileProps> = ({
           Cajita {roman}
         </p>
         <p className="mt-0.5 text-[8.5px] min-[390px]:text-[9.5px] sm:text-[10px] uppercase tracking-[0.04em] sm:tracking-[0.14em] text-[#E5AE4E]/85 group-hover:text-[#FEF08A] transition-colors leading-tight whitespace-nowrap">
-          Elegir regalo
+          Elegir cajita
         </p>
       </div>
     </motion.button>
@@ -535,12 +535,12 @@ export const MysteryCardsMenu: React.FC<MysteryCardsMenuProps> = ({
 
         <div className="text-center max-w-md mx-auto mb-4 sm:mb-6 px-1">
           <h2 className="font-serif text-[21px] sm:text-3xl font-semibold text-[#22150E] leading-tight">
-            {firstName}, elige una <span className="gold-foil-text">cajita de regalo</span>
+            {firstName}, elige una <span className="gold-foil-text">cajita participante</span>
           </h2>
           <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm text-[#5C4332] leading-relaxed">
             {randomizeGifts
-              ? 'Cada cajita mezcla premios Royal Prestige al azar. Toca cualquiera para elevarla, girarla y descubrir tu obsequio exclusivo.'
-              : 'Toca cualquiera de las cajas dentro del recuadro para elevarla, girarla y descubrir tu obsequio exclusivo.'}
+              ? 'Toca cualquiera de las cajitas para descubrir por qué obsequio Royal Prestige participas con probabilidad de ganar. No constituye un premio asegurado.'
+              : 'Toca cualquiera de las cajas dentro del recuadro para descubrir el posible obsequio de tu participación. No constituye un premio asegurado.'}
           </p>
         </div>
 

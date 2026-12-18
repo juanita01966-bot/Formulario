@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import type { UserRole } from '../../types/app';
-import { getRoleTheme } from './roleTheme';
+import { getRoleTheme, isRainbowAccent } from './roleTheme';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
 
 function useIsMobileViewport(): boolean {
@@ -61,6 +61,40 @@ function rgbToHex([r, g, b]: RgbTuple): string {
 
 function rgba([r, g, b]: RgbTuple, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+}
+
+function writeHslToRgbTuple(target: RgbTuple, hueDeg: number, satPct: number, lightPct: number): void {
+  const h = ((hueDeg % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, satPct)) / 100;
+  const l = Math.max(0, Math.min(100, lightPct)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r1 = 0;
+  let g1 = 0;
+  let b1 = 0;
+  if (h < 60) {
+    r1 = c;
+    g1 = x;
+  } else if (h < 120) {
+    r1 = x;
+    g1 = c;
+  } else if (h < 180) {
+    g1 = c;
+    b1 = x;
+  } else if (h < 240) {
+    g1 = x;
+    b1 = c;
+  } else if (h < 300) {
+    r1 = x;
+    b1 = c;
+  } else {
+    r1 = c;
+    b1 = x;
+  }
+  target[0] = clampChannel((r1 + m) * 255);
+  target[1] = clampChannel((g1 + m) * 255);
+  target[2] = clampChannel((b1 + m) * 255);
 }
 
 function resolveCustomAiAccent(
@@ -209,6 +243,7 @@ interface EmberPalette {
   isLight: boolean;
   alphaScale: number;
   hasCustomAccent: boolean;
+  isRainbow: boolean;
 }
 
 const CIRCUIT_NODE_COORDS: ReadonlyArray<{
@@ -243,9 +278,73 @@ const MOBILE_CIRCUIT_NODE_INDICES = [0, 1, 4, 6, 8, 9, 11, 13];
 function getEmberPalette(
   surfaceTheme: DashboardSurfaceTheme,
   role: UserRole | 'gateway',
-  customAiAccent: AiCustomAccent | null
+  customAiAccent: AiCustomAccent | null,
+  isRainbowAi = false
 ): EmberPalette {
   const isLight = surfaceTheme === 'porcelain';
+
+  if (isRainbowAi && role === 'ai_manager') {
+    if (surfaceTheme === 'obsidian-marble') {
+      return {
+        gold: [247, 212, 114],
+        crimson: [232, 72, 128],
+        amber: [56, 189, 248],
+        core: [255, 250, 240],
+        accent: [232, 121, 249],
+        cursorHalo: [168, 85, 247],
+        flameBase: [214, 36, 56],
+        flameMid: [245, 158, 11],
+        flameTip: [129, 140, 248],
+        circuitGlow: [56, 189, 248],
+        circuitSecondaryGlow: [232, 121, 249],
+        additive: true,
+        isLight: false,
+        alphaScale: 1,
+        hasCustomAccent: true,
+        isRainbow: true,
+      };
+    }
+
+    if (surfaceTheme === 'royal-blue') {
+      return {
+        gold: [248, 216, 124],
+        crimson: [236, 72, 153],
+        amber: [56, 189, 248],
+        core: [255, 250, 242],
+        accent: [232, 121, 249],
+        cursorHalo: [56, 189, 248],
+        flameBase: [214, 42, 68],
+        flameMid: [245, 158, 11],
+        flameTip: [167, 139, 250],
+        circuitGlow: [56, 189, 248],
+        circuitSecondaryGlow: [244, 114, 182],
+        additive: true,
+        isLight: false,
+        alphaScale: 0.94,
+        hasCustomAccent: true,
+        isRainbow: true,
+      };
+    }
+
+    return {
+      gold: [192, 128, 30],
+      crimson: [196, 36, 86],
+      amber: [124, 58, 237],
+      core: [255, 242, 204],
+      accent: [124, 58, 237],
+      cursorHalo: [37, 99, 235],
+      flameBase: [198, 36, 62],
+      flameMid: [216, 118, 20],
+      flameTip: [14, 116, 144],
+      circuitGlow: [124, 58, 237],
+      circuitSecondaryGlow: [8, 145, 178],
+      additive: false,
+      isLight: true,
+      alphaScale: 0.74,
+      hasCustomAccent: true,
+      isRainbow: true,
+    };
+  }
 
   if (customAiAccent && role === 'ai_manager') {
     if (surfaceTheme === 'obsidian-marble') {
@@ -265,6 +364,7 @@ function getEmberPalette(
         isLight: false,
         alphaScale: 1,
         hasCustomAccent: true,
+        isRainbow: false,
       };
     }
 
@@ -285,6 +385,7 @@ function getEmberPalette(
         isLight: false,
         alphaScale: 0.94,
         hasCustomAccent: true,
+        isRainbow: false,
       };
     }
 
@@ -304,6 +405,7 @@ function getEmberPalette(
       isLight: true,
       alphaScale: 0.74,
       hasCustomAccent: true,
+      isRainbow: false,
     };
   }
 
@@ -325,6 +427,7 @@ function getEmberPalette(
         isLight: false,
         alphaScale: 1,
         hasCustomAccent: false,
+        isRainbow: false,
       };
     }
     if (role === 'telemarketing') {
@@ -344,6 +447,7 @@ function getEmberPalette(
         isLight: false,
         alphaScale: 0.92,
         hasCustomAccent: false,
+        isRainbow: false,
       };
     }
     return {
@@ -362,6 +466,7 @@ function getEmberPalette(
       isLight: false,
       alphaScale: 1,
       hasCustomAccent: false,
+      isRainbow: false,
     };
   }
 
@@ -382,6 +487,7 @@ function getEmberPalette(
       isLight: false,
       alphaScale: 0.94,
       hasCustomAccent: false,
+      isRainbow: false,
     };
   }
 
@@ -402,6 +508,7 @@ function getEmberPalette(
     isLight,
     alphaScale: 0.72,
     hasCustomAccent: false,
+    isRainbow: false,
   };
 }
 
@@ -981,7 +1088,10 @@ function drawCircuitNodePulses(
     const intensity = Math.min(1, ambient + n.energy * 0.78 + n.surge * 0.9);
     if (intensity <= 0.08) continue;
 
-    const rgb = n.isCrimson && !pal.hasCustomAccent ? pal.circuitSecondaryGlow : pal.circuitGlow;
+    const rgb =
+      n.isCrimson && (!pal.hasCustomAccent || pal.isRainbow)
+        ? pal.circuitSecondaryGlow
+        : pal.circuitGlow;
 
     // Illuminate connected 45-degree stub trace when cursor is nearby or surged
     if (n.energy > 0.06 || n.surge > 0.06) {
@@ -1033,17 +1143,27 @@ const CalienteEmberCanvas: React.FC<{
   isMobileViewport: boolean;
   prefersReducedMotion: boolean;
   customAiAccent: AiCustomAccent | null;
-}> = ({ surfaceTheme, role, isMobileViewport, prefersReducedMotion, customAiAccent }) => {
+  isRainbowAi: boolean;
+}> = ({
+  surfaceTheme,
+  role,
+  isMobileViewport,
+  prefersReducedMotion,
+  customAiAccent,
+  isRainbowAi,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const paletteRef = useRef<EmberPalette>(getEmberPalette(surfaceTheme, role, customAiAccent));
+  const paletteRef = useRef<EmberPalette>(
+    getEmberPalette(surfaceTheme, role, customAiAccent, isRainbowAi)
+  );
   const staticRedrawRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    paletteRef.current = getEmberPalette(surfaceTheme, role, customAiAccent);
+    paletteRef.current = getEmberPalette(surfaceTheme, role, customAiAccent, isRainbowAi);
     if (prefersReducedMotion && staticRedrawRef.current) {
       staticRedrawRef.current();
     }
-  }, [surfaceTheme, role, customAiAccent, prefersReducedMotion]);
+  }, [surfaceTheme, role, customAiAccent, isRainbowAi, prefersReducedMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1141,8 +1261,44 @@ const CalienteEmberCanvas: React.FC<{
       });
     };
 
+    const rainbowPrimary: RgbTuple = [232, 121, 249];
+    const rainbowSecondary: RgbTuple = [56, 189, 248];
+    const rainbowFlameTip: RgbTuple = [250, 204, 21];
+    const rainbowPal: EmberPalette = {
+      ...paletteRef.current,
+      amber: rainbowPrimary,
+      accent: rainbowPrimary,
+      cursorHalo: rainbowPrimary,
+      flameTip: rainbowFlameTip,
+      circuitGlow: rainbowPrimary,
+      circuitSecondaryGlow: rainbowSecondary,
+    };
+
     const drawFrame = (dt: number, elapsed: number) => {
-      const pal = paletteRef.current;
+      const basePal = paletteRef.current;
+      let pal = basePal;
+      if (basePal.isRainbow) {
+        const huePrimary = (elapsed * 24) % 360;
+        const hueSecondary = (huePrimary + 95) % 360;
+        const hueTip = (huePrimary + 185) % 360;
+        const sat = basePal.isLight ? 72 : 86;
+        const lightMain = basePal.isLight ? 44 : 66;
+        const lightTip = basePal.isLight ? 48 : 74;
+        writeHslToRgbTuple(rainbowPrimary, huePrimary, sat, lightMain);
+        writeHslToRgbTuple(rainbowSecondary, hueSecondary, sat, lightMain);
+        writeHslToRgbTuple(rainbowFlameTip, hueTip, sat, lightTip);
+        rainbowPal.gold = basePal.gold;
+        rainbowPal.crimson = basePal.crimson;
+        rainbowPal.core = basePal.core;
+        rainbowPal.flameBase = basePal.flameBase;
+        rainbowPal.flameMid = basePal.flameMid;
+        rainbowPal.additive = basePal.additive;
+        rainbowPal.isLight = basePal.isLight;
+        rainbowPal.alphaScale = basePal.alphaScale;
+        rainbowPal.hasCustomAccent = true;
+        rainbowPal.isRainbow = true;
+        pal = rainbowPal;
+      }
       ctx.clearRect(0, 0, width, height);
 
       // Smooth pointer lerping & idle decay
@@ -1446,7 +1602,10 @@ const CalienteEmberCanvas: React.FC<{
 
         // Delicate inner harmonic ring
         if (radius > 18) {
-          ctx.strokeStyle = rgba(pal.crimson, fade * 0.52);
+          ctx.strokeStyle = rgba(
+            pal.isRainbow ? pal.circuitSecondaryGlow : pal.crimson,
+            fade * 0.56
+          );
           ctx.lineWidth = Math.max(0.6, 1.1 * (1 - t * 0.7));
           ctx.beginPath();
           ctx.arc(rp.x, rp.y, radius * 0.72, 0, Math.PI * 2);
@@ -1766,15 +1925,53 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
   const isRoyalBlue = surfaceTheme === 'royal-blue';
   const isDarkSurface = isObsidian || isRoyalBlue;
 
+  const isRainbowAi = isAiManager && isRainbowAccent(aiManagerAccentColor);
+
   const customAiAccent = useMemo(
-    () => resolveCustomAiAccent(role, aiManagerAccentColor),
-    [role, aiManagerAccentColor]
+    () => (isRainbowAi ? null : resolveCustomAiAccent(role, aiManagerAccentColor)),
+    [role, aiManagerAccentColor, isRainbowAi]
   );
 
   const theme = isGateway ? null : getRoleTheme(role);
   const darkAura = ROLE_DARK_AURAS[role] ?? ROLE_DARK_AURAS.gateway;
 
-  const palette = customAiAccent
+  const palette = isRainbowAi
+    ? isObsidian
+      ? {
+          backdropWash:
+            'radial-gradient(ellipse 84% 64% at 15% 14%, rgba(232, 121, 249, 0.20) 0%, transparent 56%), radial-gradient(ellipse 76% 60% at 85% 84%, rgba(56, 189, 248, 0.19) 0%, transparent 58%), radial-gradient(ellipse 56% 46% at 72% 18%, rgba(250, 204, 21, 0.14) 0%, transparent 54%), linear-gradient(155deg, #09080C 0%, #13101A 48%, #09080D 100%)',
+          orbPrimary: 'rgba(232, 121, 249, 0.24)',
+          orbSecondary: 'rgba(56, 189, 248, 0.22)',
+          orbTertiary: 'rgba(74, 222, 128, 0.16)',
+          ringStroke: 'rgba(192, 132, 252, 0.46)',
+          accentCrimson: 'rgba(56, 189, 248, 0.56)',
+          glowRgba: 'rgba(168, 85, 247, 0.36)',
+          dotColor: 'rgba(192, 132, 252, 0.11)',
+        }
+      : isRoyalBlue
+        ? {
+            backdropWash:
+              'radial-gradient(ellipse 82% 62% at 18% 12%, rgba(232, 121, 249, 0.20) 0%, transparent 58%), radial-gradient(ellipse 74% 58% at 84% 86%, rgba(74, 222, 128, 0.16) 0%, transparent 58%), radial-gradient(ellipse 58% 48% at 76% 18%, rgba(56, 189, 248, 0.22) 0%, transparent 56%), linear-gradient(155deg, #040B24 0%, #0A1D56 38%, #132A7A 72%, #071135 100%)',
+            orbPrimary: 'rgba(232, 121, 249, 0.24)',
+            orbSecondary: 'rgba(56, 189, 248, 0.22)',
+            orbTertiary: 'rgba(250, 204, 21, 0.16)',
+            ringStroke: 'rgba(196, 181, 253, 0.46)',
+            accentCrimson: 'rgba(56, 189, 248, 0.56)',
+            glowRgba: 'rgba(168, 85, 247, 0.34)',
+            dotColor: 'rgba(196, 181, 253, 0.11)',
+          }
+        : {
+            backdropWash:
+              'radial-gradient(ellipse 85% 65% at 15% 12%, rgba(255, 95, 109, 0.13) 0%, transparent 56%), radial-gradient(ellipse 75% 60% at 86% 82%, rgba(56, 189, 248, 0.14) 0%, transparent 58%), radial-gradient(ellipse 58% 48% at 72% 16%, rgba(168, 85, 247, 0.15) 0%, transparent 56%), linear-gradient(155deg, #FEFCFF 0%, #FAF5FF 48%, #F2F7FF 100%)',
+            orbPrimary: 'rgba(232, 121, 249, 0.19)',
+            orbSecondary: 'rgba(56, 189, 248, 0.18)',
+            orbTertiary: 'rgba(251, 191, 36, 0.18)',
+            ringStroke: 'rgba(124, 58, 237, 0.30)',
+            accentCrimson: 'rgba(14, 165, 233, 0.44)',
+            glowRgba: 'rgba(168, 85, 247, 0.26)',
+            dotColor: 'rgba(124, 58, 237, 0.10)',
+          }
+    : customAiAccent
     ? isObsidian
       ? {
           backdropWash: `radial-gradient(ellipse 84% 64% at 16% 14%, ${rgba(customAiAccent.bright, 0.24)} 0%, transparent 56%), radial-gradient(ellipse 74% 58% at 84% 84%, ${rgba(customAiAccent.mid, 0.18)} 0%, transparent 58%), radial-gradient(ellipse 52% 44% at 72% 18%, rgba(214, 36, 41, 0.12) 0%, transparent 54%), linear-gradient(155deg, #09080A 0%, #131116 48%, #09080A 100%)`,
@@ -1866,35 +2063,47 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
       : isRoyalBlue
         ? 'brightness(1.08) contrast(1.08)'
         : 'contrast(1.05) saturate(1.06)'
+    : isRainbowAi
+      ? isDarkSurface
+        ? 'drop-shadow(0 14px 36px rgba(232, 121, 249, 0.34)) drop-shadow(0 0 24px rgba(56, 189, 248, 0.30)) brightness(1.08) contrast(1.08)'
+        : 'drop-shadow(0 12px 30px rgba(139, 92, 246, 0.26)) contrast(1.06) saturate(1.06)'
+      : customAiAccent
+        ? isDarkSurface
+          ? `drop-shadow(0 14px 36px ${rgba(customAiAccent.mid, 0.38)}) drop-shadow(0 0 24px ${rgba(customAiAccent.bright, 0.30)}) brightness(1.08) contrast(1.08)`
+          : `drop-shadow(0 12px 30px ${rgba(customAiAccent.mid, 0.28)}) contrast(1.06) saturate(1.06)`
+        : isObsidian
+          ? 'drop-shadow(0 14px 36px rgba(226, 40, 48, 0.34)) drop-shadow(0 0 24px rgba(244, 202, 115, 0.28)) brightness(1.08) contrast(1.08)'
+          : isRoyalBlue
+            ? 'drop-shadow(0 14px 36px rgba(244, 202, 115, 0.34)) drop-shadow(0 0 24px rgba(226, 40, 48, 0.22)) brightness(1.1) contrast(1.08)'
+            : `drop-shadow(0 12px 30px ${palette.glowRgba}) contrast(1.06) saturate(1.06)`;
+
+  const haloBackground = isRainbowAi
+    ? isDarkSurface
+      ? 'radial-gradient(circle, rgba(232, 121, 249, 0.22) 0%, rgba(56, 189, 248, 0.16) 44%, transparent 74%)'
+      : 'radial-gradient(circle, rgba(255, 250, 255, 0.84) 0%, rgba(168, 85, 247, 0.20) 46%, transparent 74%)'
     : customAiAccent
       ? isDarkSurface
-        ? `drop-shadow(0 14px 36px ${rgba(customAiAccent.mid, 0.38)}) drop-shadow(0 0 24px ${rgba(customAiAccent.bright, 0.30)}) brightness(1.08) contrast(1.08)`
-        : `drop-shadow(0 12px 30px ${rgba(customAiAccent.mid, 0.28)}) contrast(1.06) saturate(1.06)`
+        ? `radial-gradient(circle, ${rgba(customAiAccent.bright, 0.24)} 0%, ${rgba(customAiAccent.mid, 0.16)} 42%, transparent 74%)`
+        : `radial-gradient(circle, rgba(255, 250, 240, 0.82) 0%, ${rgba(customAiAccent.mid, 0.22)} 46%, transparent 74%)`
       : isObsidian
-        ? 'drop-shadow(0 14px 36px rgba(226, 40, 48, 0.34)) drop-shadow(0 0 24px rgba(244, 202, 115, 0.28)) brightness(1.08) contrast(1.08)'
+        ? 'radial-gradient(circle, rgba(226, 40, 48, 0.24) 0%, rgba(244, 202, 115, 0.16) 40%, transparent 72%)'
         : isRoyalBlue
-          ? 'drop-shadow(0 14px 36px rgba(244, 202, 115, 0.34)) drop-shadow(0 0 24px rgba(226, 40, 48, 0.22)) brightness(1.1) contrast(1.08)'
-          : `drop-shadow(0 12px 30px ${palette.glowRgba}) contrast(1.06) saturate(1.06)`;
+          ? 'radial-gradient(circle, rgba(244, 202, 115, 0.22) 0%, rgba(226, 40, 48, 0.14) 42%, transparent 74%)'
+          : `radial-gradient(circle, rgba(255,250,240,0.8) 0%, ${palette.glowRgba} 46%, transparent 74%)`;
 
-  const haloBackground = customAiAccent
+  const hearthGlowBackground = isRainbowAi
     ? isDarkSurface
-      ? `radial-gradient(circle, ${rgba(customAiAccent.bright, 0.24)} 0%, ${rgba(customAiAccent.mid, 0.16)} 42%, transparent 74%)`
-      : `radial-gradient(circle, rgba(255, 250, 240, 0.82) 0%, ${rgba(customAiAccent.mid, 0.22)} 46%, transparent 74%)`
-    : isObsidian
-      ? 'radial-gradient(circle, rgba(226, 40, 48, 0.24) 0%, rgba(244, 202, 115, 0.16) 40%, transparent 72%)'
-      : isRoyalBlue
-        ? 'radial-gradient(circle, rgba(244, 202, 115, 0.22) 0%, rgba(226, 40, 48, 0.14) 42%, transparent 74%)'
-        : `radial-gradient(circle, rgba(255,250,240,0.8) 0%, ${palette.glowRgba} 46%, transparent 74%)`;
-
-  const hearthGlowBackground = customAiAccent
-    ? isDarkSurface
-      ? `radial-gradient(ellipse 78% 44% at 50% 106%, rgba(214, 34, 42, 0.22) 0%, ${rgba(customAiAccent.mid, 0.18)} 38%, transparent 74%)`
-      : `radial-gradient(ellipse 76% 36% at 50% 106%, rgba(202, 34, 40, 0.09) 0%, ${rgba(customAiAccent.mid, 0.12)} 40%, transparent 74%)`
-    : isObsidian
-      ? 'radial-gradient(ellipse 76% 42% at 50% 106%, rgba(214, 34, 42, 0.24) 0%, rgba(240, 168, 52, 0.14) 36%, transparent 74%)'
-      : isRoyalBlue
-        ? 'radial-gradient(ellipse 76% 42% at 50% 106%, rgba(214, 42, 52, 0.20) 0%, rgba(244, 202, 115, 0.13) 38%, transparent 74%)'
-        : 'radial-gradient(ellipse 76% 36% at 50% 106%, rgba(202, 34, 40, 0.10) 0%, rgba(212, 164, 55, 0.11) 40%, transparent 74%)';
+      ? 'radial-gradient(ellipse 78% 44% at 50% 106%, rgba(232, 121, 249, 0.20) 0%, rgba(56, 189, 248, 0.16) 38%, transparent 74%)'
+      : 'radial-gradient(ellipse 76% 36% at 50% 106%, rgba(168, 85, 247, 0.10) 0%, rgba(56, 189, 248, 0.10) 40%, transparent 74%)'
+    : customAiAccent
+      ? isDarkSurface
+        ? `radial-gradient(ellipse 78% 44% at 50% 106%, rgba(214, 34, 42, 0.22) 0%, ${rgba(customAiAccent.mid, 0.18)} 38%, transparent 74%)`
+        : `radial-gradient(ellipse 76% 36% at 50% 106%, rgba(202, 34, 40, 0.09) 0%, ${rgba(customAiAccent.mid, 0.12)} 40%, transparent 74%)`
+      : isObsidian
+        ? 'radial-gradient(ellipse 76% 42% at 50% 106%, rgba(214, 34, 42, 0.24) 0%, rgba(240, 168, 52, 0.14) 36%, transparent 74%)'
+        : isRoyalBlue
+          ? 'radial-gradient(ellipse 76% 42% at 50% 106%, rgba(214, 42, 52, 0.20) 0%, rgba(244, 202, 115, 0.13) 38%, transparent 74%)'
+          : 'radial-gradient(ellipse 76% 36% at 50% 106%, rgba(202, 34, 40, 0.10) 0%, rgba(212, 164, 55, 0.11) 40%, transparent 74%)';
 
   const vignetteBackground = isObsidian
     ? 'radial-gradient(circle at 50% 48%, transparent 42%, rgba(0, 0, 0, 0.56) 100%)'
@@ -1902,28 +2111,56 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
       ? 'radial-gradient(circle at 50% 48%, transparent 42%, rgba(2, 6, 23, 0.54) 100%)'
       : 'radial-gradient(circle at 50% 48%, transparent 46%, rgba(255, 255, 255, 0.22) 100%)';
 
-  const circuitBaseStroke = customAiAccent
+  const circuitBaseStroke = isRainbowAi
     ? isDarkSurface
-      ? rgba(customAiAccent.bright, 0.19)
-      : rgba(customAiAccent.deep, 0.18)
-    : isDarkSurface
-      ? 'rgba(244, 202, 115, 0.14)'
-      : 'rgba(184, 126, 36, 0.15)';
+      ? 'rgba(192, 132, 252, 0.20)'
+      : 'rgba(124, 58, 237, 0.18)'
+    : customAiAccent
+      ? isDarkSurface
+        ? rgba(customAiAccent.bright, 0.19)
+        : rgba(customAiAccent.deep, 0.18)
+      : isDarkSurface
+        ? 'rgba(244, 202, 115, 0.14)'
+        : 'rgba(184, 126, 36, 0.15)';
 
-  const circuitCrimsonStroke = customAiAccent
+  const circuitCrimsonStroke = isRainbowAi
     ? isDarkSurface
-      ? rgba(customAiAccent.mid, 0.28)
-      : rgba(customAiAccent.mid, 0.20)
-    : isDarkSurface
-      ? 'rgba(226, 40, 48, 0.22)'
-      : 'rgba(194, 28, 36, 0.16)';
+      ? 'rgba(56, 189, 248, 0.28)'
+      : 'rgba(14, 165, 233, 0.20)'
+    : customAiAccent
+      ? isDarkSurface
+        ? rgba(customAiAccent.mid, 0.28)
+        : rgba(customAiAccent.mid, 0.20)
+      : isDarkSurface
+        ? 'rgba(226, 40, 48, 0.22)'
+        : 'rgba(194, 28, 36, 0.16)';
 
-  const pulsePrimaryStart = customAiAccent ? customAiAccent.hexBright : '#FFF2B8';
-  const pulsePrimaryMid = customAiAccent ? customAiAccent.hex : '#F5CF6B';
-  const pulseSecondaryMid = customAiAccent ? customAiAccent.hexBright : '#E12D39';
+  const pulsePrimaryStart = isRainbowAi
+    ? '#F7E06E'
+    : customAiAccent
+      ? customAiAccent.hexBright
+      : '#FFF2B8';
+  const pulsePrimaryMid = isRainbowAi
+    ? '#38BDF8'
+    : customAiAccent
+      ? customAiAccent.hex
+      : '#F5CF6B';
+  const pulseSecondaryMid = isRainbowAi
+    ? '#E879F9'
+    : customAiAccent
+      ? customAiAccent.hexBright
+      : '#E12D39';
 
-  const marbleAccentStop = customAiAccent ? customAiAccent.hexBright : '#F4CA73';
-  const marbleSecondaryStop = customAiAccent ? customAiAccent.hex : '#E12D39';
+  const marbleAccentStop = isRainbowAi
+    ? '#E879F9'
+    : customAiAccent
+      ? customAiAccent.hexBright
+      : '#F4CA73';
+  const marbleSecondaryStop = isRainbowAi
+    ? '#38BDF8'
+    : customAiAccent
+      ? customAiAccent.hex
+      : '#E12D39';
 
   return (
     <div
@@ -2236,37 +2473,54 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
             fill="none"
             className={`${shouldReduceAmbientMotion ? '' : 'dsb-orbit-slow '}absolute inset-0 h-full w-full`}
           >
-            <circle cx="300" cy="300" r="288" stroke={palette.ringStroke} strokeWidth="1.2" />
+            {isRainbowAi && (
+              <defs>
+                <linearGradient id="dsb-astrolabe-rainbow" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#FF5F6D" stopOpacity={isDarkSurface ? '0.68' : '0.48'} />
+                  <stop offset="25%" stopColor="#F7E06E" stopOpacity={isDarkSurface ? '0.64' : '0.44'} />
+                  <stop offset="50%" stopColor="#4ADE80" stopOpacity={isDarkSurface ? '0.64' : '0.44'} />
+                  <stop offset="75%" stopColor="#38BDF8" stopOpacity={isDarkSurface ? '0.68' : '0.48'} />
+                  <stop offset="100%" stopColor="#E879F9" stopOpacity={isDarkSurface ? '0.68' : '0.48'} />
+                </linearGradient>
+              </defs>
+            )}
+            <circle
+              cx="300"
+              cy="300"
+              r="288"
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.ringStroke}
+              strokeWidth="1.2"
+            />
             <circle
               cx="300"
               cy="300"
               r="276"
-              stroke={palette.ringStroke}
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.ringStroke}
               strokeOpacity="0.65"
               strokeWidth="1"
               strokeDasharray="34 14 8 14"
             />
             <path
               d="M 300 24 A 276 276 0 0 1 438 61"
-              stroke={palette.accentCrimson}
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.accentCrimson}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
             <path
               d="M 300 576 A 276 276 0 0 1 162 539"
-              stroke={palette.accentCrimson}
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.accentCrimson}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
             <path
               d="M 576 300 A 276 276 0 0 1 539 438"
-              stroke={palette.accentCrimson}
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.accentCrimson}
               strokeWidth="1.6"
               strokeLinecap="round"
             />
             <path
               d="M 24 300 A 276 276 0 0 1 61 162"
-              stroke={palette.accentCrimson}
+              stroke={isRainbowAi ? 'url(#dsb-astrolabe-rainbow)' : palette.accentCrimson}
               strokeWidth="1.6"
               strokeLinecap="round"
             />
@@ -2318,9 +2572,11 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
             style={{
               borderColor: palette.accentCrimson,
               boxShadow: isDarkSurface
-                ? customAiAccent
-                  ? `0 0 28px ${rgba(customAiAccent.mid, 0.28)}, inset 0 0 18px ${rgba(customAiAccent.bright, 0.16)}`
-                  : '0 0 28px rgba(226, 40, 48, 0.22), inset 0 0 18px rgba(244, 202, 115, 0.14)'
+                ? isRainbowAi
+                  ? '0 0 28px rgba(168, 85, 247, 0.28), inset 0 0 18px rgba(56, 189, 248, 0.18)'
+                  : customAiAccent
+                    ? `0 0 28px ${rgba(customAiAccent.mid, 0.28)}, inset 0 0 18px ${rgba(customAiAccent.bright, 0.16)}`
+                    : '0 0 28px rgba(226, 40, 48, 0.22), inset 0 0 18px rgba(244, 202, 115, 0.14)'
                 : 'none',
             }}
           />
@@ -2342,13 +2598,17 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
               <div
                 className="dsb-scan-sweep pointer-events-none absolute inset-x-0 top-0 h-[28%]"
                 style={{
-                  background: customAiAccent
+                  background: isRainbowAi
                     ? isDarkSurface
-                      ? `linear-gradient(180deg, transparent 0%, ${rgba(customAiAccent.bright, 0.24)} 52%, ${rgba(customAiAccent.mid, 0.32)} 78%, transparent 100%)`
-                      : `linear-gradient(180deg, transparent 0%, ${rgba(customAiAccent.bright, 0.18)} 55%, ${rgba(customAiAccent.mid, 0.22)} 80%, transparent 100%)`
-                    : isDarkSurface
-                      ? 'linear-gradient(180deg, transparent 0%, rgba(247, 212, 114, 0.22) 52%, rgba(226, 40, 48, 0.32) 78%, transparent 100%)'
-                      : 'linear-gradient(180deg, transparent 0%, rgba(245, 207, 107, 0.18) 55%, rgba(202, 30, 38, 0.22) 80%, transparent 100%)',
+                      ? 'linear-gradient(180deg, transparent 0%, rgba(56, 189, 248, 0.24) 52%, rgba(232, 121, 249, 0.30) 78%, transparent 100%)'
+                      : 'linear-gradient(180deg, transparent 0%, rgba(168, 85, 247, 0.18) 55%, rgba(56, 189, 248, 0.20) 80%, transparent 100%)'
+                    : customAiAccent
+                      ? isDarkSurface
+                        ? `linear-gradient(180deg, transparent 0%, ${rgba(customAiAccent.bright, 0.24)} 52%, ${rgba(customAiAccent.mid, 0.32)} 78%, transparent 100%)`
+                        : `linear-gradient(180deg, transparent 0%, ${rgba(customAiAccent.bright, 0.18)} 55%, ${rgba(customAiAccent.mid, 0.22)} 80%, transparent 100%)`
+                      : isDarkSurface
+                        ? 'linear-gradient(180deg, transparent 0%, rgba(247, 212, 114, 0.22) 52%, rgba(226, 40, 48, 0.32) 78%, transparent 100%)'
+                        : 'linear-gradient(180deg, transparent 0%, rgba(245, 207, 107, 0.18) 55%, rgba(202, 30, 38, 0.22) 80%, transparent 100%)',
                 }}
               />
             )}
@@ -2363,6 +2623,7 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
         isMobileViewport={isMobileViewport}
         prefersReducedMotion={prefersReducedMotion}
         customAiAccent={customAiAccent}
+        isRainbowAi={isRainbowAi}
       />
 
       {/* 9. Subtle surface-aware edge vignette for crisp visual hierarchy */}

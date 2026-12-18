@@ -246,18 +246,25 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
                   transition={pillTransition}
                   data-preserve-surface="true"
                   className={
-                    theme.isCustomAccent
-                      ? 'absolute inset-0 rounded-xl border text-white'
-                      : `absolute inset-0 rounded-xl ${theme.activePillClass}`
+                    isAiManager && theme.isRainbow
+                      ? 'absolute inset-0 rounded-xl border text-white dsb-ai-rainbow-bg'
+                      : theme.isCustomAccent
+                        ? 'absolute inset-0 rounded-xl border text-white'
+                        : `absolute inset-0 rounded-xl ${theme.activePillClass}`
                   }
                   style={
-                    theme.isCustomAccent
+                    isAiManager && theme.isRainbow
                       ? {
-                          background: theme.activePillBg,
                           borderColor: theme.activePillBorder,
                           boxShadow: theme.activePillShadow,
                         }
-                      : undefined
+                      : theme.isCustomAccent
+                        ? {
+                            background: theme.activePillBg,
+                            borderColor: theme.activePillBorder,
+                            boxShadow: theme.activePillShadow,
+                          }
+                        : undefined
                   }
                 />
               )}

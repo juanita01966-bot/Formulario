@@ -161,10 +161,10 @@ const GOLDEN_TICKET_OPTIONS: readonly GoldenTicketOption[] = [
   {
     id: 'use-ticket',
     action: 'use',
-    badge: 'Regalo Directo',
+    badge: 'Participación Activa',
     label: 'Usar mi Boleto Dorado ahora',
     sublabel:
-      'Quiero descubrir mi obsequio directo de cocina y conocer las líneas de nuestro catálogo exclusivo.',
+      'Quiero participar con probabilidad de ganar uno de los obsequios de cocina (no es un premio asegurado) y conocer nuestro catálogo exclusivo.',
     points: 20,
   },
   {
@@ -173,7 +173,7 @@ const GOLDEN_TICKET_OPTIONS: readonly GoldenTicketOption[] = [
     badge: 'Hasta $2,000 USD',
     label: 'Ceder mi Boleto Dorado a un amigo/familiar y compartir QR ($2,000 USD)',
     sublabel:
-      'Abre el Folleto Dorado interactivo 3D, comparte tu código QR y multiplica tus probabilidades de ganar.',
+      'Abre el Folleto Dorado interactivo 3D, comparte tu código QR y multiplica tus probabilidades de ganar (no constituye un premio asegurado).',
     points: 12,
   },
 ];
@@ -424,7 +424,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                 ¿Quién cocina en su casa: usted, su esposo/a o ambos?
               </h2>
               <p className="mt-1.5 text-xs sm:text-sm text-[#5C4332]">
-                Selecciona una opción para personalizar tu experiencia y avanzar hacia tu obsequio.
+                Selecciona una opción para personalizar tu experiencia y avanzar en tu participación.
               </p>
 
               <div className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3">
@@ -632,7 +632,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                   />
                 )}
                 <Sparkles className="relative h-3.5 w-3.5 shrink-0 text-[#FDE047]" />
-                <span className="relative">Boleto Dorado VIP · Beneficio Exclusivo</span>
+                <span className="relative">Boleto Dorado VIP · Participación Exclusiva</span>
               </motion.div>
 
               <h2 className="font-serif text-[20px] sm:text-[26px] font-semibold text-[#22150E] leading-snug break-words">
@@ -833,7 +833,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                   <span>
                     {selectedProductKeys.length === 0
                       ? 'Selecciona 1 o 2 productos para continuar'
-                      : 'Continuar y ver mi regalo'}
+                      : 'Continuar y elegir mi cajita'}
                   </span>
                   {selectedProductKeys.length > 0 && <ArrowRight className="h-4 w-4 shrink-0" />}
                 </motion.button>
