@@ -105,6 +105,7 @@ import {
   type DatePreset,
 } from '../components/dashboard/MetricsFilterBar';
 import { ReposoProspectsSection } from '../components/dashboard/ReposoProspectsSection';
+import { NotInterestedProspectsSection } from '../components/dashboard/NotInterestedProspectsSection';
 import type {
   LeadUpdatePayload,
   ManualLeadCreatePayload,
@@ -300,6 +301,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const [masterResetOpen, setMasterResetOpen] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+  const [sectionToast, setSectionToast] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
+  const sectionToastTimerRef = useRef<number | null>(null);
   const [createAdminSignal, setCreateAdminSignal] = useState(0);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [prospectsBusy, setProspectsBusy] = useState(false);
@@ -1068,6 +1074,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     let reposoCount = 0;
     for (const lead of filteredLeads) {
       const outcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+      if (outcome === 'not_interested') continue;
       if (outcome === 'scheduled' || lead.category !== 'none') {
         continue;
       } else if (outcome === 'not_scheduled') {
@@ -1097,6 +1104,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setSourceFilter('all');
     setAppointmentDateFilter(null);
     setAppointmentSlotFilter(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (sectionToastTimerRef.current) {
+        window.clearTimeout(sectionToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSectionToast = (type: 'success' | 'error' | 'info', message: string) => {
+    setSectionToast({ type, message });
+    if (sectionToastTimerRef.current) {
+      window.clearTimeout(sectionToastTimerRef.current);
+    }
+    sectionToastTimerRef.current = window.setTimeout(() => {
+      setSectionToast(null);
+      sectionToastTimerRef.current = null;
+    }, 5500);
   };
 
   // Mutation Handlers
@@ -2572,6 +2598,49 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onUpdateLead={handleUpdateLead}
                     onBusyChange={setReposoBusy}
                   />
+
+                  <AnimatePresence>
+                    {sectionToast && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        role="status"
+                        className={`flex items-start justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold shadow-xs ${
+                          sectionToast.type === 'error'
+                            ? 'border-rose-300 bg-rose-50 text-rose-800'
+                            : sectionToast.type === 'info'
+                              ? 'border-sky-300 bg-sky-50 text-sky-800'
+                              : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        }`}
+                      >
+                        <span className="min-w-0 break-words leading-snug">
+                          {sectionToast.message}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSectionToast(null)}
+                          className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer underline"
+                        >
+                          Cerrar
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {(userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') && (
+                    <NotInterestedProspectsSection
+                      leads={leadsBeforeCalendarFilter}
+                      gifts={appState.gifts}
+                      userRole={userRole}
+                      currentUser={currentUser ?? undefined}
+                      allAccounts={accounts}
+                      onUpdateLead={handleUpdateLead}
+                      onDeleteLead={handleDeleteLead}
+                      onNotify={showSectionToast}
+                      disabled={masterResetOpen}
+                    />
+                  )}
 
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <ProspectsManager

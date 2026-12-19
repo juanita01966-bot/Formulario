@@ -642,7 +642,7 @@ describe('QR Caliente Upgrades — Priority 1/2, TM Notes, QR Routing, Embajador
       const actRes = await fetch(`${baseUrl}/api/activity`, {
         headers: { Authorization: `Bearer ${ciprianToken}` },
       }).then((r) => r.json());
-      const schedLog = actRes.logs.find((e) => e.action === 'telemarketing_called' && e.targetId === lead.id && e.toState === 'Agendado');
+      const schedLog = actRes.logs.find((e) => e.action === 'telemarketing_called' && e.targetId === lead.id && e.toState === 'Agendada');
       assert.ok(schedLog, 'Expected telemarketing_called log');
       assert.match(schedLog.summary, /Prioridad Nivel 1/);
       const noteLog = actRes.logs.find((e) => e.action === 'lead_updated' && e.targetId === lead.id);

@@ -252,7 +252,7 @@ const DEFAULT_PROCESS_CONTROLS = {
 };
 const AI_MANAGER_ACCENT_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
-const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled']);
+const VALID_CALL_OUTCOMES = new Set(['pending', 'scheduled', 'not_scheduled', 'not_interested']);
 const VALID_LEAD_SOURCE_TYPES = new Set(['general', 'event']);
 const VALID_TIME_SLOTS = new Set(['manana', 'tarde', 'noche']);
 const VALID_HOUSEHOLD_ROLES = new Set(['usted', 'pareja', 'ambos']);
@@ -417,9 +417,10 @@ const CATEGORY_LABELS_ES = {
   ambas: 'Demo + Orden',
 };
 const CALL_OUTCOME_LABELS_ES = {
-  pending: 'Pendiente',
-  scheduled: 'Agendado',
+  pending: 'Sin agendar',
+  scheduled: 'Agendada',
   not_scheduled: 'En Reposo',
+  not_interested: 'No Interesado',
 };
 
 function formatLeadCategoryLabel(cat) {
@@ -427,7 +428,7 @@ function formatLeadCategoryLabel(cat) {
 }
 
 function formatCallOutcomeLabel(outcome) {
-  return CALL_OUTCOME_LABELS_ES[outcome] || 'Pendiente';
+  return CALL_OUTCOME_LABELS_ES[outcome] || 'Sin agendar';
 }
 
 function buildActorFromSession(session, fallbackRole = 'system', fallbackName = 'Sistema') {
@@ -1604,6 +1605,69 @@ function isValidAppointmentDate(dateStr) {
   );
 }
 
+function getBogotaTodayYmd(now = new Date()) {
+  const date = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date(now);
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(safeDate);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (year && month && day) {
+      return `${year}-${month}-${day}`;
+    }
+  } catch {
+    // Fallback to local YYYY-MM-DD below
+  }
+  const y = safeDate.getFullYear();
+  const m = String(safeDate.getMonth() + 1).padStart(2, '0');
+  const d = String(safeDate.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getAppointmentLifecycleStatus(lead, todayYmd = getBogotaTodayYmd()) {
+  if (!lead || typeof lead !== 'object') return 'unscheduled';
+  const callOutcome = VALID_CALL_OUTCOMES.has(lead.callOutcome)
+    ? lead.callOutcome
+    : Boolean(lead.called)
+      ? 'scheduled'
+      : 'pending';
+  if (callOutcome === 'not_interested') return 'not_interested';
+  if (callOutcome === 'not_scheduled') return 'reposo';
+  if (callOutcome === 'pending') return 'unscheduled';
+
+  const rawDate = typeof lead.appointmentDate === 'string' ? lead.appointmentDate.trim() : '';
+  if (!isValidAppointmentDate(rawDate)) {
+    return 'scheduled';
+  }
+  const resolvedToday =
+    typeof todayYmd === 'string' && isValidAppointmentDate(todayYmd.trim())
+      ? todayYmd.trim()
+      : getBogotaTodayYmd();
+
+  if (rawDate === resolvedToday) {
+    return 'today';
+  }
+  const hasDemo =
+    Boolean(lead.hasDemo) || lead.category === 'demo' || lead.category === 'ambas';
+  const hasOrder =
+    Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
+  if (rawDate < resolvedToday) {
+    return !hasDemo && !hasOrder ? 'expired' : 'scheduled';
+  }
+  return 'scheduled';
+}
+
+function isAppointmentExpiredForVendedor(lead, todayYmd = getBogotaTodayYmd()) {
+  if (!lead || typeof lead !== 'object') return false;
+  return getAppointmentLifecycleStatus(lead, todayYmd) === 'expired';
+}
+
 function normalizeEventRecord(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
@@ -2284,6 +2348,9 @@ const QUALIFICATION_TEXT_FIELD_LIMITS = {
   telemarketingNoteAt: 64,
   telemarketingRatedBy: 120,
   telemarketingRatedAt: 64,
+  notInterestedReason: 500,
+  notInterestedAt: 64,
+  notInterestedBy: 120,
   googleCalendarEventId: 160,
 };
 const NULLABLE_QUALIFICATION_META_TEXT_KEYS = new Set([
@@ -2292,6 +2359,9 @@ const NULLABLE_QUALIFICATION_META_TEXT_KEYS = new Set([
   'telemarketingNoteAt',
   'telemarketingRatedBy',
   'telemarketingRatedAt',
+  'notInterestedReason',
+  'notInterestedAt',
+  'notInterestedBy',
   'googleCalendarEventId',
 ]);
 
@@ -2476,6 +2546,9 @@ function applyLeadMetaToQualification(next, meta = {}) {
     'telemarketingNote',
     'telemarketingNoteBy',
     'telemarketingNoteAt',
+    'notInterestedReason',
+    'notInterestedAt',
+    'notInterestedBy',
     'captureChannel',
     'googleCalendarEventId',
     'selectedGifts',
@@ -2868,6 +2941,27 @@ function normalizeLeadRecord(lead) {
     telemarketingNote && typeof rawTeleNoteAt === 'string' && rawTeleNoteAt.trim()
       ? rawTeleNoteAt.trim().slice(0, 64)
       : null;
+  const rawNotInterestedReason =
+    lead.notInterestedReason ??
+    lead.not_interested_reason ??
+    qualification?.notInterestedReason ??
+    null;
+  const notInterestedReason =
+    typeof rawNotInterestedReason === 'string' && rawNotInterestedReason.trim()
+      ? rawNotInterestedReason.trim().slice(0, 500)
+      : null;
+  const rawNotInterestedAt =
+    lead.notInterestedAt ?? lead.not_interested_at ?? qualification?.notInterestedAt ?? null;
+  const notInterestedAt =
+    typeof rawNotInterestedAt === 'string' && rawNotInterestedAt.trim()
+      ? rawNotInterestedAt.trim().slice(0, 64)
+      : null;
+  const rawNotInterestedBy =
+    lead.notInterestedBy ?? lead.not_interested_by ?? qualification?.notInterestedBy ?? null;
+  const notInterestedBy =
+    typeof rawNotInterestedBy === 'string' && rawNotInterestedBy.trim()
+      ? rawNotInterestedBy.trim().slice(0, 120)
+      : null;
   const captureChannel = sanitizeCaptureChannel(
     lead.captureChannel ?? lead.capture_channel ?? qualification?.captureChannel
   );
@@ -2889,10 +2983,22 @@ function normalizeLeadRecord(lead) {
         : null;
   const sanitizedSelectedGifts = rawSelectedGifts ? sanitizeSelectedGifts(rawSelectedGifts) : [];
   const selectedGifts = sanitizedSelectedGifts.length > 0 ? sanitizedSelectedGifts : null;
-  const normalizedQualification =
+  let normalizedQualification =
     selectedGifts && (!qualification || !Array.isArray(qualification.selectedGifts))
       ? { ...(qualification || {}), selectedGifts }
       : qualification;
+  if (
+    (notInterestedReason && !normalizedQualification?.notInterestedReason) ||
+    (notInterestedAt && !normalizedQualification?.notInterestedAt) ||
+    (notInterestedBy && !normalizedQualification?.notInterestedBy)
+  ) {
+    normalizedQualification = {
+      ...(normalizedQualification || {}),
+      ...(notInterestedReason ? { notInterestedReason } : {}),
+      ...(notInterestedAt ? { notInterestedAt } : {}),
+      ...(notInterestedBy ? { notInterestedBy } : {}),
+    };
+  }
 
   return {
     ...lead,
@@ -2935,6 +3041,9 @@ function normalizeLeadRecord(lead) {
     telemarketingNote,
     telemarketingNoteBy,
     telemarketingNoteAt,
+    notInterestedReason,
+    notInterestedAt,
+    notInterestedBy,
     captureChannel,
     googleCalendarEventId,
   };
@@ -5717,6 +5826,36 @@ function mapLeadRow(row) {
     telemarketingNote && typeof rawTeleNoteAt === 'string' && rawTeleNoteAt.trim()
       ? rawTeleNoteAt.trim().slice(0, 64)
       : null;
+  const rawNotInterestedReason =
+    row.not_interested_reason ??
+    row.notInterestedReason ??
+    qualification?.notInterestedReason ??
+    memWorkflow?.notInterestedReason ??
+    null;
+  const notInterestedReason =
+    typeof rawNotInterestedReason === 'string' && rawNotInterestedReason.trim()
+      ? rawNotInterestedReason.trim().slice(0, 500)
+      : null;
+  const rawNotInterestedAt =
+    row.not_interested_at ??
+    row.notInterestedAt ??
+    qualification?.notInterestedAt ??
+    memWorkflow?.notInterestedAt ??
+    null;
+  const notInterestedAt =
+    typeof rawNotInterestedAt === 'string' && rawNotInterestedAt.trim()
+      ? rawNotInterestedAt.trim().slice(0, 64)
+      : null;
+  const rawNotInterestedBy =
+    row.not_interested_by ??
+    row.notInterestedBy ??
+    qualification?.notInterestedBy ??
+    memWorkflow?.notInterestedBy ??
+    null;
+  const notInterestedBy =
+    typeof rawNotInterestedBy === 'string' && rawNotInterestedBy.trim()
+      ? rawNotInterestedBy.trim().slice(0, 120)
+      : null;
   const captureChannel = sanitizeCaptureChannel(
     row.capture_channel ?? row.captureChannel ?? qualification?.captureChannel
   );
@@ -5738,10 +5877,22 @@ function mapLeadRow(row) {
         : null;
   const sanitizedSelectedGifts = rawSelectedGifts ? sanitizeSelectedGifts(rawSelectedGifts) : [];
   const selectedGifts = sanitizedSelectedGifts.length > 0 ? sanitizedSelectedGifts : null;
-  const normalizedQualification =
+  let normalizedQualification =
     selectedGifts && (!qualification || !Array.isArray(qualification.selectedGifts))
       ? { ...(qualification || {}), selectedGifts }
       : qualification;
+  if (
+    (notInterestedReason && !normalizedQualification?.notInterestedReason) ||
+    (notInterestedAt && !normalizedQualification?.notInterestedAt) ||
+    (notInterestedBy && !normalizedQualification?.notInterestedBy)
+  ) {
+    normalizedQualification = {
+      ...(normalizedQualification || {}),
+      ...(notInterestedReason ? { notInterestedReason } : {}),
+      ...(notInterestedAt ? { notInterestedAt } : {}),
+      ...(notInterestedBy ? { notInterestedBy } : {}),
+    };
+  }
 
   return {
     id: row.id,
@@ -5841,6 +5992,9 @@ function mapLeadRow(row) {
     telemarketingNote,
     telemarketingNoteBy,
     telemarketingNoteAt,
+    notInterestedReason,
+    notInterestedAt,
+    notInterestedBy,
     captureChannel,
     googleCalendarEventId,
     createdAt: row.created_at,
@@ -7861,6 +8015,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
         telemarketingNote: l.telemarketingNote ?? null,
         telemarketingNoteBy: l.telemarketingNoteBy ?? null,
         telemarketingNoteAt: l.telemarketingNoteAt ?? null,
+        notInterestedReason: l.notInterestedReason ?? null,
+        notInterestedAt: l.notInterestedAt ?? null,
+        notInterestedBy: l.notInterestedBy ?? null,
         captureChannel: l.captureChannel ?? null,
       });
     }
@@ -7934,6 +8091,9 @@ function sanitizeStateForClient(store, sessionOrAuthed, roleArg, accounts = []) 
 
     const ownLeads = [];
     for (const l of normalizedLeads) {
+      if (l.callOutcome === 'not_interested') {
+        continue;
+      }
       if (!leadBelongsToVendedor(l, session, linkedReferrer, enrichedReferrers, enrichedIndex)) {
         continue;
       }
@@ -11306,6 +11466,9 @@ app.post('/api/leads', async (req, res) => {
       'telemarketingNote',
       'telemarketingNoteBy',
       'telemarketingNoteAt',
+      'notInterestedReason',
+      'notInterestedAt',
+      'notInterestedBy',
       'captureChannel',
       'googleCalendarEventId',
       'adminPassword',
@@ -11939,6 +12102,9 @@ app.post('/api/leads', async (req, res) => {
           delete baseQualification.telemarketingNote;
           delete baseQualification.telemarketingNoteBy;
           delete baseQualification.telemarketingNoteAt;
+          delete baseQualification.notInterestedReason;
+          delete baseQualification.notInterestedAt;
+          delete baseQualification.notInterestedBy;
           delete baseQualification.captureChannel;
           delete baseQualification.googleCalendarEventId;
           delete baseQualification.reposoReason;
@@ -12422,6 +12588,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           'appointmentSlot',
           'appointmentTime',
           'reposoReason',
+          'notInterestedReason',
           'priorityLevel',
           'telemarketingNote',
           'telemarketingRating',
@@ -12514,7 +12681,10 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
         if (current.callOutcome !== 'pending' && current.callOutcome !== 'not_scheduled') {
           return res.status(409).json({
-            error: 'Este prospecto ya fue agendado y transferido al vendedor.',
+            error:
+              current.callOutcome === 'not_interested'
+                ? 'Este prospecto fue marcado como no interesado y requiere revisión administrativa.'
+                : 'Este prospecto ya fue agendado y transferido al vendedor.',
           });
         }
 
@@ -12691,13 +12861,19 @@ app.patch('/api/leads/:id', async (req, res) => {
             },
           };
         } else {
-          if (updates.callOutcome !== 'scheduled' && updates.callOutcome !== 'not_scheduled') {
+          if (
+            updates.callOutcome !== 'scheduled' &&
+            updates.callOutcome !== 'not_scheduled' &&
+            updates.callOutcome !== 'not_interested'
+          ) {
             return res.status(400).json({
-              error: 'Debes seleccionar un estado válido: "scheduled" (agendado) o "not_scheduled" (en reposo).',
+              error:
+                'Debes seleccionar un estado válido: "scheduled" (agendada), "not_scheduled" (en reposo) o "not_interested" (no interesado).',
             });
           }
 
           let recordedReposoReason = '';
+          let recordedNotInterestedReason = '';
 
           if (updates.callOutcome === 'scheduled') {
             const cleanDate =
@@ -12745,12 +12921,58 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.appointmentDate = cleanDate;
             next.appointmentSlot = cleanSlot;
             applyAppointmentMetaToLead(next, { appointmentTime: nextApptTime });
-            applyLeadMetaToQualification(next, { priorityLevel: parsedPriority });
+            applyLeadMetaToQualification(next, {
+              priorityLevel: parsedPriority,
+              notInterestedReason: null,
+              notInterestedAt: null,
+              notInterestedBy: null,
+            });
             applyOptionalTeleNote();
             applyOptionalTeleRatingAndQual();
             next.category = 'cita';
             next.promoCodeInvalidated = true;
             next.promoCodeInvalidatedAt = current.promoCodeInvalidatedAt || nowIso;
+          } else if (updates.callOutcome === 'not_interested') {
+            const rawNotInterestedReason =
+              typeof updates.notInterestedReason === 'string'
+                ? updates.notInterestedReason.trim()
+                : '';
+            if (rawNotInterestedReason.length < 3) {
+              return res.status(400).json({
+                code: 'NOT_INTERESTED_REASON_REQUIRED',
+                error:
+                  'Debes indicar el motivo por el cual el cliente no está interesado (mínimo 3 caracteres).',
+              });
+            }
+            const cleanNotInterestedReason = rawNotInterestedReason.slice(0, 500);
+            next.callOutcome = 'not_interested';
+            next.called = true;
+            next.calledAt = nowIso;
+            next.calledBy = session.user;
+            next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.category = 'none';
+            next.orderAmount = null;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.promoCodeInvalidated = false;
+            next.promoCodeInvalidatedAt = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+            applyLeadMetaToQualification(next, {
+              notInterestedReason: cleanNotInterestedReason,
+              notInterestedAt: nowIso,
+              notInterestedBy: teleActor.actorName,
+            });
+            recordedNotInterestedReason = cleanNotInterestedReason;
+            applyOptionalTeleNote();
+            applyOptionalTeleRatingAndQual();
           } else {
             const rawReason = typeof updates.reposoReason === 'string' ? updates.reposoReason.trim() : '';
             if (rawReason.length < 3) {
@@ -12778,7 +13000,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
 
           const teleFromState = formatCallOutcomeLabel(current.callOutcome);
-          const teleToState = updates.callOutcome === 'scheduled' ? 'Agendado' : 'En Reposo';
+          const teleToState = formatCallOutcomeLabel(next.callOutcome);
           const teleTimeLabel =
             updates.callOutcome === 'scheduled' ? formatAppointmentTimeLabel(next.appointmentTime) : '';
           postMutationActivity = {
@@ -12789,7 +13011,9 @@ app.patch('/api/leads/:id', async (req, res) => {
             summary:
               updates.callOutcome === 'scheduled'
                 ? `${teleActor.actorName} agendó cita para "${next.name}" (${next.claimCode}) el ${next.appointmentDate} (${next.appointmentSlot})${teleTimeLabel ? ` a las ${teleTimeLabel}` : ''} · Prioridad Nivel ${next.priorityLevel}.`
-                : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
+                : updates.callOutcome === 'not_interested'
+                  ? `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedNotInterestedReason}`
+                  : `${teleActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${teleToState}. Motivo: ${recordedReposoReason}`,
             fromState: teleFromState,
             toState: teleToState,
             targetType: 'lead',
@@ -12806,6 +13030,9 @@ app.patch('/api/leads/:id', async (req, res) => {
                 : {}),
               ...(next.telemarketingNote ? { telemarketingNote: next.telemarketingNote } : {}),
               ...(recordedReposoReason ? { reposoReason: recordedReposoReason } : {}),
+              ...(recordedNotInterestedReason
+                ? { notInterestedReason: recordedNotInterestedReason }
+                : {}),
               referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
@@ -12968,6 +13195,12 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
+        if (current.callOutcome === 'not_interested') {
+          return res.status(403).json({
+            error: 'Este prospecto fue marcado como no interesado y no está disponible para vendedores.',
+          });
+        }
+
         const isVendedorTurn =
           (current.callOutcome ?? (current.called ? 'scheduled' : 'pending')) === 'scheduled' ||
           (Boolean(current.category) && current.category !== 'none');
@@ -12976,6 +13209,14 @@ app.patch('/api/leads/:id', async (req, res) => {
           return res.status(403).json({
             error:
               'Este prospecto aún está en gestión de Telemarketing. Solo estará visible hasta que se agende la cita para poder marcar Demo u Orden.',
+          });
+        }
+
+        if (isAppointmentExpiredForVendedor(current)) {
+          return res.status(403).json({
+            code: 'APPOINTMENT_EXPIRED',
+            error:
+              'Esta cita ya caducó. Solicita a tu Distribuidor o Propietario que la reagende para poder marcar Demo u Orden.',
           });
         }
 
@@ -13905,6 +14146,7 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
 
         let recordedAdminReposoReason = '';
+        let recordedAdminNotInterestedReason = '';
         if (typeof updates.callOutcome === 'string' && VALID_CALL_OUTCOMES.has(updates.callOutcome)) {
           next.callOutcome = updates.callOutcome;
           if (updates.callOutcome === 'pending') {
@@ -13915,6 +14157,13 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.appointmentDate = null;
             next.appointmentSlot = null;
             applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            if (current.callOutcome === 'not_interested' || current.notInterestedReason || current.notInterestedAt || current.notInterestedBy) {
+              applyLeadMetaToQualification(next, {
+                notInterestedReason: null,
+                notInterestedAt: null,
+                notInterestedBy: null,
+              });
+            }
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -13932,6 +14181,13 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.calledAt = updates.calledAt || current.calledAt || nowIso;
             next.calledBy = current.calledBy || session.user;
             next.scheduledAt = updates.scheduledAt || current.scheduledAt || nowIso;
+            if (current.callOutcome === 'not_interested' || current.notInterestedReason || current.notInterestedAt || current.notInterestedBy) {
+              applyLeadMetaToQualification(next, {
+                notInterestedReason: null,
+                notInterestedAt: null,
+                notInterestedBy: null,
+              });
+            }
             if (!hasFlagUpdate && !hasCategoryUpdate && next.category === 'none') {
               next.category = deriveLeadCategoryFromFlags('scheduled', next.hasDemo, next.hasOrder);
               next.promoCodeInvalidated = true;
@@ -13945,6 +14201,13 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.appointmentDate = null;
             next.appointmentSlot = null;
             applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            if (current.callOutcome === 'not_interested' || current.notInterestedReason || current.notInterestedAt || current.notInterestedBy) {
+              applyLeadMetaToQualification(next, {
+                notInterestedReason: null,
+                notInterestedAt: null,
+                notInterestedBy: null,
+              });
+            }
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -13968,6 +14231,40 @@ app.patch('/api/leads/:id', async (req, res) => {
                 nowIso
               );
             }
+          } else if (updates.callOutcome === 'not_interested') {
+            const adminActorName =
+              session.displayName ||
+              session.user ||
+              (isAiManager ? 'AI Manager' : getRoleDisplayLabelEs(session.role));
+            const cleanReason =
+              typeof updates.notInterestedReason === 'string' && updates.notInterestedReason.trim()
+                ? updates.notInterestedReason.trim().slice(0, 500)
+                : current.notInterestedReason || 'Marcado como no interesado por administración';
+            next.called = true;
+            next.calledAt = updates.calledAt || current.calledAt || nowIso;
+            next.calledBy = current.calledBy || session.user;
+            next.scheduledAt = null;
+            next.appointmentDate = null;
+            next.appointmentSlot = null;
+            applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            next.category = 'none';
+            next.orderAmount = null;
+            next.hasDemo = false;
+            next.hasOrder = false;
+            next.orderVerificationStatus = 'none';
+            next.orderVerifiedAt = null;
+            next.orderVerifiedBy = null;
+            next.promoCodeInvalidated = false;
+            next.promoCodeInvalidatedAt = null;
+            next.sellerLocked = false;
+            next.sellerConfirmedAt = null;
+            next.sellerConfirmedBy = null;
+            applyLeadMetaToQualification(next, {
+              notInterestedReason: cleanReason,
+              notInterestedAt: nowIso,
+              notInterestedBy: adminActorName,
+            });
+            recordedAdminNotInterestedReason = cleanReason;
           }
         } else if (typeof updates.called === 'boolean') {
           next.called = updates.called;
@@ -13990,6 +14287,13 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.appointmentDate = null;
             next.appointmentSlot = null;
             applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+            if (current.callOutcome === 'not_interested' || current.notInterestedReason || current.notInterestedAt || current.notInterestedBy) {
+              applyLeadMetaToQualification(next, {
+                notInterestedReason: null,
+                notInterestedAt: null,
+                notInterestedBy: null,
+              });
+            }
             next.category = 'none';
             next.orderAmount = null;
             next.hasDemo = false;
@@ -14026,7 +14330,12 @@ app.patch('/api/leads/:id', async (req, res) => {
           next.sellerLocked = false;
           next.sellerConfirmedAt = null;
           next.sellerConfirmedBy = null;
-        } else if (hasFlagUpdate && next.callOutcome !== 'not_scheduled' && next.callOutcome !== 'pending') {
+        } else if (
+          hasFlagUpdate &&
+          next.callOutcome !== 'not_scheduled' &&
+          next.callOutcome !== 'pending' &&
+          next.callOutcome !== 'not_interested'
+        ) {
           if (next.callOutcome !== 'scheduled') {
             if (isAiManager) {
               next.called = true;
@@ -14092,7 +14401,12 @@ app.patch('/api/leads/:id', async (req, res) => {
             next.hasDemo,
             next.hasOrder
           );
-        } else if (hasFlagUpdate && (next.callOutcome === 'pending' || next.callOutcome === 'not_scheduled')) {
+        } else if (
+          hasFlagUpdate &&
+          (next.callOutcome === 'pending' ||
+            next.callOutcome === 'not_scheduled' ||
+            next.callOutcome === 'not_interested')
+        ) {
           if (isAiManager && (updates.hasDemo === true || updates.hasOrder === true)) {
             next.called = true;
             next.callOutcome = 'scheduled';
@@ -14378,8 +14692,8 @@ app.patch('/api/leads/:id', async (req, res) => {
             ...adminActor,
             leaderAccountId: currentLeadLeaderId,
             summary: callChanged
-              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : '.'}`
-              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode})${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo de reposo: ${recordedAdminReposoReason}` : '.'}`,
+              ? `${adminActor.actorName} cambió el estado de llamada de "${next.name}" (${next.claimCode}) de ${fromCall} a ${toCall}${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo: ${recordedAdminReposoReason}` : recordedAdminNotInterestedReason ? `. Motivo: ${recordedAdminNotInterestedReason}` : '.'}`
+              : `${adminActor.actorName} actualizó los datos del prospecto "${next.name}" (${next.claimCode})${apptUpdateDetail}${recordedAdminReposoReason ? `. Motivo de reposo: ${recordedAdminReposoReason}` : recordedAdminNotInterestedReason ? `. Motivo: ${recordedAdminNotInterestedReason}` : '.'}`,
             fromState: fromCall,
             toState: toCall,
             targetType: 'lead',
@@ -14393,6 +14707,9 @@ app.patch('/api/leads/:id', async (req, res) => {
               appointmentSlot: next.appointmentSlot ?? null,
               appointmentTime: next.appointmentTime ?? null,
               ...(recordedAdminReposoReason ? { reposoReason: recordedAdminReposoReason } : {}),
+              ...(recordedAdminNotInterestedReason
+                ? { notInterestedReason: recordedAdminNotInterestedReason }
+                : {}),
               claimCode: next.claimCode,
             },
           };
@@ -14486,6 +14803,9 @@ app.patch('/api/leads/:id', async (req, res) => {
             delete sanitizedIncomingQual.telemarketingNote;
             delete sanitizedIncomingQual.telemarketingNoteBy;
             delete sanitizedIncomingQual.telemarketingNoteAt;
+            delete sanitizedIncomingQual.notInterestedReason;
+            delete sanitizedIncomingQual.notInterestedAt;
+            delete sanitizedIncomingQual.notInterestedBy;
             delete sanitizedIncomingQual.captureChannel;
             delete sanitizedIncomingQual.googleCalendarEventId;
           }
@@ -14534,6 +14854,12 @@ app.patch('/api/leads/:id', async (req, res) => {
             existingTeleNote
               ? next.telemarketingNoteAt ?? next.qualification?.telemarketingNoteAt ?? null
               : null;
+          const existingNotInterestedReason =
+            next.notInterestedReason ?? next.qualification?.notInterestedReason ?? null;
+          const existingNotInterestedAt =
+            next.notInterestedAt ?? next.qualification?.notInterestedAt ?? null;
+          const existingNotInterestedBy =
+            next.notInterestedBy ?? next.qualification?.notInterestedBy ?? null;
           const existingCaptureChannel = sanitizeCaptureChannel(
             next.captureChannel ?? next.qualification?.captureChannel
           );
@@ -14561,6 +14887,11 @@ app.patch('/api/leads/:id', async (req, res) => {
             ...(existingTeleNote ? { telemarketingNote: existingTeleNote } : {}),
             ...(existingTeleNoteBy ? { telemarketingNoteBy: existingTeleNoteBy } : {}),
             ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
+            ...(existingNotInterestedReason
+              ? { notInterestedReason: existingNotInterestedReason }
+              : {}),
+            ...(existingNotInterestedAt ? { notInterestedAt: existingNotInterestedAt } : {}),
+            ...(existingNotInterestedBy ? { notInterestedBy: existingNotInterestedBy } : {}),
             ...(existingCaptureChannel ? { captureChannel: existingCaptureChannel } : {}),
             ...(existingGcalEventId ? { googleCalendarEventId: existingGcalEventId } : {}),
             ...(existingSelectedGifts.length > 0 ? { selectedGifts: existingSelectedGifts } : {}),
@@ -14609,6 +14940,15 @@ app.patch('/api/leads/:id', async (req, res) => {
                     ...(existingTeleNoteBy ? { telemarketingNoteBy: existingTeleNoteBy } : {}),
                     ...(existingTeleNoteAt ? { telemarketingNoteAt: existingTeleNoteAt } : {}),
                   }
+                : {}),
+              ...(sanitizedIncomingQual.notInterestedReason === undefined && existingNotInterestedReason
+                ? { notInterestedReason: existingNotInterestedReason }
+                : {}),
+              ...(sanitizedIncomingQual.notInterestedAt === undefined && existingNotInterestedAt
+                ? { notInterestedAt: existingNotInterestedAt }
+                : {}),
+              ...(sanitizedIncomingQual.notInterestedBy === undefined && existingNotInterestedBy
+                ? { notInterestedBy: existingNotInterestedBy }
                 : {}),
               ...(sanitizedIncomingQual.captureChannel === undefined && existingCaptureChannel
                 ? { captureChannel: existingCaptureChannel }
@@ -14678,6 +15018,7 @@ app.patch('/api/leads/:id', async (req, res) => {
                 called: next.called,
                 calledAt: next.calledAt ?? null,
                 calledBy: next.calledBy ?? null,
+                scheduledAt: next.scheduledAt ?? null,
                 callOutcome: next.callOutcome,
                 category: next.category,
                 reposoReason: next.reposoReason ?? null,
@@ -14689,6 +15030,9 @@ app.patch('/api/leads/:id', async (req, res) => {
                 telemarketingNote: next.telemarketingNote ?? null,
                 telemarketingNoteBy: next.telemarketingNoteBy ?? null,
                 telemarketingNoteAt: next.telemarketingNoteAt ?? null,
+                notInterestedReason: next.notInterestedReason ?? null,
+                notInterestedAt: next.notInterestedAt ?? null,
+                notInterestedBy: next.notInterestedBy ?? null,
                 captureChannel: next.captureChannel ?? null,
               }
             : {
@@ -14734,6 +15078,9 @@ app.patch('/api/leads/:id', async (req, res) => {
           orderVerificationStatus: next.orderVerificationStatus || 'none',
           orderVerifiedAt: next.orderVerifiedAt ?? null,
           orderVerifiedBy: next.orderVerifiedBy ?? null,
+          notInterestedReason: next.notInterestedReason ?? null,
+          notInterestedAt: next.notInterestedAt ?? null,
+          notInterestedBy: next.notInterestedBy ?? null,
         });
         saveSupabaseOverlay();
         const patchBody = {
@@ -15338,6 +15685,15 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
           if (current.telemarketingNoteBy) mergedQual.telemarketingNoteBy = current.telemarketingNoteBy;
           if (current.telemarketingNoteAt) mergedQual.telemarketingNoteAt = current.telemarketingNoteAt;
         }
+        if (current.notInterestedReason) {
+          mergedQual.notInterestedReason = current.notInterestedReason;
+        }
+        if (current.notInterestedAt) {
+          mergedQual.notInterestedAt = current.notInterestedAt;
+        }
+        if (current.notInterestedBy) {
+          mergedQual.notInterestedBy = current.notInterestedBy;
+        }
         if (current.captureChannel) {
           mergedQual.captureChannel = current.captureChannel;
         }
@@ -15654,6 +16010,9 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
         delete prevQual.scheduledInHot;
         delete prevQual.reposoReason;
         delete prevQual.reposoHistory;
+        delete prevQual.notInterestedReason;
+        delete prevQual.notInterestedAt;
+        delete prevQual.notInterestedBy;
         delete prevQual.priorityLevel;
         delete prevQual.googleCalendarEventId;
       }
@@ -15686,6 +16045,9 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
         promoCodeInvalidatedAt: null,
         reposoReason: null,
         reposoHistory: [],
+        notInterestedReason: null,
+        notInterestedAt: null,
+        notInterestedBy: null,
         priorityLevel: null,
         googleCalendarEventId: null,
         qualification: nextQualification,
@@ -15699,9 +16061,11 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
 
       const actor = buildActorFromSession(session, 'ai_manager', 'AI Manager');
       const prevStateLabel =
-        current.callOutcome === 'not_scheduled'
-          ? 'En Reposo'
-          : formatLeadCategoryLabel(current.category);
+        current.callOutcome === 'not_interested'
+          ? 'No Interesado'
+          : current.callOutcome === 'not_scheduled'
+            ? 'En Reposo'
+            : formatLeadCategoryLabel(current.category);
 
       const resetActivity = {
         action: 'lead_reset',
@@ -15749,6 +16113,9 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
           orderVerificationStatus: 'none',
           orderVerifiedAt: null,
           orderVerifiedBy: null,
+          notInterestedReason: null,
+          notInterestedAt: null,
+          notInterestedBy: null,
         });
         saveSupabaseOverlay();
 
@@ -15892,7 +16259,10 @@ app.delete('/api/leads/:id', requireAdminRole, async (req, res) => {
         ...buildActorFromSession(req.dsbSession, req.dsbSession.role || 'admin', deleteRoleLabel),
         leaderAccountId: targetLeadLeaderId,
         summary: `${req.dsbSession?.displayName || req.dsbSession?.user || deleteRoleLabel} eliminó el prospecto "${targetLead.name}" (${targetLead.claimCode || targetLead.id}).`,
-        fromState: formatLeadCategoryLabel(targetLead.category),
+        fromState:
+          targetLead.callOutcome === 'not_interested'
+            ? 'No Interesado'
+            : formatLeadCategoryLabel(targetLead.category),
         toState: 'Eliminado',
         targetType: 'lead',
         targetId: targetLead.id,
@@ -20658,12 +21028,14 @@ function buildSystemBackupSnapshot(store, accounts = []) {
   let leadsPending = 0;
   let leadsReposo = 0;
   let leadsScheduled = 0;
+  let leadsNotInterested = 0;
   let leadsDemo = 0;
   let leadsOrder = 0;
   for (const lead of leads) {
     if (lead.callOutcome === 'pending') leadsPending += 1;
     else if (lead.callOutcome === 'not_scheduled') leadsReposo += 1;
     else if (lead.callOutcome === 'scheduled') leadsScheduled += 1;
+    else if (lead.callOutcome === 'not_interested') leadsNotInterested += 1;
     if (lead.hasDemo || lead.category === 'demo' || lead.category === 'ambas') leadsDemo += 1;
     if (lead.hasOrder || lead.category === 'orden' || lead.category === 'ambas') leadsOrder += 1;
   }
@@ -20688,6 +21060,7 @@ function buildSystemBackupSnapshot(store, accounts = []) {
     leadsPending,
     leadsReposo,
     leadsScheduled,
+    leadsNotInterested,
     leadsDemo,
     leadsOrder,
     accountsTotal: sanitizedAccounts.length,
@@ -24054,6 +24427,10 @@ export {
   normalizeGiftRecord,
   normalizeLeadRecord,
   isLeadInNullState,
+  formatCallOutcomeLabel,
+  getBogotaTodayYmd,
+  getAppointmentLifecycleStatus,
+  isAppointmentExpiredForVendedor,
   normalizeReferralCode,
   normalizePhoneKey,
   maskPhone,

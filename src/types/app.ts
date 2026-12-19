@@ -16,7 +16,15 @@ export type TelemarketingRating = 1 | 2 | 3 | 4 | 5;
 
 export type OrderVerificationStatus = 'none' | 'pending' | 'verified';
 
-export type CallOutcome = 'pending' | 'scheduled' | 'not_scheduled';
+export type CallOutcome = 'pending' | 'scheduled' | 'not_scheduled' | 'not_interested';
+
+export type AppointmentLifecycleStatus =
+  | 'unscheduled'
+  | 'scheduled'
+  | 'today'
+  | 'expired'
+  | 'reposo'
+  | 'not_interested';
 
 export type CreditTier = 'alto' | 'medio' | 'basico';
 
@@ -86,6 +94,9 @@ export interface LeadQualification {
   goldenTicketArticles?: string[] | null;
   reposoReason?: string | null;
   reposoHistory?: ReposoHistoryEntry[] | null;
+  notInterestedReason?: string | null;
+  notInterestedAt?: string | null;
+  notInterestedBy?: string | null;
   addressCoords?: { lat: number; lng: number } | null;
   appointmentTime?: string | null; // 'HH:MM' 24h
   scheduledInHot?: boolean | null;
@@ -248,6 +259,9 @@ export interface Lead {
   orderVerifiedBy?: string | null;
   reposoReason?: string | null;
   reposoHistory?: ReposoHistoryEntry[] | null;
+  notInterestedReason?: string | null;
+  notInterestedAt?: string | null;
+  notInterestedBy?: string | null;
   priorityLevel?: LeadPriorityLevel | null;
   telemarketingRating?: TelemarketingRating | null;
   telemarketingRatedBy?: string | null;

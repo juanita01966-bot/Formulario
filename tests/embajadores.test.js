@@ -1001,8 +1001,8 @@ describe('Embajadores, Vendedor Manual Leads & Vendedor 3-State Permissions Suit
         leadLogs.some(
           (l) =>
             l.action === 'telemarketing_called' &&
-            l.fromState === 'Pendiente' &&
-            l.toState === 'Agendado'
+            l.fromState === 'Sin agendar' &&
+            l.toState === 'Agendada'
         ),
         'Expected telemarketing_called log'
       );

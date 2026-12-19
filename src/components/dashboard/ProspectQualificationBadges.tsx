@@ -24,6 +24,7 @@ import {
   Sunrise,
   Ticket,
   UserCheck,
+  XCircle,
 } from 'lucide-react';
 import type {
   Lead,
@@ -41,12 +42,18 @@ import {
 } from '../../shared/qualificationCatalog';
 import { RoyalProductIcon, resolveRoyalProductKey } from '../shared/RoyalProductIcon';
 import { FireVipIcon } from '../shared/RoyalUiIcons';
+import {
+  getAppointmentLifecycleStatus,
+  getAppointmentStatusMeta,
+  getLeadNotInterestedReason,
+} from './appointmentStatus';
 
 export interface ProspectQualificationBadgesProps {
   lead: Lead;
   compact?: boolean;
   showAppointment?: boolean;
   hideReposoNote?: boolean;
+  hideNotInterestedNote?: boolean;
 }
 
 const LEGACY_MANUAL_NOTE_BOILERPLATES = new Set([
@@ -200,6 +207,7 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   compact = false,
   showAppointment = true,
   hideReposoNote = false,
+  hideNotInterestedNote = false,
 }) => {
   const q = lead.qualification ?? null;
 
@@ -216,6 +224,9 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const isEventLead =
     lead.leadSourceType === 'event' || Boolean((lead.eventName || '').trim());
   const eventLabel = (lead.eventName || '').trim() || 'Evento';
+
+  const lifecycleStatus = getAppointmentLifecycleStatus(lead);
+  const lifecycleMeta = getAppointmentStatusMeta(lifecycleStatus);
 
   const hasAppointment = Boolean(showAppointment && (lead.appointmentDate || '').trim());
   const AppointmentSlotIcon = getSlotIcon(lead.appointmentSlot);
@@ -391,7 +402,17 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
   const reposoAtFormatted = formatShortDateTime(latestReposoEntry?.at || lead.calledAt);
 
   const showReposoBlock = Boolean(!hideReposoNote && reposoReason);
-  const hasAnyNotes = Boolean(telemarketingNote || cleanClientNote || showReposoBlock);
+  const notInterestedReason = getLeadNotInterestedReason(lead);
+  const notInterestedBy = (lead.notInterestedBy || q?.notInterestedBy || '').trim();
+  const notInterestedAtFormatted = formatShortDateTime(
+    lead.notInterestedAt || q?.notInterestedAt
+  );
+  const showNotInterestedBlock = Boolean(
+    !hideNotInterestedNote && lead.callOutcome === 'not_interested' && notInterestedReason
+  );
+  const hasAnyNotes = Boolean(
+    telemarketingNote || cleanClientNote || showReposoBlock || showNotInterestedBlock
+  );
   const hasQualGrid = Boolean(
     qualRows.length > 0 || hasGoldenTicketInfo || legacySummaries.length > 0
   );
@@ -490,11 +511,33 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
           </span>
         )}
 
+        {showAppointment && (
+          <span
+            data-preserve-surface={lifecycleMeta.preserveSurface ? 'true' : undefined}
+            title={lifecycleMeta.description}
+            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border font-bold ${lifecycleMeta.pillClassName} ${pillPadding}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full shrink-0 ${lifecycleMeta.dotClassName}`}
+            />
+            <span className="min-w-0 break-words">{lifecycleMeta.label}</span>
+          </span>
+        )}
+
         {hasAppointment && (
           <span
-            className={`inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 font-bold text-emerald-900 ${pillPadding}`}
+            className={`inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-full border font-bold ${
+              lifecycleStatus === 'expired'
+                ? 'border-rose-300/80 bg-rose-50 text-rose-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            } ${pillPadding}`}
           >
-            <CalendarCheck2 className={`${iconClass} text-emerald-700`} />
+            <CalendarCheck2
+              className={`${iconClass} ${
+                lifecycleStatus === 'expired' ? 'text-rose-700' : 'text-emerald-700'
+              }`}
+            />
             <span className="min-w-0 break-words">
               Cita: {formatAppointmentDate(lead.appointmentDate)}
             </span>
@@ -765,6 +808,43 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
                   }`}
                 >
                   “{reposoReason}”
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Not Interested Reason Callout */}
+          {showNotInterestedBlock && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border border-rose-300/80 bg-rose-50/85 text-rose-950 min-w-0 max-w-full ${
+                compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+              }`}
+            >
+              <XCircle
+                className={`${
+                  compact ? 'h-3.5 w-3.5 mt-0.5' : 'h-4 w-4 mt-0.5'
+                } shrink-0 text-rose-600`}
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-bold uppercase tracking-wide text-[10px] text-rose-800">
+                    Motivo (No interesado)
+                  </span>
+                  {(notInterestedBy || notInterestedAtFormatted) && (
+                    <span className="text-[10.5px] font-medium text-rose-700">
+                      {notInterestedBy ? `por ${notInterestedBy}` : ''}
+                      {notInterestedBy && notInterestedAtFormatted ? ' · ' : ''}
+                      {notInterestedAtFormatted}
+                    </span>
+                  )}
+                </div>
+                <p
+                  title={notInterestedReason}
+                  className={`min-w-0 break-words leading-relaxed font-medium text-rose-950 ${
+                    compact ? 'line-clamp-2' : 'whitespace-pre-wrap'
+                  }`}
+                >
+                  “{notInterestedReason}”
                 </p>
               </div>
             </div>

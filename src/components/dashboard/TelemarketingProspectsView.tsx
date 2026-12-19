@@ -30,6 +30,7 @@ import {
   StickyNote,
   Sun,
   Sunrise,
+  UserX,
   X,
 } from 'lucide-react';
 import type {
@@ -82,6 +83,15 @@ const REPOSO_QUICK_CHIPS = [
   'Buzón de voz',
   'Ocupado en este momento',
 ] as const;
+
+const NOT_INTERESTED_QUICK_CHIPS = [
+  'No le interesa por ahora',
+  'Pidió no ser contactado',
+  'Ya tiene sistema similar',
+  'No desea demostración',
+] as const;
+
+type ReposoModalMode = 'not_scheduled' | 'not_interested';
 
 const TELEMARKETING_RATING_VALUES: readonly TelemarketingRating[] = [1, 2, 3, 4, 5] as const;
 
@@ -468,9 +478,11 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [scheduleWaterSource, setScheduleWaterSource] = useState<WaterSourceOption | null>(null);
   const [scheduleQualDrawerOpen, setScheduleQualDrawerOpen] = useState(false);
 
-  // Mandatory Reposo Reason modal state
+  // Mandatory Reposo / Cliente No Interesado modal state
   const [reposoModal, setReposoModal] = useState<Lead | null>(null);
+  const [reposoModalMode, setReposoModalMode] = useState<ReposoModalMode>('not_scheduled');
   const [reposoReasonDraft, setReposoReasonDraft] = useState('');
+  const [notInterestedReasonDraft, setNotInterestedReasonDraft] = useState('');
   const [reposoTmNoteDraft, setReposoTmNoteDraft] = useState('');
   const [reposoRatingDraft, setReposoRatingDraft] = useState<TelemarketingRating | null>(null);
   const [reposoWhoCooksDraft, setReposoWhoCooksDraft] = useState<HouseholdRoleOption | null>(null);
@@ -505,7 +517,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
-    type: 'success' | 'reposo' | 'error';
+    type: 'success' | 'reposo' | 'not_interested' | 'error';
     text: string;
   } | null>(null);
 
@@ -538,7 +550,9 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !submittingId) {
         setReposoModal(null);
+        setReposoModalMode('not_scheduled');
         setReposoReasonDraft('');
+        setNotInterestedReasonDraft('');
         setReposoTmNoteDraft('');
         setReposoRatingDraft(null);
         setReposoWhoCooksDraft(null);
@@ -790,11 +804,16 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     }
   };
 
-  const handleOpenReposoModal = (lead: Lead) => {
+  const handleOpenReposoModal = (
+    lead: Lead,
+    initialMode: ReposoModalMode = 'not_scheduled'
+  ) => {
     if (submittingId) return;
     setFeedbackBanner(null);
     setReposoModalError(null);
+    setReposoModalMode(initialMode);
     setReposoReasonDraft('');
+    setNotInterestedReasonDraft('');
     setReposoTmNoteDraft((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
     setReposoRatingDraft(resolveLeadTmRating(lead));
     setReposoWhoCooksDraft(resolveLeadWhoCooks(lead));
@@ -807,7 +826,9 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const handleCloseReposoModal = () => {
     if (submittingId) return;
     setReposoModalError(null);
+    setReposoModalMode('not_scheduled');
     setReposoReasonDraft('');
+    setNotInterestedReasonDraft('');
     setReposoTmNoteDraft('');
     setReposoRatingDraft(null);
     setReposoWhoCooksDraft(null);
@@ -819,7 +840,9 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
 
   const handleApplyReposoQuickChip = (chip: string) => {
     setReposoModalError(null);
-    setReposoReasonDraft((prev) => {
+    const setter =
+      reposoModalMode === 'not_interested' ? setNotInterestedReasonDraft : setReposoReasonDraft;
+    setter((prev) => {
       const trimmed = prev.trim();
       if (!trimmed) return chip;
       if (trimmed.toLowerCase().includes(chip.toLowerCase())) return prev;
@@ -830,9 +853,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
   const handleConfirmReposo = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!reposoModal || submittingId) return;
-    const trimmed = reposoReasonDraft.trim();
+    const isNotInterestedMode = reposoModalMode === 'not_interested';
+    const rawDraft = isNotInterestedMode ? notInterestedReasonDraft : reposoReasonDraft;
+    const trimmed = rawDraft.trim();
     if (trimmed.length < 3) {
-      setReposoModalError('Escribe un motivo de reposo válido (mínimo 3 caracteres).');
+      setReposoModalError(
+        isNotInterestedMode
+          ? 'Escribe el motivo por el cual el cliente no está interesado (mínimo 3 caracteres).'
+          : 'Escribe un motivo de reposo válido (mínimo 3 caracteres).'
+      );
       return;
     }
 
@@ -853,8 +882,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setFeedbackBanner(null);
     try {
       await onUpdateLead(targetLead.id, {
-        callOutcome: 'not_scheduled',
-        reposoReason: trimmed,
+        callOutcome: isNotInterestedMode ? 'not_interested' : 'not_scheduled',
+        ...(isNotInterestedMode
+          ? { notInterestedReason: trimmed }
+          : { reposoReason: trimmed }),
         ...(trimmedTmNote !== existingTmNote ? { telemarketingNote: trimmedTmNote } : {}),
         ...(reposoRatingDraft !== existingRating
           ? { telemarketingRating: reposoRatingDraft }
@@ -868,22 +899,33 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
           : {}),
       });
       setReposoModal(null);
+      setReposoModalMode('not_scheduled');
       setReposoReasonDraft('');
+      setNotInterestedReasonDraft('');
       setReposoTmNoteDraft('');
       setReposoRatingDraft(null);
       setReposoWhoCooksDraft(null);
       setReposoHouseholdWorkDraft(null);
       setReposoWaterSourceDraft(null);
       setReposoQualDrawerOpen(false);
-      setFeedbackBanner({
-        type: 'reposo',
-        text: `"${targetLead.name}" marcado en Reposo · Motivo registrado: "${trimmed}". Permanece en naranja en tu panel para seguimiento.`,
-      });
+      setFeedbackBanner(
+        isNotInterestedMode
+          ? {
+              type: 'not_interested',
+              text: `"${targetLead.name}" marcado como No Interesado · Motivo: "${trimmed}". Salió de tu panel y pasó al apartado de Clientes No Interesados para decisión administrativa.`,
+            }
+          : {
+              type: 'reposo',
+              text: `"${targetLead.name}" marcado en Reposo · Motivo registrado: "${trimmed}". Permanece en naranja en tu panel para seguimiento.`,
+            }
+      );
     } catch (err) {
       setReposoModalError(
         err instanceof Error
           ? err.message
-          : 'No se pudo marcar el prospecto en Reposo.'
+          : isNotInterestedMode
+            ? 'No se pudo marcar el prospecto como No Interesado.'
+            : 'No se pudo marcar el prospecto en Reposo.'
       );
     } finally {
       setSubmittingId(null);
@@ -1050,8 +1092,9 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                 </div>
                 <p className="hidden sm:block mt-1 text-xs sm:text-sm text-[#2A596D] leading-relaxed">
                   Llama a cada prospecto. Si aún no agenda, márcalo en{' '}
-                  <strong className="text-orange-600">Reposo (naranja)</strong> y permanecerá aquí
-                  para seguimiento. Al confirmar una <strong>Cita Agendada</strong>, pasará al panel
+                  <strong className="text-orange-600">Reposo (naranja)</strong> para seguimiento, o
+                  como <strong className="text-rose-700">No interesado</strong> para revisión
+                  administrativa. Al confirmar una <strong>Cita Agendada</strong>, pasará al panel
                   del Vendedor.
                 </p>
               </div>
@@ -1089,7 +1132,9 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   ? 'border-emerald-300/80 bg-emerald-50/90 text-emerald-950'
                   : feedbackBanner.type === 'reposo'
                     ? 'border-orange-300/80 bg-orange-50/90 text-orange-800'
-                    : 'border-rose-300/80 bg-rose-50/90 text-rose-950'
+                    : feedbackBanner.type === 'not_interested'
+                      ? 'border-rose-300/80 bg-rose-50/90 text-rose-900'
+                      : 'border-rose-300/80 bg-rose-50/90 text-rose-950'
               }`}
             >
               <div className="flex items-start gap-2">
@@ -1097,6 +1142,8 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
                 ) : feedbackBanner.type === 'reposo' ? (
                   <PauseCircle className="h-4 w-4 shrink-0 text-orange-600 mt-0.5" />
+                ) : feedbackBanner.type === 'not_interested' ? (
+                  <UserX className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
                 ) : (
                   <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
                 )}
@@ -1756,7 +1803,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             <button
                               type="button"
                               disabled={Boolean(submittingId)}
-                              onClick={() => handleOpenReposoModal(lead)}
+                              onClick={() => handleOpenReposoModal(lead, 'not_scheduled')}
                               title="Registrar un nuevo intento de llamada / actualizar motivo de Reposo"
                               className="inline-flex min-h-[36px] flex-1 min-w-0 items-center justify-center gap-1 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-2 py-1 text-[11px] font-bold text-orange-800 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
                             >
@@ -1768,18 +1815,29 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                               type="button"
                               disabled={Boolean(submittingId)}
                               data-preserve-surface="true"
-                              onClick={() => handleOpenReposoModal(lead)}
+                              onClick={() => handleOpenReposoModal(lead, 'not_scheduled')}
                               className="inline-flex min-h-[36px] flex-1 min-w-0 items-center justify-center gap-1 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-2 py-1 text-[11px] font-bold text-white whitespace-nowrap shadow-xs transition-all cursor-pointer disabled:opacity-50"
                             >
                               <PauseCircle className="h-3.5 w-3.5 shrink-0" />
                               <span className="truncate">{isBusy ? '...' : 'En reposo'}</span>
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            disabled={Boolean(submittingId)}
+                            onClick={() => handleOpenReposoModal(lead, 'not_interested')}
+                            title="Marcar cliente como no interesado y enviar al apartado de decisión administrativa"
+                            className="col-span-2 inline-flex min-h-[36px] w-full min-w-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300/85 bg-rose-50/90 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <UserX className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                            <span className="truncate">{isBusy ? '...' : 'No interesado'}</span>
+                          </button>
                         </div>
                       </div>
 
-                      {/* Desktop Two Telemarketing Disposition Buttons (sm:+ preserved intact) */}
-                      <div className="hidden sm:grid sm:grid-cols-2 lg:flex lg:flex-col items-stretch gap-2 w-full lg:w-[215px] shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
+                      {/* Desktop Three Telemarketing Disposition Buttons */}
+                      <div className="hidden sm:grid sm:grid-cols-3 lg:flex lg:flex-col items-stretch gap-2 w-full lg:w-[215px] shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[#0891B2]/18">
                         <button
                           type="button"
                           disabled={Boolean(submittingId)}
@@ -1795,7 +1853,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           <button
                             type="button"
                             disabled={Boolean(submittingId)}
-                            onClick={() => handleOpenReposoModal(lead)}
+                            onClick={() => handleOpenReposoModal(lead, 'not_scheduled')}
                             title="Registrar un nuevo intento de llamada / actualizar motivo de Reposo"
                             className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-300/90 bg-orange-50/90 hover:bg-orange-100 px-3.5 py-2 text-xs font-bold text-orange-800 text-center leading-snug transition-colors cursor-pointer disabled:opacity-50"
                           >
@@ -1807,13 +1865,24 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             type="button"
                             disabled={Boolean(submittingId)}
                             data-preserve-surface="true"
-                            onClick={() => handleOpenReposoModal(lead)}
+                            onClick={() => handleOpenReposoModal(lead, 'not_scheduled')}
                             className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-orange-400/90 bg-gradient-to-r from-orange-500/90 to-amber-600/90 hover:brightness-105 px-4 py-2 text-xs font-bold text-white text-center leading-snug shadow-xs transition-all cursor-pointer disabled:opacity-50"
                           >
                             <PauseCircle className="h-4 w-4 shrink-0" />
                             <span>{isBusy ? 'Guardando...' : 'Ya llamó · Reposo'}</span>
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          disabled={Boolean(submittingId)}
+                          onClick={() => handleOpenReposoModal(lead, 'not_interested')}
+                          title="Marcar cliente como no interesado y enviar al apartado de decisión administrativa"
+                          className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300/85 bg-rose-50/90 hover:bg-rose-100 px-3.5 py-2 text-xs font-bold text-rose-800 text-center leading-snug transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <UserX className="h-4 w-4 shrink-0 text-rose-600" />
+                          <span>{isBusy ? 'Guardando...' : 'No interesado'}</span>
+                        </button>
                       </div>
                     </div>
                   </motion.div>
@@ -2289,11 +2358,19 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
         )}
       </AnimatePresence>
 
-      {/* Mandatory "Motivo de Reposo" Modal (portaled to .dsb-theme-root) */}
+      {/* Mandatory "Reposo / Cliente no interesado" Modal (portaled to .dsb-theme-root) */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
-            {reposoModal && (
+            {reposoModal && (() => {
+              const isNotInterestedMode = reposoModalMode === 'not_interested';
+              const activeReasonDraft = isNotInterestedMode
+                ? notInterestedReasonDraft
+                : reposoReasonDraft;
+              const activeQuickChips = isNotInterestedMode
+                ? NOT_INTERESTED_QUICK_CHIPS
+                : REPOSO_QUICK_CHIPS;
+              return (
               <motion.div
                 role="dialog"
                 aria-modal="true"
@@ -2311,13 +2388,19 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                   transition={{ type: 'spring', stiffness: 360, damping: 30 }}
                   onClick={(e) => e.stopPropagation()}
                   onSubmit={handleConfirmReposo}
-                  className="dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-[26px] border border-orange-400/55 p-4 sm:p-6 shadow-2xl space-y-4"
+                  className={`dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] sm:rounded-[26px] border p-4 sm:p-6 shadow-2xl space-y-4 ${
+                    isNotInterestedMode ? 'border-rose-400/60' : 'border-orange-400/55'
+                  }`}
                 >
-                  {/* Top orange accent strip */}
+                  {/* Top dynamic accent strip */}
                   <div
                     aria-hidden="true"
                     data-preserve-surface="true"
-                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600"
+                    className={`pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 ${
+                      isNotInterestedMode
+                        ? 'bg-gradient-to-r from-rose-600 via-red-500 to-rose-700'
+                        : 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-600'
+                    }`}
                   />
 
                   {/* Modal Header */}
@@ -2325,19 +2408,33 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                       <div
                         data-preserve-surface="true"
-                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-sm"
+                        className={`flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl text-white shadow-sm ${
+                          isNotInterestedMode
+                            ? 'bg-gradient-to-br from-rose-600 to-red-700'
+                            : 'bg-gradient-to-br from-orange-500 to-amber-600'
+                        }`}
                       >
-                        <PauseCircle className="h-5 w-5" />
+                        {isNotInterestedMode ? (
+                          <UserX className="h-5 w-5" />
+                        ) : (
+                          <PauseCircle className="h-5 w-5" />
+                        )}
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 block">
-                          Nota Obligatoria · Seguimiento Telemarketing
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider block ${
+                            isNotInterestedMode ? 'text-rose-700' : 'text-orange-600'
+                          }`}
+                        >
+                          {isNotInterestedMode
+                            ? 'Descarte de Telemarketing · Revisión Administrativa'
+                            : 'Nota Obligatoria · Seguimiento Telemarketing'}
                         </span>
                         <h3
                           id="telemarketing-reposo-title"
                           className="font-serif text-base sm:text-xl font-bold text-[#1F1714] leading-snug"
                         >
-                          Colocar en Reposo
+                          {isNotInterestedMode ? 'Cliente no interesado' : 'Colocar en Reposo'}
                         </h3>
                       </div>
                     </div>
@@ -2346,35 +2443,124 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       disabled={Boolean(submittingId)}
                       onClick={handleCloseReposoModal}
                       aria-label="Cerrar ventana"
-                      className="flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-orange-50 cursor-pointer"
+                      className={`flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 cursor-pointer ${
+                        isNotInterestedMode ? 'hover:bg-rose-50' : 'hover:bg-orange-50'
+                      }`}
                     >
                       <X className="h-5 w-5" />
                     </button>
                   </div>
 
+                  {/* 2-Option Segmented Switch: Dejar en Reposo vs Cliente no interesado */}
+                  <div
+                    role="tablist"
+                    aria-label="Tipo de resultado de llamada"
+                    data-dsb-segmented="active"
+                    className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!isNotInterestedMode}
+                      disabled={Boolean(submittingId)}
+                      data-preserve-surface={!isNotInterestedMode ? 'true' : undefined}
+                      onClick={() => {
+                        setReposoModalMode('not_scheduled');
+                        setReposoModalError(null);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                        !isNotInterestedMode
+                          ? 'bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-xs'
+                          : 'text-slate-700 hover:bg-white/80'
+                      }`}
+                    >
+                      <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Dejar en Reposo</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isNotInterestedMode}
+                      disabled={Boolean(submittingId)}
+                      data-preserve-surface={isNotInterestedMode ? 'true' : undefined}
+                      onClick={() => {
+                        setReposoModalMode('not_interested');
+                        setReposoModalError(null);
+                      }}
+                      className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                        isNotInterestedMode
+                          ? 'bg-gradient-to-r from-rose-600 to-red-700 text-white shadow-xs'
+                          : 'text-slate-700 hover:bg-white/80'
+                      }`}
+                    >
+                      <UserX className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Cliente no interesado</span>
+                    </button>
+                  </div>
+
                   {/* Prospect Summary */}
-                  <div className="rounded-2xl border border-orange-300/65 bg-orange-50/75 px-3.5 py-2.5 text-xs space-y-1">
+                  <div
+                    className={`rounded-2xl border px-3.5 py-2.5 text-xs space-y-1 ${
+                      isNotInterestedMode
+                        ? 'border-rose-300/70 bg-rose-50/80'
+                        : 'border-orange-300/65 bg-orange-50/75'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-orange-800 shrink-0">Prospecto:</span>
+                      <span
+                        className={`shrink-0 ${
+                          isNotInterestedMode ? 'text-rose-800' : 'text-orange-800'
+                        }`}
+                      >
+                        Prospecto:
+                      </span>
                       <strong className="text-[#1F1714] text-right min-w-0 break-words">
                         {reposoModal.name}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-orange-800 shrink-0">Teléfono:</span>
+                      <span
+                        className={`shrink-0 ${
+                          isNotInterestedMode ? 'text-rose-800' : 'text-orange-800'
+                        }`}
+                      >
+                        Teléfono:
+                      </span>
                       <span className="font-mono font-bold text-[#1F1714]">
                         {reposoModal.phone || 'Sin teléfono'}
                       </span>
                     </div>
                     {reposoModal.claimCode && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-orange-800 shrink-0">Orden:</span>
-                        <span className="font-mono font-bold text-orange-800">
+                        <span
+                          className={`shrink-0 ${
+                            isNotInterestedMode ? 'text-rose-800' : 'text-orange-800'
+                          }`}
+                        >
+                          Orden:
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            isNotInterestedMode ? 'text-rose-800' : 'text-orange-800'
+                          }`}
+                        >
                           {reposoModal.claimCode}
                         </span>
                       </div>
                     )}
                   </div>
+
+                  {/* Clear Notice when marking Cliente no interesado */}
+                  {isNotInterestedMode && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300/80 bg-rose-50/90 px-3 py-2.5 text-[11.5px] font-semibold text-rose-900 leading-relaxed">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span>
+                        Este prospecto saldrá de tu panel y pasará al apartado de{' '}
+                        <strong>No Interesados</strong> para que Distribuidor, Propietario o AI
+                        Manager decidan qué hacer con él.
+                      </span>
+                    </div>
+                  )}
 
                   {/* Quick Helper Chips for Mobile Speed */}
                   <div className="space-y-1.5">
@@ -2382,8 +2568,8 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       Respuestas rápidas (toca para agregar):
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {REPOSO_QUICK_CHIPS.map((chip) => {
-                        const alreadyIncluded = reposoReasonDraft
+                      {activeQuickChips.map((chip) => {
+                        const alreadyIncluded = activeReasonDraft
                           .toLowerCase()
                           .includes(chip.toLowerCase());
                         return (
@@ -2395,8 +2581,12 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                             data-preserve-surface={alreadyIncluded ? 'true' : undefined}
                             className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
                               alreadyIncluded
-                                ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-2xs'
-                                : 'border-orange-300/80 bg-orange-50/85 text-orange-900 hover:bg-orange-100'
+                                ? isNotInterestedMode
+                                  ? 'border-rose-400 bg-gradient-to-r from-rose-600 to-red-700 text-white shadow-2xs'
+                                  : 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-2xs'
+                                : isNotInterestedMode
+                                  ? 'border-rose-300/80 bg-rose-50/85 text-rose-900 hover:bg-rose-100'
+                                  : 'border-orange-300/80 bg-orange-50/85 text-orange-900 hover:bg-orange-100'
                             }`}
                           >
                             + {chip}
@@ -2413,18 +2603,20 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                         htmlFor="telemarketing-reposo-reason"
                         className="block text-xs font-bold text-[#1F1714]"
                       >
-                        Motivo de Reposo *
+                        {isNotInterestedMode ? 'Motivo de No Interesado *' : 'Motivo de Reposo *'}
                       </label>
                       <span
                         className={`text-[10.5px] font-semibold tabular-nums ${
-                          reposoReasonDraft.trim().length >= 3
+                          activeReasonDraft.trim().length >= 3
                             ? 'text-emerald-700'
-                            : 'text-orange-700'
+                            : isNotInterestedMode
+                              ? 'text-rose-700'
+                              : 'text-orange-700'
                         }`}
                       >
-                        {reposoReasonDraft.trim().length >= 3
-                          ? `${reposoReasonDraft.trim().length} caracteres · Listo`
-                          : `Mínimo 3 caracteres (${reposoReasonDraft.trim().length}/3)`}
+                        {activeReasonDraft.trim().length >= 3
+                          ? `${activeReasonDraft.trim().length} caracteres · Listo`
+                          : `Mínimo 3 caracteres (${activeReasonDraft.trim().length}/3)`}
                       </span>
                     </div>
                     <textarea
@@ -2434,17 +2626,30 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       required
                       maxLength={500}
                       disabled={Boolean(submittingId)}
-                      value={reposoReasonDraft}
+                      value={activeReasonDraft}
                       onChange={(e) => {
-                        setReposoReasonDraft(e.target.value);
+                        if (isNotInterestedMode) {
+                          setNotInterestedReasonDraft(e.target.value);
+                        } else {
+                          setReposoReasonDraft(e.target.value);
+                        }
                         setReposoModalError(null);
                       }}
-                      placeholder="Ej. No contestó tras 2 intentos, pidió llamar el viernes en la tarde..."
-                      className="w-full rounded-xl border border-orange-300/85 bg-white/90 px-3.5 py-2.5 text-base sm:text-sm text-[#1F1714] placeholder:text-[#8A7162] focus:border-orange-500 focus:bg-white focus:ring-4 focus:ring-orange-400/20 focus:outline-none resize-none transition-all"
+                      placeholder={
+                        isNotInterestedMode
+                          ? 'Ej. Indicó que no desea demostración y pidió no volver a ser contactado...'
+                          : 'Ej. No contestó tras 2 intentos, pidió llamar el viernes en la tarde...'
+                      }
+                      className={`w-full rounded-xl border bg-white/90 px-3.5 py-2.5 text-base sm:text-sm text-[#1F1714] placeholder:text-[#8A7162] focus:bg-white focus:ring-4 focus:outline-none resize-none transition-all ${
+                        isNotInterestedMode
+                          ? 'border-rose-300/85 focus:border-rose-500 focus:ring-rose-400/20'
+                          : 'border-orange-300/85 focus:border-orange-500 focus:ring-orange-400/20'
+                      }`}
                     />
                     <p className="text-[11px] text-[#6E5341] leading-relaxed">
-                      Este motivo quedará guardado en la tarjeta del prospecto y en el historial
-                      operativo para que todo el equipo sepa qué ocurrió en la llamada.
+                      {isNotInterestedMode
+                        ? 'Este motivo quedará visible en el apartado de Clientes No Interesados para que Distribuidor, Propietario o AI Manager decidan si reactivar, agendar o eliminar.'
+                        : 'Este motivo quedará guardado en la tarjeta del prospecto y en el historial operativo para que todo el equipo sepa qué ocurrió en la llamada.'}
                     </p>
                   </div>
 
@@ -2469,15 +2674,21 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                       disabled={Boolean(submittingId)}
                       value={reposoTmNoteDraft}
                       onChange={(e) => setReposoTmNoteDraft(e.target.value)}
-                      placeholder="Opcional · Ej. Se escuchó interesado pero iba manejando, conviene llamar después de las 5pm..."
+                      placeholder={
+                        isNotInterestedMode
+                          ? 'Opcional · Ej. Fue amable pero dijo que ya cuenta con ollas de acero quirúrgico...'
+                          : 'Opcional · Ej. Se escuchó interesado pero iba manejando, conviene llamar después de las 5pm...'
+                      }
                       className="w-full rounded-xl border border-cyan-300/85 bg-white/90 px-3 py-2 text-base sm:text-xs text-[#082F40] placeholder:text-[#5B8394] focus:border-[#0891B2] focus:bg-white focus:ring-2 focus:ring-[#06B6D4]/20 focus:outline-none resize-none transition-all"
                     />
                     <p className="text-[10.5px] text-cyan-800 leading-snug">
-                      Independiente del Motivo de Reposo · quedará visible como nota de Telemarketing en la ficha del prospecto.
+                      {isNotInterestedMode
+                        ? 'Opcional · quedará visible como nota de Telemarketing en la ficha del prospecto.'
+                        : 'Independiente del Motivo de Reposo · quedará visible como nota de Telemarketing en la ficha del prospecto.'}
                     </p>
                   </div>
 
-                  {/* Optional Star Rating + Quick-Qualification Drawer inside Reposo Modal */}
+                  {/* Optional Star Rating + Quick-Qualification Drawer */}
                   <TelemarketingRatingAndQualSection
                     rating={reposoRatingDraft}
                     onChangeRating={setReposoRatingDraft}
@@ -2511,21 +2722,32 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                     </button>
                     <button
                       type="submit"
-                      disabled={Boolean(submittingId) || reposoReasonDraft.trim().length < 3}
+                      disabled={Boolean(submittingId) || activeReasonDraft.trim().length < 3}
                       data-preserve-surface="true"
-                      className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 hover:brightness-105 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                      className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full hover:brightness-105 px-5 py-2 text-xs font-bold text-white shadow cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all ${
+                        isNotInterestedMode
+                          ? 'bg-gradient-to-r from-rose-600 to-red-700'
+                          : 'bg-gradient-to-r from-orange-500 to-amber-600'
+                      }`}
                     >
-                      <PauseCircle className="h-4 w-4 shrink-0" />
+                      {isNotInterestedMode ? (
+                        <UserX className="h-4 w-4 shrink-0" />
+                      ) : (
+                        <PauseCircle className="h-4 w-4 shrink-0" />
+                      )}
                       <span>
                         {submittingId === reposoModal.id
                           ? 'Guardando...'
-                          : 'Confirmar Reposo'}
+                          : isNotInterestedMode
+                            ? 'Confirmar No Interesado'
+                            : 'Confirmar Reposo'}
                       </span>
                     </button>
                   </div>
                 </motion.form>
               </motion.div>
-            )}
+              );
+            })()}
           </AnimatePresence>,
           document.querySelector('.dsb-theme-root') ?? document.body
         )}

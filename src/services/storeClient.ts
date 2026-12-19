@@ -484,7 +484,12 @@ const VALID_QR_STYLE_IDS = new Set<QrStyleId>([
   'ruby-atelier',
 ]);
 
-const VALID_CALL_OUTCOMES = new Set<CallOutcome>(['pending', 'scheduled', 'not_scheduled']);
+const VALID_CALL_OUTCOMES = new Set<CallOutcome>([
+  'pending',
+  'scheduled',
+  'not_scheduled',
+  'not_interested',
+]);
 
 const VALID_ALERT_SEVERITIES = new Set<SecurityAlertSeverity>(['critical', 'high', 'medium', 'info']);
 const VALID_ALERT_CATEGORIES = new Set<SecurityAlertCategory>([
@@ -966,6 +971,22 @@ function normalizeLead(lead: Lead): Lead {
   const rawReposoReason = lead.reposoReason ?? lead.qualification?.reposoReason ?? null;
   const reposoReason =
     typeof rawReposoReason === 'string' && rawReposoReason.trim() ? rawReposoReason.trim() : null;
+  const rawNotInterestedReason =
+    lead.notInterestedReason ?? lead.qualification?.notInterestedReason ?? null;
+  const notInterestedReason =
+    typeof rawNotInterestedReason === 'string' && rawNotInterestedReason.trim()
+      ? rawNotInterestedReason.trim().slice(0, 500)
+      : null;
+  const rawNotInterestedAt = lead.notInterestedAt ?? lead.qualification?.notInterestedAt ?? null;
+  const notInterestedAt =
+    typeof rawNotInterestedAt === 'string' && rawNotInterestedAt.trim()
+      ? rawNotInterestedAt.trim().slice(0, 64)
+      : null;
+  const rawNotInterestedBy = lead.notInterestedBy ?? lead.qualification?.notInterestedBy ?? null;
+  const notInterestedBy =
+    typeof rawNotInterestedBy === 'string' && rawNotInterestedBy.trim()
+      ? rawNotInterestedBy.trim().slice(0, 120)
+      : null;
   const rawReposoHistory = Array.isArray(lead.reposoHistory)
     ? lead.reposoHistory
     : Array.isArray(lead.qualification?.reposoHistory)
@@ -1060,6 +1081,9 @@ function normalizeLead(lead: Lead): Lead {
     orderVerifiedBy: lead.orderVerifiedBy ?? null,
     reposoReason,
     reposoHistory,
+    notInterestedReason,
+    notInterestedAt,
+    notInterestedBy,
     priorityLevel,
     telemarketingRating,
     telemarketingRatedBy,
@@ -1928,6 +1952,7 @@ export interface UpdateLeadPayload {
   calledAt?: string | null;
   callOutcome?: CallOutcome;
   reposoReason?: string | null;
+  notInterestedReason?: string | null;
   priorityLevel?: LeadPriorityLevel | null;
   telemarketingRating?: TelemarketingRating | null;
   whoCooks?: HouseholdRoleOption | null;

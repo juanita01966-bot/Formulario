@@ -297,14 +297,14 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
       assert.ok(scheduledLog, 'Expected telemarketing_called log for scheduled lead');
       assert.strictEqual(scheduledLog.actorRole, 'telemarketing');
       assert.strictEqual(scheduledLog.actorName, 'Telemarketing');
-      assert.strictEqual(scheduledLog.fromState, 'Pendiente');
-      assert.strictEqual(scheduledLog.toState, 'Agendado');
+      assert.strictEqual(scheduledLog.fromState, 'Sin agendar');
+      assert.strictEqual(scheduledLog.toState, 'Agendada');
 
       const reposoLog = logs.find(
         (e) => e.action === 'telemarketing_called' && e.targetId === leadReposoId
       );
       assert.ok(reposoLog, 'Expected telemarketing_called log for not_scheduled lead');
-      assert.strictEqual(reposoLog.fromState, 'Pendiente');
+      assert.strictEqual(reposoLog.fromState, 'Sin agendar');
       assert.strictEqual(reposoLog.toState, 'En Reposo');
     });
 

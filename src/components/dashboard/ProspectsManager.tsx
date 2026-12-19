@@ -115,6 +115,13 @@ import {
 import { LocationNavMenu } from './LocationNavMenu';
 import { ProspectQualificationBadges } from './ProspectQualificationBadges';
 import { SmartAddressInput } from './SmartAddressInput';
+import {
+  getAppointmentLifecycleStatus,
+  getAppointmentStatusMeta,
+  getLeadNotInterestedReason,
+  getTodayYmd,
+  isAppointmentExpiredForVendedor,
+} from './appointmentStatus';
 import { getRoleTheme } from './roleTheme';
 
 function normalizeCode(value?: string | null): string {
@@ -311,11 +318,7 @@ function getLeadStageLabel(lead: Lead): string {
   if (hasDemo && hasOrder) return 'Demo + Orden';
   if (hasOrder) return 'Orden';
   if (hasDemo) return 'Demo';
-  if (lead.callOutcome === 'scheduled' || lead.category === 'cita' || Boolean(lead.appointmentDate)) {
-    return 'Agendado / Cita';
-  }
-  if (lead.callOutcome === 'not_scheduled') return 'En Reposo';
-  return 'Neutro';
+  return getAppointmentStatusMeta(getAppointmentLifecycleStatus(lead)).label;
 }
 
 function resolveCanonicalGoldenArticles(q?: LeadQualification | null): string[] {
@@ -344,6 +347,7 @@ function resolveCanonicalGoldenArticles(q?: LeadQualification | null): string[] 
 }
 
 function isLeadReadyForVendedor(lead: Lead): boolean {
+  if (lead.callOutcome === 'not_interested') return false;
   return (
     (lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending')) === 'scheduled' ||
     lead.category !== 'none'
@@ -390,9 +394,12 @@ function TimeSlotSmallIcon({ slot }: { slot: TimeSlot }) {
 
 const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'all', label: 'Todos' },
-  { key: 'pending', label: 'Pend. Telemarketing' },
-  { key: 'scheduled', label: 'Agendados' },
+  { key: 'pending', label: 'Sin agendar' },
+  { key: 'scheduled', label: 'Agendada' },
+  { key: 'today_cita', label: 'Cita del día' },
+  { key: 'expired_cita', label: 'Cita caducada' },
   { key: 'reposo', label: 'En Reposo' },
+  { key: 'not_interested', label: 'No interesados' },
   { key: 'cita', label: 'Citas' },
   { key: 'demo', label: 'Demos' },
   { key: 'orden', label: 'Órdenes' },
@@ -405,8 +412,10 @@ const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
 
 const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'all', label: 'Todos' },
-  { key: 'scheduled', label: 'Citas listas' },
-  { key: 'pending', label: 'En Telemarketing' },
+  { key: 'pending', label: 'Sin agendar' },
+  { key: 'scheduled', label: 'Agendada' },
+  { key: 'today_cita', label: 'Cita del día' },
+  { key: 'expired_cita', label: 'Cita caducada' },
   { key: 'reposo', label: 'En Reposo' },
   { key: 'demo', label: 'Demo' },
   { key: 'orden', label: 'Orden' },
@@ -1851,33 +1860,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     }
   }, [isAiManager, manualLeaderId, manualEventId, modalActiveEvents]);
 
+  const todayYmd = getTodayYmd();
+
   const matchesLeadFilter = (lead: Lead, filterKey: KpiFilterKey): boolean => {
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
-    if (filterKey === 'all') return true;
-    if (filterKey === 'vip') return lead.qualification?.tier === 'alto';
-    if (filterKey === 'client') return isClientLead(lead) === true;
-    if (filterKey === 'non_client') return isClientLead(lead) === false;
-    if (filterKey === 'pending') {
-      return isVendedor
-        ? !isLeadReadyForVendedor(lead) && outcome === 'pending'
-        : outcome === 'pending';
+    const lifecycleStatus = getAppointmentLifecycleStatus(lead, todayYmd);
+    if (filterKey === 'not_interested') {
+      return !isVendedor && lifecycleStatus === 'not_interested';
+    }
+    if (filterKey === 'all') {
+      return lifecycleStatus !== 'not_interested';
+    }
+    if (filterKey === 'today_cita') {
+      return lifecycleStatus === 'today';
+    }
+    if (filterKey === 'expired_cita') {
+      return lifecycleStatus === 'expired';
     }
     if (filterKey === 'scheduled') {
-      return isVendedor ? isLeadReadyForVendedor(lead) : outcome === 'scheduled';
+      return lifecycleStatus === 'scheduled' || lifecycleStatus === 'today';
+    }
+    if (filterKey === 'pending') {
+      return isVendedor
+        ? !isLeadReadyForVendedor(lead) && lifecycleStatus === 'unscheduled'
+        : lifecycleStatus === 'unscheduled';
     }
     if (filterKey === 'reposo') {
       return isVendedor
-        ? !isLeadReadyForVendedor(lead) && outcome === 'not_scheduled'
-        : outcome === 'not_scheduled';
-    }
-    if (filterKey === 'called') return Boolean(lead.called);
-    if (filterKey === 'cita') {
-      return (
-        !leadHasDemo(lead) &&
-        !leadHasOrder(lead) &&
-        (lead.category === 'cita' ||
-          (outcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
-      );
+        ? !isLeadReadyForVendedor(lead) && lifecycleStatus === 'reposo'
+        : lifecycleStatus === 'reposo';
     }
     if (filterKey === 'demo') return leadHasDemo(lead);
     if (filterKey === 'orden') return leadHasOrder(lead);
@@ -1887,19 +1898,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (filterKey === 'pending_verify') {
       return leadHasOrder(lead) && lead.orderVerificationStatus !== 'verified';
     }
+    if (lifecycleStatus === 'not_interested') return false;
+    if (filterKey === 'vip') return lead.qualification?.tier === 'alto';
+    if (filterKey === 'client') return isClientLead(lead) === true;
+    if (filterKey === 'non_client') return isClientLead(lead) === false;
+    if (filterKey === 'called') return Boolean(lead.called);
+    if (filterKey === 'cita') {
+      return (
+        !leadHasDemo(lead) &&
+        !leadHasOrder(lead) &&
+        (lead.category === 'cita' ||
+          (outcome === 'scheduled' && Boolean((lead.appointmentDate || '').trim())))
+      );
+    }
     return true;
   };
 
   const vendedorPillCounts = useMemo<Record<KpiFilterKey, number>>(() => {
     const counts: Record<KpiFilterKey, number> = {
-      all: leads.length,
+      all: 0,
       vip: 0,
       client: 0,
       non_client: 0,
       pending: 0,
       called: 0,
       scheduled: 0,
+      today_cita: 0,
+      expired_cita: 0,
       reposo: 0,
+      not_interested: 0,
       cita: 0,
       demo: 0,
       orden: 0,
@@ -1908,9 +1935,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     };
     if (!isVendedor) return counts;
     for (const lead of leads) {
+      if (matchesLeadFilter(lead, 'all')) counts.all += 1;
       if (matchesLeadFilter(lead, 'vip')) counts.vip += 1;
       if (matchesLeadFilter(lead, 'pending')) counts.pending += 1;
       if (matchesLeadFilter(lead, 'scheduled')) counts.scheduled += 1;
+      if (matchesLeadFilter(lead, 'today_cita')) counts.today_cita += 1;
+      if (matchesLeadFilter(lead, 'expired_cita')) counts.expired_cita += 1;
       if (matchesLeadFilter(lead, 'reposo')) counts.reposo += 1;
       if (matchesLeadFilter(lead, 'cita')) counts.cita += 1;
       if (matchesLeadFilter(lead, 'demo')) counts.demo += 1;
@@ -1919,7 +1949,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       if (matchesLeadFilter(lead, 'pending_verify')) counts.pending_verify += 1;
     }
     return counts;
-  }, [isVendedor, leads]);
+  }, [isVendedor, leads, todayYmd]);
 
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1963,6 +1993,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         lead.qualification?.telemarketingNote ||
         ''
       ).toLowerCase();
+      const notInterestedReasonLower = getLeadNotInterestedReason(lead).toLowerCase();
       return (
         lead.name.toLowerCase().includes(q) ||
         lead.phone.toLowerCase().includes(q) ||
@@ -1976,10 +2007,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         (refInfo?.name || '').toLowerCase().includes(q) ||
         goldenArticlesLower.includes(q) ||
         reposoReasonLower.includes(q) ||
-        tmNoteLower.includes(q)
+        tmNoteLower.includes(q) ||
+        notInterestedReasonLower.includes(q)
       );
     });
-  }, [leads, gifts, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor]);
+  }, [leads, gifts, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor, todayYmd]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -2016,7 +2048,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (!isLeader || updatingStatusLeadId || citaModalSaving) return;
     setActionError(null);
     setCitaModalError(null);
-    setCitaModalDate(lead.appointmentDate ?? null);
+    const isExpired = getAppointmentLifecycleStatus(lead, todayYmd) === 'expired';
+    setCitaModalDate(isExpired ? todayYmd : (lead.appointmentDate ?? null));
     setCitaModalSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
     setCitaModalTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
     setCitaModalLead(lead);
@@ -2107,6 +2140,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const handleToggleDemoCheckbox = async (lead: Lead) => {
     if (updatingStatusLeadId) return;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
+    if (isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd)) return;
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const isDemoChecked = leadHasDemo(lead);
     const inCitaStage =
@@ -2139,6 +2173,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const handleToggleOrderCheckbox = (lead: Lead) => {
     if (updatingStatusLeadId) return;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
+    if (isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd)) return;
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const isOrderChecked = leadHasOrder(lead);
     const inCitaStage =
@@ -2220,6 +2255,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (!confirmOrderModal || confirmLoading) return;
     const { lead } = confirmOrderModal;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
+    if (isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd)) return;
     const trimmedAmount = confirmOrderAmount.trim();
     const parsed = trimmedAmount === '' ? defaultTicketAmount : Number(trimmedAmount);
     if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -2263,6 +2299,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (!leaderRevertModal || leaderLoading) return;
     const { lead, mode, requirePassword } = leaderRevertModal;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
+    if (isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd)) return;
     if (requirePassword && !leaderPassword) {
       setLeaderError(
         isLiderRank
@@ -2322,6 +2359,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const handleSaveOrderAmount = async (lead: Lead) => {
     if (savingOrderAmountId) return;
     if (isVendedor && !isLeadReadyForVendedor(lead)) return;
+    if (isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd)) return;
     if (lead.orderAmount !== null && lead.orderAmount !== undefined) return;
     const raw = amountDraft[lead.id] ?? String(defaultTicketAmount);
     const parsed = Number(raw);
@@ -2372,6 +2410,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'Evento',
       'Nivel de prioridad',
       'Canal (QR/Manual/Web)',
+      'EstatusCita',
       'FechaCita',
       'FranjaCita',
       'HoraCita',
@@ -2391,6 +2430,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'EstadoMarca',
       'Llamado',
       'MotivoReposo',
+      'MotivoNoInteresado',
       'Nota de Telemarketing',
       'Categoria',
       'TieneDemo',
@@ -2406,6 +2446,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       const refInfo = resolveLeadReferral(l);
       const goldenExport = resolveCanonicalGoldenArticles(l.qualification).join(' + ');
       const reposoReasonExport = getLeadReposoReason(l);
+      const notInterestedReasonExport = getLeadNotInterestedReason(l);
+      const lifecycleLabelExport = getAppointmentStatusMeta(
+        getAppointmentLifecycleStatus(l, todayYmd)
+      ).label;
       const allGiftsExport = formatLeadGiftNames(l, gifts);
       const brandParts: string[] = [];
       if (typeof l.qualification?.isClient === 'boolean') {
@@ -2452,6 +2496,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         l.eventName || '',
         priorityExport,
         channelExport,
+        lifecycleLabelExport,
         l.appointmentDate || '',
         formatTimeSlot(l.appointmentSlot),
         formatAppointmentTime(l.appointmentTime || l.qualification?.appointmentTime),
@@ -2475,6 +2520,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         brandExport,
         l.called ? 'Si' : 'No',
         reposoReasonExport,
+        notInterestedReasonExport,
         tmNoteExport,
         l.category,
         leadHasDemo(l) ? 'Si' : 'No',
@@ -3134,6 +3180,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const promoInvalidated = isPromoCodeInvalidated(lead);
               const leadOutcome: CallOutcome =
                 lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
+              const lifecycleStatus = getAppointmentLifecycleStatus(lead, todayYmd);
+              const lifecycleMeta = getAppointmentStatusMeta(lifecycleStatus);
+              const isNotInterested = lifecycleStatus === 'not_interested';
+              const isExpiredAppointment = lifecycleStatus === 'expired';
+              const isTodayAppointment = lifecycleStatus === 'today';
+              const isExpiredLockedForVendedor =
+                isVendedor && isAppointmentExpiredForVendedor(lead, todayYmd);
+              const canQuickRescheduleExpired = !isVendedor && isLeader && isExpiredAppointment;
               const currentRank = CATEGORY_RANK[lead.category];
               const hasAssignedCategory = currentRank > 0;
               const hasOrder = leadHasOrder(lead);
@@ -3141,10 +3195,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const isReposo = leadOutcome === 'not_scheduled';
               const isInCitaStage =
                 !isReposo &&
+                !isNotInterested &&
                 (leadOutcome === 'scheduled' || hasDemo || hasOrder || lead.category === 'cita');
-              const isPendingNeutral = !isReposo && !isInCitaStage && !hasDemo && !hasOrder;
+              const isPendingNeutral =
+                !isReposo && !isNotInterested && !isInCitaStage && !hasDemo && !hasOrder;
               const isVendedorReadOnly = isVendedor && !isLeadReadyForVendedor(lead);
               const leadReposoReason = getLeadReposoReason(lead);
+              const leadNotInterestedReason = getLeadNotInterestedReason(lead);
               const resolvedAppointmentTime =
                 lead.appointmentTime || lead.qualification?.appointmentTime || null;
               const formattedAppointmentTime = formatAppointmentTime(resolvedAppointmentTime);
@@ -3222,22 +3279,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <div
                     key={lead.id}
                     data-dsb-card={
-                      isReposo
-                        ? 'default'
-                        : isFinalStage
-                          ? 'locked'
-                          : isInCitaStage
-                            ? 'default'
-                            : 'pending'
+                      isNotInterested
+                        ? 'locked'
+                        : isReposo
+                          ? 'default'
+                          : isFinalStage
+                            ? 'locked'
+                            : isInCitaStage
+                              ? 'default'
+                              : 'pending'
                     }
                     className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
-                      isReposo
-                        ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/60'
-                        : isFinalStage
-                          ? 'border-stone-300/80 bg-stone-50/70'
-                          : isInCitaStage
-                            ? 'border-white/75 bg-white/72 shadow-[0_4px_14px_-10px_rgba(15,23,42,0.14)] hover:bg-white/88'
-                            : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 hover:bg-white/90'
+                      isNotInterested
+                        ? 'border-rose-300/80 bg-rose-50/70'
+                        : isReposo
+                          ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/60'
+                          : isFinalStage
+                            ? 'border-stone-300/80 bg-stone-50/70'
+                            : isExpiredAppointment
+                              ? 'border-rose-300/80 bg-white/72 shadow-[0_4px_14px_-10px_rgba(190,18,60,0.16)] hover:bg-white/88'
+                              : isInCitaStage
+                                ? 'border-white/75 bg-white/72 shadow-[0_4px_14px_-10px_rgba(15,23,42,0.14)] hover:bg-white/88'
+                                : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 hover:bg-white/90'
                     }`}
                   >
                     {isReposo && (
@@ -3259,21 +3322,46 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           >
                             <span
                               className={`h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full shrink-0 ${
-                                isReposo
-                                  ? 'bg-orange-500'
-                                  : hasOrder && hasDemo
-                                    ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
-                                    : hasOrder
-                                      ? 'bg-emerald-500'
-                                      : hasDemo
-                                        ? 'bg-sky-500'
-                                        : isInCitaStage
-                                          ? 'bg-rose-500'
-                                          : 'bg-slate-400'
+                                isNotInterested
+                                  ? 'bg-rose-600'
+                                  : isExpiredAppointment
+                                    ? 'bg-rose-500'
+                                    : isTodayAppointment
+                                      ? 'bg-emerald-500 animate-pulse'
+                                      : isReposo
+                                        ? 'bg-orange-500'
+                                        : hasOrder && hasDemo
+                                          ? 'bg-gradient-to-r from-sky-500 to-emerald-500'
+                                          : hasOrder
+                                            ? 'bg-emerald-500'
+                                            : hasDemo
+                                              ? 'bg-sky-500'
+                                              : isInCitaStage
+                                                ? 'bg-sky-500'
+                                                : 'bg-slate-400'
                               }`}
                             />
                             <span className="text-[13.5px] sm:text-sm font-bold text-[#22150E] leading-snug min-w-0 max-w-full break-words sm:truncate sm:max-w-[220px] group-hover:underline">
                               {lead.name}
+                            </span>
+
+                            {/* Compact Dynamic Appointment Lifecycle Status Badge */}
+                            <span
+                              data-preserve-surface={lifecycleMeta.preserveSurface ? 'true' : undefined}
+                              title={
+                                isReposo && leadReposoReason
+                                  ? `Motivo de Reposo: ${leadReposoReason}`
+                                  : isNotInterested && leadNotInterestedReason
+                                    ? `Motivo (No interesado): ${leadNotInterestedReason}`
+                                    : lifecycleMeta.description
+                              }
+                              className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 ${lifecycleMeta.pillClassName}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${lifecycleMeta.dotClassName}`}
+                              />
+                              <span className="break-words">{lifecycleMeta.label}</span>
                             </span>
 
                             {/* Compact Priority Badge next to name */}
@@ -3298,26 +3386,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               </span>
                             )}
 
-                            {/* Compact Status Badges next to name */}
-                            {isReposo && (
-                              <span
-                                data-preserve-surface="true"
-                                title={
-                                  leadReposoReason
-                                    ? `Motivo de Reposo: ${leadReposoReason}`
-                                    : isVendedorReadOnly
-                                      ? 'En Reposo (Telemarketing) · Solo lectura'
-                                      : 'En Reposo'
-                                }
-                                className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                              >
-                                <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                                <span className="break-words">
-                                  {isVendedorReadOnly ? 'Reposo · Lectura' : 'En Reposo'}
-                                </span>
-                              </span>
-                            )}
-                            {!isReposo && hasDemo && (
+                            {/* Compact Stage Badges next to name */}
+                            {!isReposo && !isNotInterested && hasDemo && (
                               <span
                                 data-preserve-surface="true"
                                 className="inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
@@ -3326,7 +3396,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 Demo
                               </span>
                             )}
-                            {!isReposo && hasOrder && (
+                            {!isReposo && !isNotInterested && hasOrder && (
                               <span
                                 data-preserve-surface="true"
                                 className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
@@ -3379,7 +3449,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               </span>
                             )}
                             {lead.appointmentDate && (
-                              <span className="hidden sm:inline-flex flex-wrap max-w-full items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 min-w-0">
+                              <span
+                                className={`hidden sm:inline-flex flex-wrap max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold min-w-0 ${
+                                  isExpiredAppointment
+                                    ? 'border-rose-300/80 bg-rose-50 text-rose-800'
+                                    : 'border-emerald-300/80 bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
                                 <Calendar className="h-2.5 w-2.5 shrink-0" />
                                 <span>{formatAppointmentDate(lead.appointmentDate)}</span>
                                 {lead.appointmentSlot && (
@@ -3410,20 +3486,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                 <span>En caliente</span>
                               </span>
                             )}
-                            {isPendingNeutral &&
-                              (isVendedorReadOnly ? (
-                                <span className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
-                                  <Clock className="h-2.5 w-2.5 shrink-0" />
-                                  <span className="break-words">
-                                    En gestión de Telemarketing · Solo lectura
-                                  </span>
-                                </span>
-                              ) : (
-                                <span className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                                  <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                                  <span className="break-words">Sin gestionar · Neutro</span>
-                                </span>
-                              ))}
+                            {isPendingNeutral && isVendedorReadOnly && (
+                              <span className="hidden sm:inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
+                                <Clock className="h-2.5 w-2.5 shrink-0" />
+                                <span className="break-words">Solo lectura</span>
+                              </span>
+                            )}
+                            {isNotInterested && leadNotInterestedReason && (
+                              <span
+                                title={`Motivo (No interesado): ${leadNotInterestedReason}`}
+                                className="hidden sm:inline-flex max-w-[220px] min-w-0 items-center gap-1 rounded-full border border-rose-300/80 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800"
+                              >
+                                <span className="truncate">Motivo: {leadNotInterestedReason}</span>
+                              </span>
+                            )}
                             {referralSource && (
                               <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#7A4610] max-w-[160px] min-w-0">
                                 {referralSource.isEmbajador && (
@@ -3519,7 +3595,13 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             {lead.claimCode}
                           </span>
                           {lead.appointmentDate && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-300/80 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                                isExpiredAppointment
+                                  ? 'border-rose-300/80 bg-rose-50 text-rose-800'
+                                  : 'border-emerald-300/80 bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
                               <Calendar className="h-2.5 w-2.5 shrink-0" />
                               <span>{formatAppointmentDate(lead.appointmentDate)}</span>
                               {formattedAppointmentTime && (
@@ -3568,18 +3650,17 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <span className="truncate">{referralSource.linkedOwner.name}</span>
                             </span>
                           )}
-                          {isPendingNeutral &&
-                            (isVendedorReadOnly ? (
-                              <span className="inline-flex items-center gap-0.5 rounded-full border border-cyan-300/85 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800">
-                                <Clock className="h-2.5 w-2.5 shrink-0" />
-                                <span>Telemarketing</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-0.5 rounded-full border border-slate-300/85 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                                <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                                <span>Neutro</span>
-                              </span>
-                            ))}
+                          {isPendingNeutral && isVendedorReadOnly && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-cyan-300/85 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800">
+                              <Clock className="h-2.5 w-2.5 shrink-0" />
+                              <span>Telemarketing</span>
+                            </span>
+                          )}
+                          {isNotInterested && leadNotInterestedReason && (
+                            <span className="inline-flex max-w-[180px] min-w-0 items-center rounded-full border border-rose-300/80 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                              <span className="truncate">Motivo: {leadNotInterestedReason}</span>
+                            </span>
+                          )}
                           {leadChannel === 'qr' && (
                             <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-900">
                               <QrCode className="h-2.5 w-2.5 shrink-0" />
@@ -3685,20 +3766,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </div>
                         )}
 
-                        {isLeader && isInCitaStage && (
+                        {canQuickRescheduleExpired ? (
                           <button
                             type="button"
                             disabled={isUpdatingStatusThis}
+                            data-preserve-surface="true"
                             onClick={() => handleOpenCitaModal(lead)}
-                            title="Reprogramar fecha, franja u hora de la cita"
-                            className="inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            title="Reagendar cita caducada a hoy o una fecha futura"
+                            className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 px-2.5 sm:px-3 py-1 text-[11px] font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-55 shrink-0"
                           >
-                            <CalendarClock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
-                            <span className="hidden xl:inline">Reprogramar</span>
+                            <CalendarClock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
+                            <span>Reagendar</span>
                           </button>
+                        ) : (
+                          isLeader &&
+                          isInCitaStage && (
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              onClick={() => handleOpenCitaModal(lead)}
+                              title="Reprogramar fecha, franja u hora de la cita"
+                              className="inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2 py-1 text-[11px] font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            >
+                              <CalendarClock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0 text-[#B84A27]" />
+                              <span className="hidden xl:inline">Reprogramar</span>
+                            </button>
+                          )
                         )}
 
-                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked in read-only for Vendedor) */}
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked in read-only or expired for Vendedor) */}
                         {isVendedorReadOnly ? (
                           <div
                             data-dsb-disabled-control="true"
@@ -3717,67 +3813,99 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </div>
                         ) : (
                           isInCitaStage && (
-                            <div
-                              role="group"
-                              aria-label="Casillas de Demo y Orden"
-                              className="inline-flex flex-wrap max-w-full items-center gap-1.5"
-                            >
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={hasDemo}
-                                disabled={isUpdatingStatusThis}
-                                data-preserve-surface={hasDemo ? 'true' : undefined}
-                                onClick={() => handleToggleDemoCheckbox(lead)}
-                                title={
-                                  hasDemo
-                                    ? 'Desmarcar Demo (libre, sin contraseña)'
-                                    : 'Marcar Demo (libre, sin contraseña)'
-                                }
-                                className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                  hasDemo
-                                    ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
-                                }`}
+                            <div className="flex flex-col items-stretch md:items-end gap-1.5 max-w-full min-w-0">
+                              <div
+                                role="group"
+                                aria-label="Casillas de Demo y Orden"
+                                className="inline-flex flex-wrap max-w-full items-center gap-1.5"
                               >
-                                {hasDemo ? (
-                                  <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                                ) : (
-                                  <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                                )}
-                                <span>Demo</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={hasDemo}
+                                  aria-disabled={isExpiredLockedForVendedor || undefined}
+                                  disabled={isUpdatingStatusThis || isExpiredLockedForVendedor}
+                                  data-preserve-surface={hasDemo && !isExpiredLockedForVendedor ? 'true' : undefined}
+                                  data-dsb-disabled-control={isExpiredLockedForVendedor ? 'true' : undefined}
+                                  onClick={() => handleToggleDemoCheckbox(lead)}
+                                  title={
+                                    isExpiredLockedForVendedor
+                                      ? 'Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden'
+                                      : hasDemo
+                                        ? 'Desmarcar Demo (libre, sin contraseña)'
+                                        : 'Marcar Demo (libre, sin contraseña)'
+                                  }
+                                  className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all ${
+                                    isExpiredLockedForVendedor
+                                      ? 'border-stone-300/80 bg-stone-100/80 text-stone-500 opacity-65 cursor-not-allowed'
+                                      : hasDemo
+                                        ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700 cursor-pointer disabled:opacity-55'
+                                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85 cursor-pointer disabled:opacity-55'
+                                  }`}
+                                >
+                                  {isExpiredLockedForVendedor ? (
+                                    <Lock className="h-3 w-3 shrink-0 opacity-80" />
+                                  ) : hasDemo ? (
+                                    <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                  )}
+                                  <span>Demo</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={hasOrder}
-                                disabled={isUpdatingStatusThis}
-                                data-preserve-surface={hasOrder ? 'true' : undefined}
-                                onClick={() => handleToggleOrderCheckbox(lead)}
-                                title={
-                                  hasOrder
-                                    ? isAiManager
-                                      ? 'Desmarcar Orden (confirmación AI Manager)'
-                                      : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
-                                    : 'Marcar Orden (ingresar monto)'
-                                }
-                                className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                  hasOrder
-                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
-                                }`}
-                              >
-                                {hasOrder ? (
-                                  <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                                ) : (
-                                  <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                                )}
-                                <span>Orden</span>
-                                {hasOrder && !isAiManager && (
-                                  <Lock className="h-2.5 w-2.5 shrink-0 opacity-85" />
-                                )}
-                              </button>
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={hasOrder}
+                                  aria-disabled={isExpiredLockedForVendedor || undefined}
+                                  disabled={isUpdatingStatusThis || isExpiredLockedForVendedor}
+                                  data-preserve-surface={hasOrder && !isExpiredLockedForVendedor ? 'true' : undefined}
+                                  data-dsb-disabled-control={isExpiredLockedForVendedor ? 'true' : undefined}
+                                  onClick={() => handleToggleOrderCheckbox(lead)}
+                                  title={
+                                    isExpiredLockedForVendedor
+                                      ? 'Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden'
+                                      : hasOrder
+                                        ? isAiManager
+                                          ? 'Desmarcar Orden (confirmación AI Manager)'
+                                          : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
+                                        : 'Marcar Orden (ingresar monto)'
+                                  }
+                                  className={`inline-flex min-h-[34px] sm:min-h-[32px] items-center gap-1 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-bold transition-all ${
+                                    isExpiredLockedForVendedor
+                                      ? 'border-stone-300/80 bg-stone-100/80 text-stone-500 opacity-65 cursor-not-allowed'
+                                      : hasOrder
+                                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700 cursor-pointer disabled:opacity-55'
+                                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80 cursor-pointer disabled:opacity-55'
+                                  }`}
+                                >
+                                  {isExpiredLockedForVendedor ? (
+                                    <Lock className="h-3 w-3 shrink-0 opacity-80" />
+                                  ) : hasOrder ? (
+                                    <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                  )}
+                                  <span>Orden</span>
+                                  {!isExpiredLockedForVendedor && hasOrder && !isAiManager && (
+                                    <Lock className="h-2.5 w-2.5 shrink-0 opacity-85" />
+                                  )}
+                                </button>
+                              </div>
+
+                              {isExpiredLockedForVendedor && (
+                                <div
+                                  role="status"
+                                  aria-label="Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden"
+                                  className="flex items-start gap-1.5 rounded-xl border border-rose-300/80 bg-rose-50/90 px-2.5 py-1.5 text-[10.5px] sm:text-[11px] font-semibold text-rose-800 max-w-full min-w-0"
+                                >
+                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600 mt-0.5" />
+                                  <span className="min-w-0 break-words leading-snug">
+                                    Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla
+                                    para marcar Demo u Orden
+                                  </span>
+                                </div>
+                              )}
                             </div>
                           )
                         )}
@@ -3905,22 +4033,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 <div
                   key={lead.id}
                   data-dsb-card={
-                    isReposo
-                      ? 'default'
-                      : isFinalStage
-                        ? 'locked'
-                        : isInCitaStage
-                          ? 'default'
-                          : 'pending'
+                    isNotInterested
+                      ? 'locked'
+                      : isReposo
+                        ? 'default'
+                        : isFinalStage
+                          ? 'locked'
+                          : isInCitaStage
+                            ? 'default'
+                            : 'pending'
                   }
                   className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:p-4 backdrop-blur-md transition-all duration-200 ${
-                    isReposo
-                      ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/55'
-                      : isFinalStage
-                        ? 'border-stone-300/80 bg-stone-50/70'
-                        : isInCitaStage
-                          ? 'border-white/75 bg-white/72 shadow-[0_6px_20px_-14px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/85'
-                          : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 shadow-[0_6px_20px_-14px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/88'
+                    isNotInterested
+                      ? 'border-rose-300/80 bg-rose-50/70'
+                      : isReposo
+                        ? 'border-2 border-orange-500/70 bg-gradient-to-r from-orange-50/75 to-amber-50/55'
+                        : isFinalStage
+                          ? 'border-stone-300/80 bg-stone-50/70'
+                          : isExpiredAppointment
+                            ? 'border-rose-300/80 bg-white/72 shadow-[0_6px_20px_-14px_rgba(190,18,60,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/85'
+                            : isInCitaStage
+                              ? 'border-white/75 bg-white/72 shadow-[0_6px_20px_-14px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/85'
+                              : 'border-amber-300/80 bg-gradient-to-r from-white/78 to-[#FEF7E8]/75 shadow-[0_6px_20px_-14px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-white/88'
                   }`}
                 >
                   {isReposo && (
@@ -4013,20 +4147,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               <span className="min-w-0 break-all">Orden {lead.claimCode}</span>
                             </span>
 
-                            {/* Stage / Order Verification Status Badges */}
-                            {isReposo ? (
+                            {/* Dynamic Appointment Lifecycle + Order Verification Status Badges */}
+                            <span
+                              data-preserve-surface={lifecycleMeta.preserveSurface ? 'true' : undefined}
+                              title={lifecycleMeta.description}
+                              className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] font-bold ${lifecycleMeta.pillClassName}`}
+                            >
                               <span
-                                data-preserve-surface="true"
-                                className="inline-flex max-w-full items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-600 border border-orange-300/60 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
-                              >
-                                <PauseCircle className="h-2.5 w-2.5 shrink-0" />
-                                <span className="break-words">
-                                  {isVendedorReadOnly
-                                    ? 'En Reposo (Telemarketing) · Solo lectura'
-                                    : 'En Reposo'}
-                                </span>
-                              </span>
-                            ) : (
+                                aria-hidden="true"
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${lifecycleMeta.dotClassName}`}
+                              />
+                              <span className="break-words">{lifecycleMeta.label}</span>
+                            </span>
+
+                            {!isReposo && !isNotInterested && (
                               <>
                                 {hasDemo && (
                                   <span
@@ -4060,26 +4194,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       <span>Orden · Pendiente de verificación</span>
                                     </span>
                                   ))}
-                                {!hasDemo && !hasOrder && isInCitaStage && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                                    <CalendarCheck2 className="h-2.5 w-2.5 shrink-0" />
-                                    <span>Cita agendada · Disponible</span>
+                                {!hasDemo && !hasOrder && !isInCitaStage && isVendedorReadOnly && (
+                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-cyan-800">
+                                    <Clock className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="break-words">
+                                      En gestión de Telemarketing · Solo lectura
+                                    </span>
                                   </span>
                                 )}
-                                {!hasDemo && !hasOrder && !isInCitaStage &&
-                                  (isVendedorReadOnly ? (
-                                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-300/85 bg-cyan-50 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-cyan-800">
-                                      <Clock className="h-2.5 w-2.5 shrink-0" />
-                                      <span className="break-words">
-                                        En gestión de Telemarketing · Solo lectura
-                                      </span>
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300/85 bg-slate-100 px-2 sm:px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
-                                      <Clock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                                      <span>Sin gestionar · Neutro</span>
-                                    </span>
-                                  ))}
                               </>
                             )}
 
@@ -4443,20 +4565,35 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </div>
                         )}
 
-                        {isLeader && isInCitaStage && (
+                        {canQuickRescheduleExpired ? (
                           <button
                             type="button"
                             disabled={isUpdatingStatusThis}
+                            data-preserve-surface="true"
                             onClick={() => handleOpenCitaModal(lead)}
-                            title="Reprogramar fecha, franja u hora de la cita"
-                            className="inline-flex min-h-[36px] items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            title="Reagendar cita caducada a hoy o una fecha futura"
+                            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 px-3 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white shadow-sm transition-all cursor-pointer disabled:opacity-55 shrink-0"
                           >
-                            <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
-                            <span>Reprogramar</span>
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Reagendar</span>
                           </button>
+                        ) : (
+                          isLeader &&
+                          isInCitaStage && (
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              onClick={() => handleOpenCitaModal(lead)}
+                              title="Reprogramar fecha, franja u hora de la cita"
+                              className="inline-flex min-h-[36px] items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-[#FAF3E8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-55"
+                            >
+                              <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                              <span>Reprogramar</span>
+                            </button>
+                          )
                         )}
 
-                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked read-only for Vendedor) */}
+                        {/* Stage 2: Independent Checkboxes [✓] Demo & [✓] Orden (once in Cita; locked read-only or expired for Vendedor) */}
                         {isVendedorReadOnly ? (
                           <div
                             data-dsb-disabled-control="true"
@@ -4472,67 +4609,99 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                           </div>
                         ) : (
                           isInCitaStage && (
-                            <div
-                              role="group"
-                              aria-label="Casillas independientes de Demo y Orden"
-                              className="inline-flex items-center gap-1.5 sm:gap-2"
-                            >
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={hasDemo}
-                                disabled={isUpdatingStatusThis}
-                                data-preserve-surface={hasDemo ? 'true' : undefined}
-                                onClick={() => handleToggleDemoCheckbox(lead)}
-                                title={
-                                  hasDemo
-                                    ? 'Desmarcar Demo (libre, sin contraseña)'
-                                    : 'Marcar Demo (libre, sin contraseña)'
-                                }
-                                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                  hasDemo
-                                    ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700'
-                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85'
-                                }`}
+                            <div className="flex flex-col items-stretch sm:items-end gap-1.5 w-full sm:w-auto max-w-full min-w-0">
+                              <div
+                                role="group"
+                                aria-label="Casillas independientes de Demo y Orden"
+                                className="inline-flex flex-wrap items-center gap-1.5 sm:gap-2"
                               >
-                                {hasDemo ? (
-                                  <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                                ) : (
-                                  <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
-                                )}
-                                <span>Demo</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={hasDemo}
+                                  aria-disabled={isExpiredLockedForVendedor || undefined}
+                                  disabled={isUpdatingStatusThis || isExpiredLockedForVendedor}
+                                  data-preserve-surface={hasDemo && !isExpiredLockedForVendedor ? 'true' : undefined}
+                                  data-dsb-disabled-control={isExpiredLockedForVendedor ? 'true' : undefined}
+                                  onClick={() => handleToggleDemoCheckbox(lead)}
+                                  title={
+                                    isExpiredLockedForVendedor
+                                      ? 'Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden'
+                                      : hasDemo
+                                        ? 'Desmarcar Demo (libre, sin contraseña)'
+                                        : 'Marcar Demo (libre, sin contraseña)'
+                                  }
+                                  className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all ${
+                                    isExpiredLockedForVendedor
+                                      ? 'border-stone-300/80 bg-stone-100/80 text-stone-500 opacity-65 cursor-not-allowed'
+                                      : hasDemo
+                                        ? 'bg-sky-600 border-sky-500 text-white shadow-xs hover:bg-sky-700 cursor-pointer disabled:opacity-55'
+                                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-sky-400 hover:bg-sky-50/85 cursor-pointer disabled:opacity-55'
+                                  }`}
+                                >
+                                  {isExpiredLockedForVendedor ? (
+                                    <Lock className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                                  ) : hasDemo ? (
+                                    <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
+                                  )}
+                                  <span>Demo</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={hasOrder}
-                                disabled={isUpdatingStatusThis}
-                                data-preserve-surface={hasOrder ? 'true' : undefined}
-                                onClick={() => handleToggleOrderCheckbox(lead)}
-                                title={
-                                  hasOrder
-                                    ? isAiManager
-                                      ? 'Desmarcar Orden (confirmación AI Manager)'
-                                      : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
-                                    : 'Marcar Orden (ingresar monto)'
-                                }
-                                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-55 ${
-                                  hasOrder
-                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700'
-                                    : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80'
-                                }`}
-                              >
-                                {hasOrder ? (
-                                  <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                                ) : (
-                                  <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
-                                )}
-                                <span>Orden</span>
-                                {hasOrder && !isAiManager && (
-                                  <Lock className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 opacity-85" />
-                                )}
-                              </button>
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={hasOrder}
+                                  aria-disabled={isExpiredLockedForVendedor || undefined}
+                                  disabled={isUpdatingStatusThis || isExpiredLockedForVendedor}
+                                  data-preserve-surface={hasOrder && !isExpiredLockedForVendedor ? 'true' : undefined}
+                                  data-dsb-disabled-control={isExpiredLockedForVendedor ? 'true' : undefined}
+                                  onClick={() => handleToggleOrderCheckbox(lead)}
+                                  title={
+                                    isExpiredLockedForVendedor
+                                      ? 'Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden'
+                                      : hasOrder
+                                        ? isAiManager
+                                          ? 'Desmarcar Orden (confirmación AI Manager)'
+                                          : `Desmarcar Orden (requiere contraseña de ${authRankLabel} o AI Manager)`
+                                        : 'Marcar Orden (ingresar monto)'
+                                  }
+                                  className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all ${
+                                    isExpiredLockedForVendedor
+                                      ? 'border-stone-300/80 bg-stone-100/80 text-stone-500 opacity-65 cursor-not-allowed'
+                                      : hasOrder
+                                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs hover:bg-emerald-700 cursor-pointer disabled:opacity-55'
+                                        : 'border-[#DFCBB3] bg-white/85 text-[#4E382B] hover:border-emerald-400 hover:bg-emerald-50/80 cursor-pointer disabled:opacity-55'
+                                  }`}
+                                >
+                                  {isExpiredLockedForVendedor ? (
+                                    <Lock className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                                  ) : hasOrder ? (
+                                    <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 opacity-75" />
+                                  )}
+                                  <span>Orden</span>
+                                  {!isExpiredLockedForVendedor && hasOrder && !isAiManager && (
+                                    <Lock className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 opacity-85" />
+                                  )}
+                                </button>
+                              </div>
+
+                              {isExpiredLockedForVendedor && (
+                                <div
+                                  role="status"
+                                  aria-label="Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla para marcar Demo u Orden"
+                                  className="flex items-start gap-2 rounded-xl border border-rose-300/80 bg-rose-50/90 px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold text-rose-800 w-full lg:max-w-[310px] min-w-0"
+                                >
+                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600 mt-0.5" />
+                                  <span className="min-w-0 leading-snug break-words text-[11px] sm:text-[11.5px]">
+                                    Cita caducada · Solicita a tu Distribuidor o Propietario reagendarla
+                                    para marcar Demo u Orden
+                                  </span>
+                                </div>
+                              )}
                             </div>
                           )
                         )}

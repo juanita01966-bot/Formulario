@@ -24,7 +24,10 @@ export type KpiFilterKey =
   | 'pending'
   | 'called'
   | 'scheduled'
+  | 'today_cita'
+  | 'expired_cita'
   | 'reposo'
+  | 'not_interested'
   | 'cita'
   | 'demo'
   | 'orden'
@@ -105,20 +108,21 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
     event.currentTarget.style.setProperty('--spot-opacity', '0');
   }, []);
 
-  const totalLeads = leads.length;
-  const calledLeads = leads.filter((l) => l.called).length;
-  const pendingLeads = leads.filter(
+  const activePipelineLeads = leads.filter((l) => l.callOutcome !== 'not_interested');
+  const totalLeads = activePipelineLeads.length;
+  const calledLeads = activePipelineLeads.filter((l) => l.called).length;
+  const pendingLeads = activePipelineLeads.filter(
     (l) =>
       (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending' &&
       l.category === 'none'
   ).length;
-  const priority1Leads = leads.filter(
+  const priority1Leads = activePipelineLeads.filter(
     (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 1
   ).length;
-  const priority2Leads = leads.filter(
+  const priority2Leads = activePipelineLeads.filter(
     (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 2
   ).length;
-  const citasCount = leads.filter((l) => {
+  const citasCount = activePipelineLeads.filter((l) => {
     const hasDemo = Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas';
     const hasOrder = Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas';
     return (
@@ -131,7 +135,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const demosCount = leads.filter(
     (l) => Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas'
   ).length;
-  const reposoCount = leads.filter((l) => l.callOutcome === 'not_scheduled').length;
+  const reposoCount = activePipelineLeads.filter((l) => l.callOutcome === 'not_scheduled').length;
   const ordenesLeads = leads.filter(
     (l) => Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas'
   );
