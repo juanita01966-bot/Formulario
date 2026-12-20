@@ -17,7 +17,6 @@ import {
   KeyRound,
   LayoutDashboard,
   QrCode,
-  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -147,9 +146,6 @@ const AccountsManagerPanel = lazy(() =>
     default: m.AccountsManagerPanel,
   }))
 );
-const SettingsPanel = lazy(() =>
-  import('../components/dashboard/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
-);
 const SecurityCenterPanel = lazy(() =>
   import('../components/dashboard/SecurityCenterPanel').then((m) => ({
     default: m.SecurityCenterPanel,
@@ -213,7 +209,6 @@ const MOBILE_ADMIN_TABS: MobileBottomNavItem[] = [
   { id: 'referrals', label: 'QR', icon: QrCode },
   { id: 'accounts', label: 'Cuentas', icon: Users },
   { id: 'gifts', label: 'Regalos', icon: Gift },
-  { id: 'settings', label: 'Ajustes', icon: Settings },
   { id: 'security', label: 'Seguridad', icon: ShieldAlert },
   { id: 'activity', label: 'Registro', icon: ClipboardList },
 ];
@@ -314,7 +309,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [giftsBusy, setGiftsBusy] = useState(false);
   const [referralsBusy, setReferralsBusy] = useState(false);
   const [accountsBusy, setAccountsBusy] = useState(false);
-  const [settingsBusy, setSettingsBusy] = useState(false);
   const [securityBusy, setSecurityBusy] = useState(false);
 
   // Auth Gateway State (1FA for telemarketing/vendedor, 2FA + PIN for admin)
@@ -347,7 +341,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     giftsBusy ||
     referralsBusy ||
     accountsBusy ||
-    settingsBusy ||
     securityBusy;
 
   const isElevated = userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager';
@@ -472,7 +465,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   // Keep activeTab valid whenever role changes
   useEffect(() => {
-    if (userRole === 'vendedor' && activeTab !== 'overview' && activeTab !== 'embajadores') {
+    if (activeTab === 'settings') {
+      setActiveTab(userRole === 'ai_manager' ? 'ai_control' : 'overview');
+    } else if (userRole === 'vendedor' && activeTab !== 'overview' && activeTab !== 'embajadores') {
       setActiveTab('overview');
     } else if (userRole === 'telemarketing' && activeTab !== 'overview') {
       setActiveTab('overview');
@@ -481,8 +476,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       (activeTab === 'ai_control' || activeTab === 'backups')
     ) {
       setActiveTab('overview');
-    } else if (userRole === 'ai_manager' && activeTab === 'settings') {
-      setActiveTab('ai_control');
     } else if (
       (userRole === 'admin' || userRole === 'lider' || userRole === 'ai_manager') &&
       activeTab === 'embajadores'
@@ -2901,30 +2894,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onDeleteGift={handleDeleteGift}
                       onResetGifts={handleResetGifts}
                       onBusyChange={setGiftsBusy}
-                    />
-                  </Suspense>
-                </motion.div>
-              )}
-
-              {activeTab === 'settings' && userRole !== 'ai_manager' && (
-                <motion.div
-                  key="settings"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
-                  <Suspense fallback={<TabPanelSkeleton />}>
-                    <SettingsPanel
-                      settings={appState.settings}
-                      userRole={userRole}
-                      onSaveSettings={handleSaveSettings}
-                      onCredentialsUpdated={(updatedUsername) =>
-                        setCurrentUser((prev) =>
-                          prev ? { ...prev, username: updatedUsername } : prev
-                        )
-                      }
-                      onBusyChange={setSettingsBusy}
                     />
                   </Suspense>
                 </motion.div>

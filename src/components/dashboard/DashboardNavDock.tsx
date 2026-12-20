@@ -7,7 +7,6 @@ import {
   Gift,
   LayoutDashboard,
   QrCode,
-  Settings,
   ShieldAlert,
   Sparkles,
   Users,
@@ -40,7 +39,6 @@ const ADMIN_TABS: Array<{
   { id: 'referrals', label: 'QR y Embajadores', mobileLabel: 'QR', icon: QrCode },
   { id: 'accounts', label: 'Cuentas', mobileLabel: 'Cuentas', icon: Users },
   { id: 'gifts', label: 'Regalos', mobileLabel: 'Regalos', icon: Gift },
-  { id: 'settings', label: 'Ajustes', mobileLabel: 'Ajustes', icon: Settings },
   { id: 'security', label: 'Seguridad', mobileLabel: 'Seguridad', icon: ShieldAlert },
   { id: 'activity', label: 'Registro', mobileLabel: 'Registro', icon: ClipboardList },
 ];
