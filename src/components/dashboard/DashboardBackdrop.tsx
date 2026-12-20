@@ -1173,7 +1173,7 @@ const CalienteEmberCanvas: React.FC<{
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let dpr = isMobileViewport ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     const targetCount = prefersReducedMotion ? 14 : isMobileViewport ? 16 : 44;
     const maxBurstSparks = isMobileViewport ? 24 : 56;
     const maxRipples = isMobileViewport ? 4 : 6;
@@ -1185,7 +1185,7 @@ const CalienteEmberCanvas: React.FC<{
       const prevH = height;
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = isMobileViewport ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1792,14 +1792,20 @@ const CalienteEmberCanvas: React.FC<{
     };
 
     let rafId = 0;
-    let lastTs = performance.now();
+    let lastDrawTs = 0;
     let elapsed = 0;
     let paused = document.visibilityState === 'hidden';
 
     const tick = (now: number) => {
       if (paused) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
+      // Throttle mobile canvas draws to ~30fps to save GPU/battery while preserving 60fps on desktop
+      if (isMobileViewport && lastDrawTs > 0 && now - lastDrawTs < 32) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      const dt =
+        lastDrawTs > 0 ? Math.min(0.06, Math.max(0.001, (now - lastDrawTs) / 1000)) : 0.016;
+      lastDrawTs = now;
       elapsed += dt;
       drawFrame(dt, elapsed);
       rafId = window.requestAnimationFrame(tick);
@@ -1808,7 +1814,7 @@ const CalienteEmberCanvas: React.FC<{
     const handleVisibility = () => {
       paused = document.visibilityState === 'hidden';
       if (!paused) {
-        lastTs = performance.now();
+        lastDrawTs = 0;
         rafId = window.requestAnimationFrame(tick);
       } else if (rafId) {
         window.cancelAnimationFrame(rafId);

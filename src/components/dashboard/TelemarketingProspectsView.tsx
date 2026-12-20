@@ -2008,7 +2008,7 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           setSelectedPriority(1);
                           setModalError(null);
                         }}
-                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer min-w-0 ${
+                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer touch-manipulation select-none active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 min-w-0 ${
                           selectedPriority === 1
                             ? 'border-amber-300/85 bg-gradient-to-br from-[#8B0018] via-[#B91C1C] to-[#D97706] text-white shadow-[0_8px_22px_-8px_rgba(185,28,28,0.55)] ring-2 ring-amber-400/50'
                             : 'border-[#E6D5BF] bg-white/80 hover:bg-amber-50 text-[#1F1714]'
@@ -2046,10 +2046,10 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
                           setSelectedPriority(2);
                           setModalError(null);
                         }}
-                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer min-w-0 ${
+                        className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer touch-manipulation select-none active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 min-w-0 ${
                           selectedPriority === 2
                             ? 'border-sky-300/85 bg-gradient-to-br from-[#0369A1] via-[#0891B2] to-[#0D9488] text-white shadow-[0_8px_22px_-8px_rgba(8,145,178,0.5)] ring-2 ring-cyan-400/50'
-                            : 'border-[#0891B2]/25 bg-white/80 hover:bg-sky-50/75 text-[#082F40]'
+                            : 'border-[#0891B2]/35 bg-white/80 hover:bg-sky-50/75 text-[#082F40]'
                         }`}
                       >
                         <span

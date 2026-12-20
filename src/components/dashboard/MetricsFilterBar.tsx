@@ -28,6 +28,7 @@ import { AmbassadorEmblemIcon, EventTentIcon } from '../shared/RoyalUiIcons';
 import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
+import { getTodayYmd } from './appointmentStatus';
 import { getRoleTheme } from './roleTheme';
 
 export type DatePreset = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom';
@@ -67,6 +68,10 @@ interface MetricsFilterBarProps {
   onLeaderFilterChange?: (value: string) => void;
   appointmentDateFilter?: string | null;
   onAppointmentDateFilterChange?: (date: string | null) => void;
+  appointmentDatesFilter?: string[];
+  onAppointmentDatesFilterChange?: (dates: string[]) => void;
+  activeAppointmentCountsByDate?: Record<string, number>;
+  expiredAppointmentCountsByDate?: Record<string, number>;
   appointmentSlotFilter?: TimeSlot | null;
   onAppointmentSlotFilterChange?: (slot: TimeSlot | null) => void;
   totalLeadsCount?: number;
@@ -168,6 +173,10 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   onLeaderFilterChange,
   appointmentDateFilter = null,
   onAppointmentDateFilterChange,
+  appointmentDatesFilter,
+  onAppointmentDatesFilterChange,
+  activeAppointmentCountsByDate,
+  expiredAppointmentCountsByDate,
   appointmentSlotFilter = null,
   onAppointmentSlotFilterChange,
   totalLeadsCount,
@@ -184,6 +193,22 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   const isAiManager = userRole === 'ai_manager';
   const isLider = userRole === 'lider';
   const normalizedDirectTag = (vendedorDirectTag || '').trim().toUpperCase();
+  const todayYmd = useMemo(() => getTodayYmd(), []);
+
+  const selectedAppointmentDates = useMemo(() => {
+    if (Array.isArray(appointmentDatesFilter)) {
+      return Array.from(
+        new Set(
+          appointmentDatesFilter.filter(
+            (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
+          )
+        )
+      ).sort();
+    }
+    return appointmentDateFilter && /^\d{4}-\d{2}-\d{2}$/.test(appointmentDateFilter)
+      ? [appointmentDateFilter]
+      : [];
+  }, [appointmentDatesFilter, appointmentDateFilter]);
 
   const leaderAccounts = useMemo(() => {
     const src = allAccounts ?? accounts;
@@ -195,20 +220,45 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
       });
   }, [allAccounts, accounts]);
 
-  // Compute appointment counts per date from scoped scheduled leads for calendar glow indicators
-  const { appointmentCountsByDate, totalScheduledWithDate } = useMemo(() => {
-    const counts: Record<string, number> = {};
-    let total = 0;
+  // Separate active (>= todayYmd) vs past/expired (< todayYmd) counts, excluding not_interested and reposo
+  const {
+    resolvedActiveCounts,
+    resolvedExpiredCounts,
+    totalActiveScheduledWithDate,
+  } = useMemo(() => {
+    if (activeAppointmentCountsByDate && expiredAppointmentCountsByDate) {
+      let activeTotal = 0;
+      for (const [k, count] of Object.entries(activeAppointmentCountsByDate)) {
+        if (k >= todayYmd && count > 0) activeTotal += count;
+      }
+      return {
+        resolvedActiveCounts: activeAppointmentCountsByDate,
+        resolvedExpiredCounts: expiredAppointmentCountsByDate,
+        totalActiveScheduledWithDate: activeTotal,
+      };
+    }
+
+    const activeCounts: Record<string, number> = {};
+    const expiredCounts: Record<string, number> = {};
+    let activeTotal = 0;
     for (const lead of leads) {
       if (!lead.appointmentDate) continue;
-      if (lead.callOutcome === 'not_scheduled') continue;
+      if (lead.callOutcome === 'not_scheduled' || lead.callOutcome === 'not_interested') continue;
       const key = lead.appointmentDate.slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-      counts[key] = (counts[key] || 0) + 1;
-      total += 1;
+      if (key >= todayYmd) {
+        activeCounts[key] = (activeCounts[key] || 0) + 1;
+        activeTotal += 1;
+      } else {
+        expiredCounts[key] = (expiredCounts[key] || 0) + 1;
+      }
     }
-    return { appointmentCountsByDate: counts, totalScheduledWithDate: total };
-  }, [leads]);
+    return {
+      resolvedActiveCounts: activeCounts,
+      resolvedExpiredCounts: expiredCounts,
+      totalActiveScheduledWithDate: activeTotal,
+    };
+  }, [leads, activeAppointmentCountsByDate, expiredAppointmentCountsByDate, todayYmd]);
 
   // Build deduplicated lists of vendedor and embajador options
   const { vendedorOptions, embajadorOptions, allAmbassadorOptions } = useMemo(() => {
@@ -402,13 +452,14 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
     [events]
   );
 
-  const hasCalendarFilter = Boolean(appointmentDateFilter) || Boolean(appointmentSlotFilter);
+  const hasCalendarFilter =
+    selectedAppointmentDates.length > 0 || Boolean(appointmentSlotFilter);
   const activeFilterCount =
     (datePreset !== 'all' ? 1 : 0) +
     (showAmbassadorFilter && ambassadorFilter !== 'all' ? 1 : 0) +
     (sourceFilter !== 'all' ? 1 : 0) +
     (showLeaderFilter && leaderFilter !== 'all' ? 1 : 0) +
-    (appointmentDateFilter ? 1 : 0) +
+    (selectedAppointmentDates.length > 0 ? 1 : 0) +
     (appointmentSlotFilter ? 1 : 0);
   const hasActiveFilter = activeFilterCount > 0;
 
@@ -416,7 +467,27 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
     ? { duration: 0.01 }
     : { type: 'spring' as const, stiffness: 400, damping: 30 };
 
-  const showCalendarToggle = Boolean(onAppointmentDateFilterChange);
+  const showCalendarToggle = Boolean(
+    onAppointmentDatesFilterChange || onAppointmentDateFilterChange
+  );
+
+  const handleClearAppointmentDates = () => {
+    if (onAppointmentDatesFilterChange) {
+      onAppointmentDatesFilterChange([]);
+      return;
+    }
+    onAppointmentDateFilterChange?.(null);
+  };
+
+  const handleRemoveSingleAppointmentDate = (dateToRemove: string) => {
+    if (onAppointmentDatesFilterChange) {
+      onAppointmentDatesFilterChange(
+        selectedAppointmentDates.filter((d) => d !== dateToRemove)
+      );
+      return;
+    }
+    onAppointmentDateFilterChange?.(null);
+  };
 
   return (
     <section
@@ -541,14 +612,16 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                   >
                     <Calendar className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Calendario de Citas</span>
-                    {totalScheduledWithDate > 0 && !hasCalendarFilter && (
+                    {totalActiveScheduledWithDate > 0 && !hasCalendarFilter && (
                       <span className={`shrink-0 rounded-full px-1.5 py-0.25 text-[10px] font-bold tabular-nums ${theme.badgeClass}`}>
-                        {totalScheduledWithDate}
+                        {totalActiveScheduledWithDate}
                       </span>
                     )}
                     {hasCalendarFilter && (
-                      <span className="shrink-0 rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold">
-                        Activo
+                      <span className="shrink-0 rounded-full bg-white/25 px-1.5 py-0.25 text-[10px] font-bold tabular-nums">
+                        {selectedAppointmentDates.length > 1
+                          ? `${selectedAppointmentDates.length} días`
+                          : 'Activo'}
                       </span>
                     )}
                     <ChevronDown
@@ -659,7 +732,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
 
             {/* Expandable Custom Appointment Calendar Filter */}
             <AnimatePresence initial={false}>
-              {calendarOpen && showCalendarToggle && onAppointmentDateFilterChange && (
+              {calendarOpen && showCalendarToggle && (
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
@@ -670,11 +743,18 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                   <CustomAppointmentCalendar
                     mode="filter"
                     userRole={userRole}
-                    selectedDate={appointmentDateFilter}
-                    onSelectDate={onAppointmentDateFilterChange}
+                    selectedDate={selectedAppointmentDates[0] ?? null}
+                    onSelectDate={(date) => {
+                      if (!onAppointmentDatesFilterChange) {
+                        onAppointmentDateFilterChange?.(date);
+                      }
+                    }}
+                    selectedDates={selectedAppointmentDates}
+                    onSelectDates={onAppointmentDatesFilterChange}
                     selectedSlot={appointmentSlotFilter}
                     onSelectSlot={onAppointmentSlotFilterChange}
-                    appointmentCountsByDate={appointmentCountsByDate}
+                    appointmentCountsByDate={resolvedActiveCounts}
+                    expiredCountsByDate={resolvedExpiredCounts}
                     title="Filtrar citas agendadas por fecha y franja"
                   />
                 </motion.div>
@@ -714,17 +794,17 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 min-w-0">
                     <Filter className={`h-3.5 w-3.5 shrink-0 ${theme.textAccent}`} />
-                    {appointmentDateFilter && (
+                    {selectedAppointmentDates.length === 1 && (
                       <span
                         data-preserve-surface="true"
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
                       >
                         <Calendar className="h-3 w-3 shrink-0" />
-                        <span>Cita: {formatAppointmentDate(appointmentDateFilter)}</span>
-                        {onAppointmentDateFilterChange && (
+                        <span>Cita: {formatAppointmentDate(selectedAppointmentDates[0])}</span>
+                        {showCalendarToggle && (
                           <button
                             type="button"
-                            onClick={() => onAppointmentDateFilterChange(null)}
+                            onClick={handleClearAppointmentDates}
                             aria-label="Quitar filtro de fecha de cita"
                             className="ml-0.5 hover:opacity-80 cursor-pointer"
                           >
@@ -732,6 +812,47 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                           </button>
                         )}
                       </span>
+                    )}
+                    {selectedAppointmentDates.length > 1 && (
+                      <>
+                        {selectedAppointmentDates.slice(0, 3).map((d) => (
+                          <span
+                            key={d}
+                            data-preserve-surface="true"
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${theme.activePillClass}`}
+                          >
+                            <Calendar className="h-2.5 w-2.5 shrink-0" />
+                            <span>{formatAppointmentDate(d)}</span>
+                            {showCalendarToggle && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSingleAppointmentDate(d)}
+                                aria-label={`Quitar fecha ${formatAppointmentDate(d)}`}
+                                className="ml-0.5 hover:opacity-80 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </span>
+                        ))}
+                        {selectedAppointmentDates.length > 3 && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${theme.badgeClass}`}
+                          >
+                            +{selectedAppointmentDates.length - 3} días
+                            {showCalendarToggle && (
+                              <button
+                                type="button"
+                                onClick={handleClearAppointmentDates}
+                                aria-label="Quitar todas las fechas seleccionadas"
+                                className="ml-0.5 hover:opacity-80 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </>
                     )}
                     {appointmentSlotFilter && (
                       <span

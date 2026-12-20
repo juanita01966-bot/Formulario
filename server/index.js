@@ -13153,15 +13153,18 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const allowedKeys = new Set([
-          'category',
-          'orderAmount',
-          'notes',
-          'confirmLock',
-          'adminPassword',
-          'hasDemo',
-          'hasOrder',
-        ]);
+        const isVendedorMarkingNotInterested = updates.callOutcome === 'not_interested';
+        const allowedKeys = isVendedorMarkingNotInterested
+          ? new Set(['callOutcome', 'notInterestedReason'])
+          : new Set([
+              'category',
+              'orderAmount',
+              'notes',
+              'confirmLock',
+              'adminPassword',
+              'hasDemo',
+              'hasOrder',
+            ]);
         const providedKeys = Object.keys(updates).filter((k) => updates[k] !== undefined);
         const hasForbidden = providedKeys.some((k) => !allowedKeys.has(k));
         if (hasForbidden) {
@@ -13191,16 +13194,99 @@ app.patch('/api/leads/:id', async (req, res) => {
             { store: USE_SUPABASE ? undefined : store }
           );
           return res.status(403).json({
-            error: 'Acceso denegado. El vendedor solo puede actualizar categoría (cita, demo, orden o ambas), monto y notas.',
+            error:
+              'Acceso denegado. El vendedor solo puede actualizar categoría (cita, demo, orden o ambas), monto, notas o marcar como No interesado.',
           });
         }
 
         if (current.callOutcome === 'not_interested') {
           return res.status(403).json({
-            error: 'Este prospecto fue marcado como no interesado y no está disponible para vendedores.',
+            error:
+              'Este prospecto ya fue marcado como No interesado. Solo tu Distribuidor, Propietario o AI Manager pueden modificarlo.',
           });
         }
 
+        const currentHasDemo = Boolean(
+          current.hasDemo || current.category === 'demo' || current.category === 'ambas'
+        );
+        const currentHasOrder = Boolean(
+          current.hasOrder || current.category === 'orden' || current.category === 'ambas'
+        );
+        const vendActor = buildActorFromSession(session, 'vendedor', 'Vendedor');
+
+        if (isVendedorMarkingNotInterested) {
+          if (Boolean(current.sellerLocked) && currentHasOrder) {
+            return res.status(403).json({
+              error:
+                'Este prospecto ya tiene una Orden registrada y bloqueada. Solo tu Distribuidor, Propietario o AI Manager pueden modificarlo.',
+            });
+          }
+
+          const rawNotInterestedReason =
+            typeof updates.notInterestedReason === 'string'
+              ? updates.notInterestedReason.trim()
+              : '';
+          if (rawNotInterestedReason.length < 3) {
+            return res.status(400).json({
+              code: 'NOT_INTERESTED_REASON_REQUIRED',
+              error:
+                'Debes indicar el motivo por el cual el cliente no está interesado (mínimo 3 caracteres).',
+            });
+          }
+
+          const cleanNotInterestedReason = rawNotInterestedReason.slice(0, 500);
+          const actorLabel = session.displayName || session.user || 'Vendedor';
+          const notInterestedByLabel = `${actorLabel} (Vendedor)`.slice(0, 120);
+
+          next.callOutcome = 'not_interested';
+          next.called = true;
+          next.calledAt = nowIso;
+          next.calledBy = actorLabel;
+          next.scheduledAt = null;
+          next.appointmentDate = null;
+          next.appointmentSlot = null;
+          applyAppointmentMetaToLead(next, { appointmentTime: null, scheduledInHot: false });
+          next.hasDemo = false;
+          next.hasOrder = false;
+          next.category = 'none';
+          next.orderAmount = null;
+          next.orderVerificationStatus = 'none';
+          next.orderVerifiedAt = null;
+          next.orderVerifiedBy = null;
+          next.promoCodeInvalidated = false;
+          next.promoCodeInvalidatedAt = null;
+          next.sellerLocked = false;
+          next.sellerConfirmedAt = null;
+          next.sellerConfirmedBy = null;
+          applyLeadMetaToQualification(next, {
+            notInterestedReason: cleanNotInterestedReason,
+            notInterestedAt: nowIso,
+            notInterestedBy: notInterestedByLabel,
+          });
+
+          const vendFromState = formatCallOutcomeLabel(current.callOutcome);
+          const vendToState = formatCallOutcomeLabel('not_interested');
+          postMutationActivity = {
+            action: 'lead_updated',
+            category: 'status',
+            ...vendActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${vendActor.actorName}${vendActor.actorTag ? ` (${vendActor.actorTag})` : ''} marcó a "${next.name}" (${next.claimCode}) como ${vendToState}. Motivo: ${cleanNotInterestedReason}`,
+            fromState: vendFromState,
+            toState: vendToState,
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              callOutcome: next.callOutcome,
+              fromCallOutcome: current.callOutcome,
+              notInterestedReason: cleanNotInterestedReason,
+              notInterestedBy: notInterestedByLabel,
+              referralCode: next.referralCode ?? null,
+              claimCode: next.claimCode,
+            },
+          };
+        } else {
         const isVendedorTurn =
           (current.callOutcome ?? (current.called ? 'scheduled' : 'pending')) === 'scheduled' ||
           (Boolean(current.category) && current.category !== 'none');
@@ -13236,13 +13322,6 @@ app.patch('/api/leads/:id', async (req, res) => {
           });
         }
 
-        const currentHasDemo = Boolean(
-          current.hasDemo || current.category === 'demo' || current.category === 'ambas'
-        );
-        const currentHasOrder = Boolean(
-          current.hasOrder || current.category === 'orden' || current.category === 'ambas'
-        );
-
         let nextHasDemo = currentHasDemo;
         let nextHasOrder = currentHasOrder;
         let targetCategory = current.category;
@@ -13272,7 +13351,6 @@ app.patch('/api/leads/:id', async (req, res) => {
           }
         }
 
-        const vendActor = buildActorFromSession(session, 'vendedor', 'Vendedor');
         const vendedorAcc = accounts.find((a) => a && a.id === session.userId) || null;
         const vendedorOwnLeaderId = vendedorAcc
           ? getEffectiveAccountLeaderId(vendedorAcc, accounts)
@@ -13761,6 +13839,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             },
           };
         }
+        }
       } else if (isElevatedAdminRole(role)) {
         const isAiManager = role === 'ai_manager';
         if (!isAiManager && currentLeadLeaderId && currentLeadLeaderId !== session.userId) {
@@ -14232,14 +14311,28 @@ app.patch('/api/leads/:id', async (req, res) => {
               );
             }
           } else if (updates.callOutcome === 'not_interested') {
-            const adminActorName =
+            let cleanReason = '';
+            if (updates.notInterestedReason !== undefined) {
+              const rawAdminReason =
+                typeof updates.notInterestedReason === 'string'
+                  ? updates.notInterestedReason.trim()
+                  : '';
+              if (rawAdminReason.length < 3) {
+                return res.status(400).json({
+                  code: 'NOT_INTERESTED_REASON_REQUIRED',
+                  error:
+                    'Debes indicar el motivo por el cual el cliente no está interesado (mínimo 3 caracteres).',
+                });
+              }
+              cleanReason = rawAdminReason.slice(0, 500);
+            } else {
+              cleanReason = current.notInterestedReason || 'Marcado como no interesado';
+            }
+            const adminActorName = (
               session.displayName ||
               session.user ||
-              (isAiManager ? 'AI Manager' : getRoleDisplayLabelEs(session.role));
-            const cleanReason =
-              typeof updates.notInterestedReason === 'string' && updates.notInterestedReason.trim()
-                ? updates.notInterestedReason.trim().slice(0, 500)
-                : current.notInterestedReason || 'Marcado como no interesado por administración';
+              (isAiManager ? 'AI Manager' : getRoleDisplayLabelEs(session.role))
+            ).slice(0, 120);
             next.called = true;
             next.calledAt = updates.calledAt || current.calledAt || nowIso;
             next.calledBy = current.calledBy || session.user;
@@ -14447,7 +14540,11 @@ app.patch('/api/leads/:id', async (req, res) => {
               error: 'El prospecto debe estar agendado (Cita) para marcar Demo u Orden.',
             });
           }
-        } else if (typeof updates.category === 'string' && VALID_CATEGORIES.has(updates.category)) {
+        } else if (
+          typeof updates.category === 'string' &&
+          VALID_CATEGORIES.has(updates.category) &&
+          next.callOutcome !== 'not_interested'
+        ) {
           if (updates.category !== 'none' && !next.called) {
             if (isAiManager) {
               next.called = true;
@@ -14597,6 +14694,35 @@ app.patch('/api/leads/:id', async (req, res) => {
               category: next.category,
               orderAmount: next.orderAmount ?? null,
               orderVerificationStatus: 'verified',
+              claimCode: next.claimCode,
+            },
+          };
+        } else if (
+          updates.callOutcome === 'not_interested' &&
+          next.callOutcome === 'not_interested'
+        ) {
+          const fromCall = formatCallOutcomeLabel(current.callOutcome);
+          const toCall = formatCallOutcomeLabel('not_interested');
+          postMutationActivity = {
+            action: 'lead_updated',
+            category: 'status',
+            ...adminActor,
+            leaderAccountId: currentLeadLeaderId,
+            summary: `${adminActor.actorName} marcó a "${next.name}" (${next.claimCode}) como ${toCall}${recordedAdminNotInterestedReason ? `. Motivo: ${recordedAdminNotInterestedReason}` : '.'}`,
+            fromState: fromCall,
+            toState: toCall,
+            targetType: 'lead',
+            targetId: next.id,
+            targetLabel: `${next.name} (${next.claimCode})`,
+            metadata: {
+              callOutcome: next.callOutcome,
+              fromCallOutcome: current.callOutcome,
+              fromCategory: currentCategory,
+              toCategory: next.category,
+              ...(recordedAdminNotInterestedReason
+                ? { notInterestedReason: recordedAdminNotInterestedReason }
+                : {}),
+              referralCode: next.referralCode ?? null,
               claimCode: next.claimCode,
             },
           };

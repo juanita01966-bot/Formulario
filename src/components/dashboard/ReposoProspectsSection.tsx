@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -17,6 +18,7 @@ import {
   RotateCcw,
   Star,
   UserCheck,
+  UserX,
   X,
 } from 'lucide-react';
 import type {
@@ -76,6 +78,13 @@ const TELEMARKETING_RATING_LABELS: Record<TelemarketingRating, string> = {
   5: 'Caliente / VIP',
 };
 
+const NOT_INTERESTED_QUICK_CHIPS = [
+  'No le interesa por ahora',
+  'Pidió no ser contactado',
+  'Ya tiene sistema similar',
+  'No desea demostración',
+] as const;
+
 function resolveLeadTmRating(lead: Lead): TelemarketingRating | null {
   const raw: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
   const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : NaN;
@@ -120,10 +129,33 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
   const [scheduleTime, setScheduleTime] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
+  // "No interesado" reason modal for Distribuidor / Propietario / AI Manager
+  const [notInterestedLead, setNotInterestedLead] = useState<Lead | null>(null);
+  const [notInterestedReason, setNotInterestedReason] = useState('');
+  const [notInterestedError, setNotInterestedError] = useState<string | null>(null);
+
   useEffect(() => {
-    onBusyChange?.(Boolean(busyId) || Boolean(scheduleLead) || Boolean(giftLightbox));
+    onBusyChange?.(
+      Boolean(busyId) ||
+        Boolean(scheduleLead) ||
+        Boolean(notInterestedLead) ||
+        Boolean(giftLightbox)
+    );
     return () => onBusyChange?.(false);
-  }, [busyId, scheduleLead, giftLightbox, onBusyChange]);
+  }, [busyId, scheduleLead, notInterestedLead, giftLightbox, onBusyChange]);
+
+  useEffect(() => {
+    if (!notInterestedLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busyId) {
+        setNotInterestedError(null);
+        setNotInterestedReason('');
+        setNotInterestedLead(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notInterestedLead, busyId]);
 
   const roleTheme = getRoleTheme(userRole);
 
@@ -290,6 +322,47 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
     } catch (err) {
       setScheduleError(
         err instanceof Error ? err.message : 'No se pudo agendar la cita del prospecto.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openNotInterestedModal = (lead: Lead) => {
+    if (busyId) return;
+    setErrorMsg(null);
+    setNotInterestedError(null);
+    setNotInterestedReason('');
+    setNotInterestedLead(lead);
+  };
+
+  const closeNotInterestedModal = () => {
+    if (busyId) return;
+    setNotInterestedError(null);
+    setNotInterestedReason('');
+    setNotInterestedLead(null);
+  };
+
+  const handleConfirmNotInterested = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateLead || !notInterestedLead || busyId) return;
+    const trimmed = notInterestedReason.trim();
+    if (trimmed.length < 3) {
+      setNotInterestedError('Escribe un motivo de al menos 3 caracteres.');
+      return;
+    }
+    setNotInterestedError(null);
+    setBusyId(notInterestedLead.id);
+    try {
+      await onUpdateLead(notInterestedLead.id, {
+        callOutcome: 'not_interested',
+        notInterestedReason: trimmed,
+      });
+      setNotInterestedLead(null);
+      setNotInterestedReason('');
+    } catch (err) {
+      setNotInterestedError(
+        err instanceof Error ? err.message : 'No se pudo marcar el prospecto como No interesado.'
       );
     } finally {
       setBusyId(null);
@@ -659,13 +732,13 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                           </div>
 
                           {isLeaderLike && onUpdateLead && (
-                            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
+                            <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-stretch sm:items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-orange-400/35">
                               <button
                                 type="button"
                                 disabled={Boolean(busyId)}
                                 onClick={() => handleTransitionPending(lead)}
                                 title="Reactivar a Pendiente"
-                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-[#8B0018] text-center leading-tight hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#8B0018]/25 bg-white/85 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-[#8B0018] text-center leading-tight hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer touch-manipulation disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
                                 <span className="sm:hidden">{isBusy ? 'Actualizando...' : 'Reactivar'}</span>
@@ -676,10 +749,21 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                 disabled={Boolean(busyId)}
                                 data-preserve-surface="true"
                                 onClick={() => openScheduleModal(lead)}
-                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-white text-center leading-tight shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                                className="inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-white text-center leading-tight shadow-xs transition-colors cursor-pointer touch-manipulation disabled:opacity-50"
                               >
                                 <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
                                 <span>{isBusy ? 'Actualizando...' : 'Agendar Cita'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyId)}
+                                onClick={() => openNotInterestedModal(lead)}
+                                title="Marcar prospecto como No interesado"
+                                aria-label={`Marcar a ${lead.name} como No interesado`}
+                                className="col-span-2 sm:col-span-1 inline-flex min-h-[36px] sm:min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-rose-300/80 bg-rose-50 px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-bold text-rose-700 text-center leading-tight hover:bg-rose-100 transition-colors cursor-pointer touch-manipulation disabled:opacity-50"
+                              >
+                                <UserX className="h-3.5 w-3.5 shrink-0" />
+                                <span>No interesado</span>
                               </button>
                             </div>
                           )}
@@ -827,6 +911,186 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Portaled "No interesado" Reason Modal */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {notInterestedLead && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reposo-not-interested-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[9560] flex items-center justify-center bg-[#1c1009]/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain"
+                onClick={closeNotInterestedModal}
+              >
+                <motion.form
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleConfirmNotInterested}
+                  className="dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-rose-400/55 p-4 sm:p-6 shadow-2xl space-y-4"
+                >
+                  <div
+                    aria-hidden="true"
+                    data-preserve-surface="true"
+                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 bg-gradient-to-r from-rose-600 via-red-500 to-rose-700"
+                  />
+
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <span
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-rose-600 to-red-700 text-white shadow-sm"
+                      >
+                        <UserX className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">
+                          Descarte desde Reposo
+                        </span>
+                        <h3
+                          id="reposo-not-interested-title"
+                          className="font-serif text-base sm:text-xl font-bold text-[#1F1714] leading-snug"
+                        >
+                          Marcar como No interesado
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyId)}
+                      onClick={closeNotInterestedModal}
+                      aria-label="Cerrar ventana"
+                      className="flex min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-rose-300/75 bg-rose-50/80 px-3.5 py-2.5 text-xs space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="shrink-0 text-rose-800">Prospecto:</span>
+                      <strong className="text-[#1F1714] text-right min-w-0 break-words">
+                        {notInterestedLead.name}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-rose-800">Teléfono:</span>
+                      <span className="font-mono font-bold text-[#1F1714]">
+                        {notInterestedLead.phone || 'Sin teléfono'}
+                      </span>
+                    </div>
+                    {notInterestedLead.claimCode && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="shrink-0 text-rose-800">Orden:</span>
+                        <span className="font-mono font-bold text-rose-800">
+                          {notInterestedLead.claimCode}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-[#594133]">
+                      Motivos rápidos (1 toque):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {NOT_INTERESTED_QUICK_CHIPS.map((chip) => {
+                        const selected = notInterestedReason.trim() === chip;
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={Boolean(busyId)}
+                            data-preserve-surface={selected ? 'true' : undefined}
+                            onClick={() => {
+                              setNotInterestedReason(chip);
+                              setNotInterestedError(null);
+                            }}
+                            className={`min-h-[32px] rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer touch-manipulation disabled:opacity-50 ${
+                              selected
+                                ? 'border-rose-500 bg-rose-600 text-white shadow-2xs'
+                                : 'border-rose-300/80 bg-white/85 text-rose-800 hover:bg-rose-50'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="reposo-not-interested-reason"
+                        className="text-xs font-bold text-[#1F1714]"
+                      >
+                        Motivo obligatorio *
+                      </label>
+                      <span className="text-[10.5px] font-semibold text-[#7B5D4A] tabular-nums">
+                        {notInterestedReason.trim().length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id="reposo-not-interested-reason"
+                      rows={3}
+                      maxLength={500}
+                      disabled={Boolean(busyId)}
+                      value={notInterestedReason}
+                      onChange={(e) => {
+                        setNotInterestedReason(e.target.value);
+                        if (notInterestedError) setNotInterestedError(null);
+                      }}
+                      placeholder="Explica brevemente por qué el prospecto no está interesado (mínimo 3 caracteres)..."
+                      className="w-full rounded-xl border border-rose-300/80 bg-white/90 px-3.5 py-2 text-base sm:text-xs text-[#1F1714] placeholder:text-[#8A7162] focus:border-rose-500 focus:bg-white focus:outline-none resize-none transition-colors"
+                    />
+                  </div>
+
+                  {notInterestedError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{notInterestedError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(busyId)}
+                      onClick={closeNotInterestedModal}
+                      className="min-h-[42px] w-full sm:w-auto rounded-full border border-slate-300/80 bg-white/75 hover:bg-white text-slate-700 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={Boolean(busyId) || notInterestedReason.trim().length < 3}
+                      data-preserve-surface="true"
+                      className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-rose-600 to-red-700 hover:brightness-110 px-5 py-2 text-xs font-bold text-white shadow-md transition-all cursor-pointer touch-manipulation disabled:opacity-50"
+                    >
+                      <UserX className="h-4 w-4 shrink-0" />
+                      <span>
+                        {busyId === notInterestedLead.id
+                          ? 'Guardando...'
+                          : 'Confirmar No interesado'}
+                      </span>
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
 
       <GiftLightboxModal
         open={Boolean(giftLightbox)}

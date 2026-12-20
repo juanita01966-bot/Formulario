@@ -14,8 +14,6 @@ import {
   CheckSquare,
   ChefHat,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Crown,
   Download,
@@ -50,6 +48,7 @@ import {
   Sunrise,
   Ticket,
   Trash2,
+  UserX,
   X,
 } from 'lucide-react';
 import type {
@@ -255,6 +254,9 @@ interface ProspectsManagerProps {
   defaultTicketAmount: number;
   activeFilter: KpiFilterKey;
   onFilterChange: (filter: KpiFilterKey) => void;
+  appointmentDateFilter?: string | null;
+  appointmentDatesFilter?: string[];
+  onClearAppointmentDateFilter?: () => void;
   onUpdateLead: (id: string, updates: LeadUpdatePayload) => Promise<void>;
   onCreateManualLead?: (payload: ManualLeadCreatePayload) => Promise<void>;
   onCreateEvent?: (payload: {
@@ -392,8 +394,17 @@ function TimeSlotSmallIcon({ slot }: { slot: TimeSlot }) {
   return <MoonStar className="h-3 w-3 shrink-0" />;
 }
 
+const NOT_INTERESTED_QUICK_CHIPS = [
+  'No le interesa por ahora',
+  'Pidió no ser contactado',
+  'Ya tiene sistema similar',
+  'No desea demostración',
+] as const;
+
 const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'all', label: 'Todos' },
+  { key: 'priority_1', label: 'Prioridad 1' },
+  { key: 'priority_2', label: 'Prioridad 2' },
   { key: 'pending', label: 'Sin agendar' },
   { key: 'scheduled', label: 'Agendada' },
   { key: 'today_cita', label: 'Cita del día' },
@@ -412,6 +423,8 @@ const ADMIN_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
 
 const VENDEDOR_FILTER_PILLS: Array<{ key: KpiFilterKey; label: string }> = [
   { key: 'all', label: 'Todos' },
+  { key: 'priority_1', label: 'Prioridad 1' },
+  { key: 'priority_2', label: 'Prioridad 2' },
   { key: 'pending', label: 'Sin agendar' },
   { key: 'scheduled', label: 'Agendada' },
   { key: 'today_cita', label: 'Cita del día' },
@@ -451,6 +464,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   defaultTicketAmount,
   activeFilter,
   onFilterChange,
+  appointmentDateFilter = null,
+  appointmentDatesFilter,
+  onClearAppointmentDateFilter,
   onUpdateLead,
   onCreateManualLead,
   onCreateEvent,
@@ -485,8 +501,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
 
   const [viewMode, setViewMode] = useState<'compact' | 'detailed'>('compact');
   const [expandedCompactIds, setExpandedCompactIds] = useState<Record<string, boolean>>({});
-  const [pageSize, setPageSize] = useState<10 | 20 | 50>(10);
-  const [currentPage, setCurrentPage] = useState(1);
+  const getDefaultVisibleLimit = () =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 20 : 30;
+  const [visibleLimit, setVisibleLimit] = useState<number>(getDefaultVisibleLimit);
 
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<string>('all');
@@ -669,6 +686,12 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [resetLeadSubmitting, setResetLeadSubmitting] = useState(false);
   const [resetLeadError, setResetLeadError] = useState<string | null>(null);
 
+  // "No interesado" Modal (Vendedor, Distribuidor, Propietario & AI Manager)
+  const [notInterestedModalLead, setNotInterestedModalLead] = useState<Lead | null>(null);
+  const [notInterestedReason, setNotInterestedReason] = useState('');
+  const [notInterestedSubmitting, setNotInterestedSubmitting] = useState(false);
+  const [notInterestedError, setNotInterestedError] = useState<string | null>(null);
+
   // Prospect card gift zoom presentation lightbox
   const [cardGiftLightbox, setCardGiftLightbox] = useState<{
     gifts: GiftItem[];
@@ -690,6 +713,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       editSubmitting ||
       Boolean(resettingLead) ||
       resetLeadSubmitting ||
+      Boolean(notInterestedModalLead) ||
+      notInterestedSubmitting ||
       Boolean(cardGiftLightbox) ||
       Boolean(updatingStatusLeadId) ||
       Boolean(verifyingLeadId) ||
@@ -710,6 +735,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     editSubmitting,
     resettingLead,
     resetLeadSubmitting,
+    notInterestedModalLead,
+    notInterestedSubmitting,
     cardGiftLightbox,
     updatingStatusLeadId,
     verifyingLeadId,
@@ -717,6 +744,68 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     expandedNotesId,
     onBusyChange,
   ]);
+
+  useEffect(() => {
+    if (!notInterestedModalLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !notInterestedSubmitting) {
+        setNotInterestedError(null);
+        setNotInterestedReason('');
+        setNotInterestedModalLead(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notInterestedModalLead, notInterestedSubmitting]);
+
+  const openNotInterestedModal = (lead: Lead) => {
+    if (updatingStatusLeadId || notInterestedSubmitting) return;
+    setActionError(null);
+    setNotInterestedError(null);
+    setNotInterestedReason('');
+    setNotInterestedModalLead(lead);
+  };
+
+  const closeNotInterestedModal = () => {
+    if (notInterestedSubmitting) return;
+    setNotInterestedError(null);
+    setNotInterestedReason('');
+    setNotInterestedModalLead(null);
+  };
+
+  const handleConfirmNotInterested = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notInterestedModalLead || notInterestedSubmitting) return;
+    const trimmed = notInterestedReason.trim();
+    if (trimmed.length < 3) {
+      setNotInterestedError('Escribe un motivo de al menos 3 caracteres.');
+      return;
+    }
+    setNotInterestedSubmitting(true);
+    setNotInterestedError(null);
+    try {
+      const targetName = notInterestedModalLead.name;
+      await onUpdateLead(notInterestedModalLead.id, {
+        callOutcome: 'not_interested',
+        notInterestedReason: trimmed,
+      });
+      setNotInterestedModalLead(null);
+      setNotInterestedReason('');
+      showToast(
+        isVendedor
+          ? `Prospecto "${targetName}" marcado como No interesado y enviado a revisión de tu líder.`
+          : `Prospecto "${targetName}" marcado como No interesado.`
+      );
+    } catch (err) {
+      setNotInterestedError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo marcar el prospecto como No interesado.'
+      );
+    } finally {
+      setNotInterestedSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (!resettingLead) return;
@@ -1819,15 +1908,6 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     [leads.length, originFilterOptions]
   );
 
-  const pageSizeSelectOptions = useMemo<DsbSelectOption[]>(
-    () => [
-      { value: '10', label: '10' },
-      { value: '20', label: '20' },
-      { value: '50', label: '50' },
-    ],
-    []
-  );
-
   const manualEventSelectOptions = useMemo<DsbSelectOption[]>(
     () => [
       { value: '', label: 'Selecciona un evento...' },
@@ -1865,11 +1945,24 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const matchesLeadFilter = (lead: Lead, filterKey: KpiFilterKey): boolean => {
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const lifecycleStatus = getAppointmentLifecycleStatus(lead, todayYmd);
+    const rawPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
     if (filterKey === 'not_interested') {
       return !isVendedor && lifecycleStatus === 'not_interested';
     }
     if (filterKey === 'all') {
       return lifecycleStatus !== 'not_interested';
+    }
+    if (filterKey === 'priority_1') {
+      return (
+        lifecycleStatus !== 'not_interested' &&
+        (rawPriority === 1 || String(rawPriority) === '1')
+      );
+    }
+    if (filterKey === 'priority_2') {
+      return (
+        lifecycleStatus !== 'not_interested' &&
+        (rawPriority === 2 || String(rawPriority) === '2')
+      );
     }
     if (filterKey === 'today_cita') {
       return lifecycleStatus === 'today';
@@ -1918,6 +2011,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     const counts: Record<KpiFilterKey, number> = {
       all: 0,
       vip: 0,
+      priority_1: 0,
+      priority_2: 0,
       client: 0,
       non_client: 0,
       pending: 0,
@@ -1937,6 +2032,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     for (const lead of leads) {
       if (matchesLeadFilter(lead, 'all')) counts.all += 1;
       if (matchesLeadFilter(lead, 'vip')) counts.vip += 1;
+      if (matchesLeadFilter(lead, 'priority_1')) counts.priority_1 += 1;
+      if (matchesLeadFilter(lead, 'priority_2')) counts.priority_2 += 1;
       if (matchesLeadFilter(lead, 'pending')) counts.pending += 1;
       if (matchesLeadFilter(lead, 'scheduled')) counts.scheduled += 1;
       if (matchesLeadFilter(lead, 'today_cita')) counts.today_cita += 1;
@@ -2013,17 +2110,30 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     });
   }, [leads, gifts, activeFilter, originFilter, search, referrerById, referrerByCode, hideOriginFilter, isVendedor, todayYmd]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, activeFilter, originFilter, pageSize]);
+  const activeCalendarDates = useMemo(() => {
+    if (Array.isArray(appointmentDatesFilter) && appointmentDatesFilter.length > 0) {
+      return appointmentDatesFilter.filter((d) => typeof d === 'string' && d.trim().length > 0);
+    }
+    if (appointmentDateFilter && appointmentDateFilter.trim()) {
+      return [appointmentDateFilter.trim()];
+    }
+    return [];
+  }, [appointmentDatesFilter, appointmentDateFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const pageStartIndex = (safePage - 1) * pageSize;
-  const paginatedLeads = useMemo(
-    () => filteredLeads.slice(pageStartIndex, pageStartIndex + pageSize),
-    [filteredLeads, pageStartIndex, pageSize]
+  const appointmentDatesKey = useMemo(
+    () => activeCalendarDates.join(','),
+    [activeCalendarDates]
   );
+
+  useEffect(() => {
+    setVisibleLimit(getDefaultVisibleLimit());
+  }, [activeFilter, search, originFilter, appointmentDateFilter, appointmentDatesKey]);
+
+  const displayedLeads = useMemo(
+    () => filteredLeads.slice(0, visibleLimit),
+    [filteredLeads, visibleLimit]
+  );
+  const remainingLeadsCount = Math.max(0, filteredLeads.length - displayedLeads.length);
 
   const toggleCompactRowExpanded = (leadId: string) => {
     setExpandedCompactIds((prev) => ({ ...prev, [leadId]: !prev[leadId] }));
@@ -3096,6 +3206,33 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             )}
           </div>
 
+          {activeCalendarDates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span
+                title={activeCalendarDates.map((d) => formatAppointmentDate(d)).join(', ')}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50/85 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-amber-900"
+              >
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                <span className="min-w-0 truncate">
+                  {activeCalendarDates.length > 1
+                    ? `${activeCalendarDates.length} días seleccionados`
+                    : `Cita: ${formatAppointmentDate(activeCalendarDates[0])}`}
+                </span>
+                {onClearAppointmentDateFilter && (
+                  <button
+                    type="button"
+                    onClick={onClearAppointmentDateFilter}
+                    aria-label="Limpiar filtro de calendario"
+                    title="Limpiar filtro de calendario"
+                    className="ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-amber-100 text-amber-900 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overscroll-x-contain pb-0.5 sm:pb-0 sm:flex-wrap sm:overflow-visible max-w-full">
             {activeFilterPills.map((pill) => {
               const active = activeFilter === pill.key;
@@ -3105,13 +3242,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   type="button"
                   onClick={() => onFilterChange(pill.key)}
                   data-preserve-surface={active ? 'true' : undefined}
-                  className={`inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap min-h-[32px] sm:min-h-[34px] rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap min-h-[32px] sm:min-h-[34px] rounded-full px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition-all cursor-pointer touch-manipulation ${
                     active
                       ? roleTheme.activePillClass
                       : 'dsb-glass-subtle text-[#594133] hover:bg-white/85'
                   }`}
                 >
                   {pill.key === 'vip' && <FireVipIcon className="h-3.5 w-3.5 shrink-0" />}
+                  {pill.key === 'priority_1' && <Flame className="h-3.5 w-3.5 shrink-0" />}
+                  {pill.key === 'priority_2' && <Flag className="h-3.5 w-3.5 shrink-0" />}
                   <span>{pill.label}</span>
                   {isVendedor && (
                     <span
@@ -3148,8 +3287,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         <div
           className={
             viewMode === 'compact'
-              ? 'mt-2.5 sm:mt-3.5 space-y-2 sm:space-y-2.5'
-              : 'mt-2.5 sm:mt-4 space-y-2 sm:space-y-3'
+              ? 'mt-2 sm:mt-3.5 space-y-1.5 sm:space-y-2.5'
+              : 'mt-2 sm:mt-4 space-y-2 sm:space-y-3'
           }
         >
           {filteredLeads.length === 0 ? (
@@ -3171,7 +3310,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               </p>
             </div>
           ) : (
-            paginatedLeads.map((lead) => {
+            displayedLeads.map((lead) => {
               const displayGifts = resolveLeadDisplayGifts(lead, gifts);
               const matchedGift = displayGifts[0] || gifts.find((g) => g.id === lead.giftId);
               const referralSource = resolveLeadReferral(lead);
@@ -3211,6 +3350,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const isOrderVerified = lead.orderVerificationStatus === 'verified';
               const isOrderPendingVerify = hasOrder && !isOrderVerified;
               const isFinalStage = hasOrder;
+              const canMarkNotInterested =
+                (isVendedor || isDistribuidor || isLiderRank || isAiManager) &&
+                lead.callOutcome !== 'not_interested' &&
+                (!isVendedor || !(Boolean(lead.sellerLocked) && hasOrder));
               const hasStatusLock =
                 Boolean(lead.sellerLocked) || hasAssignedCategory || promoInvalidated;
               const isUpdatingStatusThis = updatingStatusLeadId === lead.id;
@@ -3289,7 +3432,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                               ? 'default'
                               : 'pending'
                     }
-                    className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
+                    className={`dsb-mobile-card-item relative overflow-hidden min-w-0 max-w-full rounded-[15px] sm:rounded-2xl border p-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md transition-all duration-150 ${
                       isNotInterested
                         ? 'border-rose-300/80 bg-rose-50/70'
                         : isReposo
@@ -3911,6 +4054,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         )}
 
                         <div className="inline-flex flex-wrap items-center gap-1 sm:gap-1.5 ml-auto md:ml-0 shrink-0 max-w-full">
+                          {canMarkNotInterested && (
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              onClick={() => openNotInterestedModal(lead)}
+                              title="Marcar prospecto como No interesado"
+                              aria-label={`Marcar a ${lead.name} como No interesado`}
+                              className="inline-flex min-h-[34px] sm:min-h-[32px] items-center justify-center gap-1 rounded-xl border border-rose-300/80 bg-rose-50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer touch-manipulation disabled:opacity-55 shrink-0"
+                            >
+                              <UserX className="h-3.5 w-3.5 shrink-0" />
+                              <span>No interesado</span>
+                            </button>
+                          )}
+
                           {canEditLead(lead) && (
                             <button
                               type="button"
@@ -4043,7 +4200,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             ? 'default'
                             : 'pending'
                   }
-                  className={`relative overflow-hidden min-w-0 max-w-full rounded-[16px] sm:rounded-2xl border p-2.5 sm:p-4 backdrop-blur-md transition-all duration-200 ${
+                  className={`dsb-mobile-card-item relative overflow-hidden min-w-0 max-w-full rounded-[15px] sm:rounded-2xl border p-2 sm:p-4 backdrop-blur-md transition-all duration-200 ${
                     isNotInterested
                       ? 'border-rose-300/80 bg-rose-50/70'
                       : isReposo
@@ -4391,6 +4548,20 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                             >
                               <StickyNote className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                               <span>{lead.notes ? 'Editar/Ver nota' : 'Nota'}</span>
+                            </button>
+                          )}
+
+                          {canMarkNotInterested && (
+                            <button
+                              type="button"
+                              disabled={isUpdatingStatusThis}
+                              onClick={() => openNotInterestedModal(lead)}
+                              title="Marcar prospecto como No interesado"
+                              aria-label={`Marcar a ${lead.name} como No interesado`}
+                              className="inline-flex min-h-[36px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-rose-300/80 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer touch-manipulation disabled:opacity-55"
+                            >
+                              <UserX className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
+                              <span>No interesado</span>
                             </button>
                           )}
 
@@ -4840,50 +5011,29 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           )}
         </div>
 
-        {/* Pagination Bar */}
+        {/* Progressive Pagination Footer */}
         {filteredLeads.length > 0 && (
-          <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#594133]">
-              <span className="font-semibold tabular-nums">
-                Mostrando {pageStartIndex + 1}–{Math.min(pageStartIndex + pageSize, filteredLeads.length)} de{' '}
-                {filteredLeads.length}
-              </span>
-              <span className="text-[#C8B29A]">·</span>
-              <div className="inline-flex items-center gap-1.5 font-semibold">
-                <span>Por página:</span>
-                <DsbSelect
-                  value={String(pageSize)}
-                  onChange={(val) => setPageSize(Number(val) as 10 | 20 | 50)}
-                  options={pageSizeSelectOptions}
-                  ariaLabel="Prospectos por página"
-                  size="sm"
-                  className="w-[70px] sm:w-[74px]"
-                />
-              </div>
-            </div>
+          <div className="mt-2.5 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-[#594133] tabular-nums">
+              Mostrando {displayedLeads.length} de {filteredLeads.length}{' '}
+              {filteredLeads.length === 1 ? 'prospecto' : 'prospectos'}
+            </span>
 
-            {totalPages > 1 && (
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
+            {remainingLeadsCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  onClick={() => setVisibleLimit((prev) => prev + 20)}
+                  className="inline-flex min-h-[36px] sm:min-h-[38px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#DFCBB3] bg-white/85 hover:bg-white px-3.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-[#22150E] transition-colors cursor-pointer touch-manipulation tabular-nums"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  <span>Anterior</span>
+                  <span>Mostrar 20 más (quedan {remainingLeadsCount})</span>
                 </button>
-                <span className="px-2 text-[11px] sm:text-xs font-bold text-[#22150E] tabular-nums whitespace-nowrap">
-                  Página {safePage} de {totalPages}
-                </span>
                 <button
                   type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB3] bg-white/80 hover:bg-white px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-[#594133] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  onClick={() => setVisibleLimit(filteredLeads.length)}
+                  className="inline-flex min-h-[36px] sm:min-h-[38px] items-center justify-center rounded-xl px-2.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-[#8B0018] hover:underline transition-colors cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  <span>Siguiente</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  Ver todos
                 </button>
               </div>
             )}
@@ -7572,6 +7722,199 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                     >
                       <Check className="h-3.5 w-3.5 shrink-0" />
                       <span>{editSubmitting ? 'Guardando...' : 'Guardar cambios'}</span>
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.querySelector('.dsb-theme-root') ?? document.body
+        )}
+
+      {/* Portaled "No interesado" Reason Modal (Vendedor, Distribuidor, Propietario & AI Manager) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {notInterestedModalLead && (
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="prospects-not-interested-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={closeNotInterestedModal}
+                className="fixed inset-0 z-[9565] flex items-center justify-center bg-[#1c1009]/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain"
+              >
+                <motion.form
+                  initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleConfirmNotInterested}
+                  className="dsb-glass-strong relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[22px] sm:rounded-[26px] border border-rose-400/55 p-4 sm:p-6 shadow-2xl space-y-4"
+                >
+                  <div
+                    aria-hidden="true"
+                    data-preserve-surface="true"
+                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 bg-gradient-to-r from-rose-600 via-red-500 to-rose-700"
+                  />
+
+                  <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <span
+                        data-preserve-surface="true"
+                        className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-rose-600 to-red-700 text-white shadow-sm"
+                      >
+                        <UserX className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">
+                          {isVendedor
+                            ? 'Descarte de Vendedor · Revisión de Liderazgo'
+                            : 'Descarte de Prospecto'}
+                        </span>
+                        <h3
+                          id="prospects-not-interested-title"
+                          className="font-serif text-base sm:text-xl font-bold text-[#22150E] leading-snug"
+                        >
+                          Marcar como No interesado
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={notInterestedSubmitting}
+                      onClick={closeNotInterestedModal}
+                      aria-label="Cerrar modal"
+                      className="flex min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] shrink-0 items-center justify-center rounded-full text-[#7B5D4A] hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-rose-300/75 bg-rose-50/80 px-3.5 py-2.5 text-xs space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="shrink-0 text-rose-800">Prospecto:</span>
+                      <strong className="text-[#22150E] text-right min-w-0 break-words">
+                        {notInterestedModalLead.name}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-rose-800">Teléfono:</span>
+                      <span className="font-mono font-bold text-[#22150E]">
+                        {notInterestedModalLead.phone || 'Sin teléfono'}
+                      </span>
+                    </div>
+                    {notInterestedModalLead.claimCode && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="shrink-0 text-rose-800">Orden:</span>
+                        <span className="font-mono font-bold text-rose-800">
+                          {notInterestedModalLead.claimCode}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {isVendedor && (
+                    <div
+                      role="note"
+                      className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50/85 px-3 py-2.5 text-[11.5px] font-semibold text-amber-950 leading-relaxed"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-[#B84A27] mt-0.5" />
+                      <span className="min-w-0 break-words">
+                        Una vez marcado como No interesado, este prospecto saldrá de tu panel y solo
+                        tu Distribuidor, Propietario o AI Manager podrán cambiarlo o eliminarlo.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-[#594133]">
+                      Motivos rápidos (1 toque):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {NOT_INTERESTED_QUICK_CHIPS.map((chip) => {
+                        const selected = notInterestedReason.trim() === chip;
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={notInterestedSubmitting}
+                            data-preserve-surface={selected ? 'true' : undefined}
+                            onClick={() => {
+                              setNotInterestedReason(chip);
+                              setNotInterestedError(null);
+                            }}
+                            className={`min-h-[32px] rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer touch-manipulation disabled:opacity-50 ${
+                              selected
+                                ? 'border-rose-500 bg-rose-600 text-white shadow-2xs'
+                                : 'border-rose-300/80 bg-white/85 text-rose-800 hover:bg-rose-50'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="prospects-not-interested-reason"
+                        className="text-xs font-bold text-[#22150E]"
+                      >
+                        Motivo obligatorio *
+                      </label>
+                      <span className="text-[10.5px] font-semibold text-[#7B5D4A] tabular-nums">
+                        {notInterestedReason.trim().length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id="prospects-not-interested-reason"
+                      rows={3}
+                      maxLength={500}
+                      disabled={notInterestedSubmitting}
+                      value={notInterestedReason}
+                      onChange={(e) => {
+                        setNotInterestedReason(e.target.value);
+                        if (notInterestedError) setNotInterestedError(null);
+                      }}
+                      placeholder="Explica brevemente por qué el prospecto no está interesado (mínimo 3 caracteres)..."
+                      className="w-full rounded-xl border border-rose-300/80 bg-white/90 px-3.5 py-2 text-base sm:text-xs text-[#22150E] placeholder:text-[#8A6D5B] focus:border-rose-500 focus:bg-white focus:outline-none resize-none transition-colors"
+                    />
+                  </div>
+
+                  {notInterestedError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                      <span className="min-w-0 break-words">{notInterestedError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={notInterestedSubmitting}
+                      onClick={closeNotInterestedModal}
+                      className="min-h-[42px] w-full sm:w-auto rounded-full border border-[#DFCBB3] px-4 py-2 text-xs font-semibold text-[#594133] hover:bg-[#FAF3E8] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={notInterestedSubmitting || notInterestedReason.trim().length < 3}
+                      data-preserve-surface="true"
+                      className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-rose-600 to-red-700 hover:brightness-110 px-5 py-2 text-xs font-bold text-white shadow-md transition-all cursor-pointer touch-manipulation disabled:opacity-50"
+                    >
+                      <UserX className="h-4 w-4 shrink-0" />
+                      <span>
+                        {notInterestedSubmitting ? 'Guardando...' : 'Confirmar No interesado'}
+                      </span>
                     </button>
                   </div>
                 </motion.form>

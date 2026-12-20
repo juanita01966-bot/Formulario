@@ -1,19 +1,23 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Briefcase,
   Calendar,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Flame,
   Package,
   PauseCircle,
   ReceiptText,
   RotateCcw,
+  Target,
   TrendingUp,
   Users,
 } from 'lucide-react';
 import type { Lead, UserRole } from '../../types/app';
+import { getTodayYmd } from './appointmentStatus';
 import { getRoleTheme } from './roleTheme';
 
 export type KpiFilterKey =
@@ -32,7 +36,9 @@ export type KpiFilterKey =
   | 'demo'
   | 'orden'
   | 'ambas'
-  | 'pending_verify';
+  | 'pending_verify'
+  | 'priority_1'
+  | 'priority_2';
 
 interface KpiGridProps {
   leads: Lead[];
@@ -43,6 +49,79 @@ interface KpiGridProps {
   resetSuccessMessage?: string | null;
   title?: string;
   userRole?: UserRole;
+}
+
+const SPANISH_MONTHS_LONG = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+] as const;
+
+const SPANISH_MONTHS_SHORT = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+] as const;
+
+function toBogotaYearMonth(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Pure YYYY-MM-DD calendar date (e.g. appointmentDate)
+  const ymdMatch = /^(\d{4})-(\d{2})-\d{2}$/.exec(trimmed);
+  if (ymdMatch) {
+    return `${ymdMatch[1]}-${ymdMatch[2]}`;
+  }
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    const prefixMatch = /^(\d{4})-(\d{2})/.exec(trimmed);
+    return prefixMatch ? `${prefixMatch[1]}-${prefixMatch[2]}` : null;
+  }
+  return getTodayYmd(date).slice(0, 7);
+}
+
+function formatYearMonthSpanish(ym: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!match) return ym;
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const monthName = SPANISH_MONTHS_LONG[monthIdx] ?? match[2];
+  return `${monthName} ${year}`;
+}
+
+function formatMonthShortSpanish(ym: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!match) return ym;
+  const monthIdx = Number(match[2]) - 1;
+  return SPANISH_MONTHS_SHORT[monthIdx] ?? match[2];
+}
+
+interface MonthlyFinanceRow {
+  monthKey: string;
+  label: string;
+  ordersCount: number;
+  ordersWithAmountCount: number;
+  demosCount: number;
+  volume: number;
+  avgTicket: number;
 }
 
 function AnimatedNumber({ value, prefix = '' }: { value: number; prefix?: string }) {
@@ -94,6 +173,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
 }) => {
   const theme = getRoleTheme(userRole);
   const prefersReducedMotion = useReducedMotion();
+  const [monthlyOpen, setMonthlyOpen] = useState(false);
 
   const handleCardPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'touch') return;
@@ -152,6 +232,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const ordenesPct = pct(ordenesCount, totalLeads);
   const reposoPct = pct(reposoCount, totalLeads);
   const priority1Pct = pct(priority1Leads, totalLeads);
+  const priority2Pct = pct(priority2Leads, totalLeads);
 
   const orderAmounts = ordenesLeads
     .map((l) => l.orderAmount)
@@ -159,6 +240,83 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   const totalVolume = orderAmounts.reduce((acc, cur) => acc + cur, 0);
   const avgTicket =
     orderAmounts.length > 0 ? Math.round(totalVolume / orderAmounts.length) : 0;
+
+  const currentMonthKey = useMemo(() => getTodayYmd().slice(0, 7), []);
+  const currentMonthShortLabel = useMemo(
+    () => formatMonthShortSpanish(currentMonthKey),
+    [currentMonthKey]
+  );
+
+  const { monthlyBreakdown, currentMonthSummary, maxMonthVolume } = useMemo(() => {
+    const map = new Map<
+      string,
+      { ordersCount: number; ordersWithAmountCount: number; demosCount: number; volume: number }
+    >();
+
+    const ensureBucket = (ym: string) => {
+      let bucket = map.get(ym);
+      if (!bucket) {
+        bucket = { ordersCount: 0, ordersWithAmountCount: 0, demosCount: 0, volume: 0 };
+        map.set(ym, bucket);
+      }
+      return bucket;
+    };
+
+    for (const lead of ordenesLeads) {
+      const ym =
+        toBogotaYearMonth(lead.orderVerifiedAt) ??
+        toBogotaYearMonth(lead.sellerConfirmedAt) ??
+        toBogotaYearMonth(lead.appointmentDate) ??
+        toBogotaYearMonth(lead.createdAt) ??
+        currentMonthKey;
+      const bucket = ensureBucket(ym);
+      bucket.ordersCount += 1;
+      if (typeof lead.orderAmount === 'number' && Number.isFinite(lead.orderAmount) && lead.orderAmount > 0) {
+        bucket.ordersWithAmountCount += 1;
+        bucket.volume += lead.orderAmount;
+      }
+    }
+
+    for (const lead of leads) {
+      const isDemo = Boolean(lead.hasDemo) || lead.category === 'demo' || lead.category === 'ambas';
+      if (!isDemo) continue;
+      const ym =
+        toBogotaYearMonth(lead.sellerConfirmedAt) ??
+        toBogotaYearMonth(lead.appointmentDate) ??
+        toBogotaYearMonth(lead.createdAt) ??
+        currentMonthKey;
+      const bucket = ensureBucket(ym);
+      bucket.demosCount += 1;
+    }
+
+    const rows: MonthlyFinanceRow[] = Array.from(map.entries())
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([monthKey, data]) => ({
+        monthKey,
+        label: formatYearMonthSpanish(monthKey),
+        ordersCount: data.ordersCount,
+        ordersWithAmountCount: data.ordersWithAmountCount,
+        demosCount: data.demosCount,
+        volume: data.volume,
+        avgTicket:
+          data.ordersWithAmountCount > 0
+            ? Math.round(data.volume / data.ordersWithAmountCount)
+            : 0,
+      }));
+
+    const curr = map.get(currentMonthKey);
+    const maxVol = rows.reduce((max, row) => Math.max(max, row.volume), 0);
+
+    return {
+      monthlyBreakdown: rows,
+      currentMonthSummary: {
+        volume: curr?.volume ?? 0,
+        ordersCount: curr?.ordersCount ?? 0,
+        demosCount: curr?.demosCount ?? 0,
+      },
+      maxMonthVolume: Math.max(1, maxVol),
+    };
+  }, [ordenesLeads, leads, currentMonthKey]);
 
   const cards = [
     {
@@ -379,14 +537,14 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
         })}
       </div>
 
-      {/* Executive Ticket Promedio + Live Funnel Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-12 gap-2 sm:gap-3.5">
+      {/* Executive Financial Volume + Monthly Breakdown & Interactive Priority 1 / 2 Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-3.5">
         <motion.div
           data-preserve-surface="true"
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: prefersReducedMotion ? 0 : 0.16, duration: 0.35 }}
-          className="lg:col-span-7 relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 rounded-[16px] sm:rounded-[22px] p-2.5 sm:px-4 sm:py-3.5 text-[#F5F2EB] border"
+          className="lg:col-span-7 relative overflow-hidden flex flex-col justify-between gap-2 sm:gap-2.5 rounded-[16px] sm:rounded-[22px] p-3 sm:px-4 sm:py-3.5 text-[#F5F2EB] border min-w-0"
           style={{
             background: theme.heroGradient,
             borderColor: isVendedor ? 'rgba(200, 168, 91, 0.42)' : 'rgba(226, 194, 117, 0.28)',
@@ -407,48 +565,204 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
             className="pointer-events-none hidden sm:block absolute -right-10 -bottom-10 h-32 w-32 rounded-full blur-2xl"
             style={{ backgroundColor: isVendedor ? 'rgba(200, 168, 91, 0.20)' : 'rgba(226, 194, 117, 0.13)' }}
           />
-          <div className="relative z-10 flex items-center gap-1.5 sm:gap-3 min-w-0">
-            <span
-              className="flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-white/[0.09] backdrop-blur-md border"
-              style={{
-                borderColor: isVendedor ? 'rgba(200, 168, 91, 0.44)' : 'rgba(226, 194, 117, 0.30)',
-                color: heroHighlightColor,
-              }}
+
+          {/* Top Bar: Title + Collapsible "Por mes" Toggle */}
+          <div className="relative z-10 flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-white/[0.09] backdrop-blur-md border"
+                style={{
+                  borderColor: isVendedor ? 'rgba(200, 168, 91, 0.44)' : 'rgba(226, 194, 117, 0.30)',
+                  color: heroHighlightColor,
+                }}
+              >
+                <ReceiptText className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-[#F5F2EB] tracking-wide leading-tight truncate">
+                  Volumen Financiero
+                </p>
+                <p className={`text-[10px] sm:text-[11px] leading-tight truncate ${heroSubColor}`}>
+                  {orderAmounts.length > 0
+                    ? `${ordenesCount} ${ordenesCount === 1 ? 'orden cerrada' : 'órdenes cerradas'}`
+                    : ordenesCount > 0
+                      ? `${ordenesCount} ${ordenesCount === 1 ? 'orden sin monto' : 'órdenes sin monto'}`
+                      : 'Sin órdenes cerradas aún'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMonthlyOpen((prev) => !prev)}
+              aria-expanded={monthlyOpen}
+              className="inline-flex min-h-[28px] sm:min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-white/25 bg-white/[0.10] px-2.5 py-1 text-[11px] font-bold text-[#F5F2EB] hover:bg-white/[0.18] transition-colors cursor-pointer"
             >
-              <ReceiptText className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[10.5px] sm:text-sm font-semibold text-[#F5F2EB] tracking-wide leading-tight truncate">
-                Ticket promedio
+              <span>Por mes</span>
+              {monthlyBreakdown.length > 0 && (
+                <span className="rounded-full bg-white/15 px-1.5 py-[1px] font-mono text-[9.5px] tabular-nums">
+                  {monthlyBreakdown.length}
+                </span>
+              )}
+              {monthlyOpen ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              )}
+            </button>
+          </div>
+
+          {/* 3-Column Always-Visible Financial Strip (360px Mobile + Desktop Safe) */}
+          <div className="relative z-10 grid grid-cols-3 gap-1.5 sm:gap-2.5 min-w-0">
+            {/* 1. Volumen Total */}
+            <div className="min-w-0 rounded-xl border border-white/15 bg-black/20 px-2 py-1.5 sm:px-3 sm:py-2">
+              <p className={`text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider truncate ${heroSubColor}`}>
+                Volumen Total
               </p>
-              <p className={`hidden sm:block text-xs leading-snug break-words ${heroSubColor}`}>
-                {orderAmounts.length > 0
-                  ? `${orderAmounts.length} ${orderAmounts.length === 1 ? 'orden con monto' : 'órdenes con monto'} · Total $${totalVolume.toLocaleString('en-US')}`
-                  : ordenesCount > 0
-                    ? `${ordenesCount} ${ordenesCount === 1 ? 'orden sin monto registrado' : 'órdenes sin monto registrado'}`
-                    : 'Sin órdenes cerradas aún'}
+              <div
+                className="mt-0.5 text-sm min-[400px]:text-base sm:text-xl font-extrabold tracking-tight leading-tight tabular-nums truncate"
+                style={{ color: heroHighlightColor }}
+              >
+                <AnimatedNumber value={totalVolume} prefix="$" />
+              </div>
+              <p className={`mt-0.5 text-[9.5px] sm:text-[10.5px] leading-tight truncate ${heroSubColor}`}>
+                {ordenesCount} {ordenesCount === 1 ? 'orden' : 'órdenes'}
+              </p>
+            </div>
+
+            {/* 2. Ticket Promedio */}
+            <div className="min-w-0 rounded-xl border border-white/12 bg-white/[0.06] px-2 py-1.5 sm:px-3 sm:py-2">
+              <p className={`text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider truncate ${heroSubColor}`}>
+                <span className="sm:hidden">Ticket Prom.</span>
+                <span className="hidden sm:inline">Ticket Promedio</span>
+              </p>
+              <div className="mt-0.5 text-sm min-[400px]:text-base sm:text-xl font-extrabold tracking-tight leading-tight text-[#FFFDF7] tabular-nums truncate">
+                <AnimatedNumber value={avgTicket} prefix="$" />
+              </div>
+              <p className={`mt-0.5 text-[9.5px] sm:text-[10.5px] leading-tight truncate ${heroSubColor}`}>
+                {orderAmounts.length > 0 ? `${orderAmounts.length} c/monto` : 'Sin monto'}
+              </p>
+            </div>
+
+            {/* 3. Mes Actual */}
+            <div className="min-w-0 rounded-xl border border-emerald-300/20 bg-emerald-500/[0.10] px-2 py-1.5 sm:px-3 sm:py-2">
+              <p className={`text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider truncate ${heroSubColor}`}>
+                Mes actual
+              </p>
+              <div className="mt-0.5 text-sm min-[400px]:text-base sm:text-xl font-extrabold tracking-tight leading-tight text-emerald-200 tabular-nums truncate">
+                <AnimatedNumber value={currentMonthSummary.volume} prefix="$" />
+              </div>
+              <p className={`mt-0.5 text-[9.5px] sm:text-[10.5px] leading-tight truncate ${heroSubColor}`}>
+                {currentMonthShortLabel} · {currentMonthSummary.ordersCount}{' '}
+                {currentMonthSummary.ordersCount === 1 ? 'ord.' : 'órd.'}
               </p>
             </div>
           </div>
-          <div
-            className="relative z-10 shrink-0 text-lg sm:text-[26px] font-extrabold sm:font-bold tracking-tight leading-none tabular-nums"
-            style={{ color: heroHighlightColor }}
-          >
-            <AnimatedNumber value={avgTicket} prefix="$" />
-          </div>
+
+          {/* Collapsible Inline Desglose Mensual */}
+          <AnimatePresence initial={false}>
+            {monthlyOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: prefersReducedMotion ? 0.01 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="relative z-10 overflow-hidden"
+              >
+                <div className="mt-0.5 pt-2.5 border-t border-white/15 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#E9CE8A]/90">
+                    <span>Desglose Mensual</span>
+                    <span className="font-mono font-semibold text-[#F5F2EB]/65">
+                      {monthlyBreakdown.length}{' '}
+                      {monthlyBreakdown.length === 1 ? 'mes' : 'meses'}
+                    </span>
+                  </div>
+
+                  {monthlyBreakdown.length === 0 ? (
+                    <p className={`text-xs py-1 ${heroSubColor}`}>
+                      Aún no hay órdenes ni demos registradas para agrupar por mes.
+                    </p>
+                  ) : (
+                    <div className="max-h-[240px] overflow-y-auto pr-0.5 space-y-2">
+                      {monthlyBreakdown.map((row) => {
+                        const isCurrentMonth = row.monthKey === currentMonthKey;
+                        const barWidthPct =
+                          row.volume > 0
+                            ? Math.min(100, Math.max(8, Math.round((row.volume / maxMonthVolume) * 100)))
+                            : 0;
+                        return (
+                          <div
+                            key={row.monthKey}
+                            className="rounded-xl border border-white/12 bg-black/20 px-2.5 py-2 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-bold text-[#FFFDF7] truncate">
+                                  {row.label}
+                                </span>
+                                {isCurrentMonth && (
+                                  <span className="shrink-0 rounded-full bg-emerald-400/20 border border-emerald-300/35 px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-emerald-200">
+                                    Actual
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className="shrink-0 font-mono text-xs sm:text-sm font-extrabold tabular-nums"
+                                style={{ color: heroHighlightColor }}
+                              >
+                                ${row.volume.toLocaleString('en-US')}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] text-[#F5F2EB]/80 tabular-nums">
+                              <span>
+                                {row.ordersCount}{' '}
+                                {row.ordersCount === 1 ? 'orden' : 'órdenes'}
+                                {row.demosCount > 0
+                                  ? ` · ${row.demosCount} ${row.demosCount === 1 ? 'demo' : 'demos'}`
+                                  : ''}
+                              </span>
+                              <span>
+                                Ticket prom.{' '}
+                                <strong className="text-[#FFFDF7]">
+                                  ${row.avgTicket.toLocaleString('en-US')}
+                                </strong>
+                              </span>
+                            </div>
+
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-[#E2C275] via-[#68AB8E] to-[#34D399] transition-all duration-300"
+                                style={{ width: `${barWidthPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
 
-        {/* Priority 1 Hot Prospects Spotlight Card */}
+        {/* Interactive Priority 1 & Priority 2 Filter Card */}
         <motion.div
           onPointerMove={handleCardPointerMove}
           onPointerLeave={handleCardPointerLeave}
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: prefersReducedMotion ? 0 : 0.2, duration: 0.35 }}
-          whileHover={prefersReducedMotion ? undefined : { y: -2, scale: 1.005 }}
-          className="group relative overflow-hidden lg:col-span-5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 rounded-[16px] sm:rounded-[22px] dsb-glass border p-2.5 sm:px-4 sm:py-3.5 text-left transition-all hover:border-orange-300/60"
+          className="relative overflow-hidden lg:col-span-5 flex flex-col justify-between gap-2 rounded-[16px] sm:rounded-[22px] dsb-glass border p-2.5 sm:px-3.5 sm:py-3.5 text-left min-w-0"
           style={{
             ['--spot-color' as string]: theme.spotlightRgba,
+            borderColor:
+              activeFilter === 'priority_1'
+                ? 'rgba(234, 88, 12, 0.55)'
+                : activeFilter === 'priority_2'
+                  ? 'rgba(2, 132, 199, 0.55)'
+                  : undefined,
           }}
         >
           <span
@@ -460,33 +774,163 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
                 'radial-gradient(300px circle at var(--spot-x, 50%) var(--spot-y, 50%), var(--spot-color), transparent 70%)',
             }}
           />
-          <div className="relative z-10 flex items-center gap-1.5 sm:gap-3 min-w-0">
-            <span
-              data-dsb-icon-tile="orange"
-              className="flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-orange-100/90 to-amber-100/90 text-orange-700 border border-orange-200/80 shadow-xs group-hover:scale-105 transition-transform"
-            >
-              <Flame className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
+
+          <div className="relative z-10 flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.09em] text-slate-600 truncate">
+              Prioridad de Prospectos
             </span>
-            <div className="min-w-0">
-              <p className="text-[10.5px] sm:text-sm font-bold text-slate-900 leading-tight truncate">
-                <span className="sm:hidden">Prioridad 1</span>
-                <span className="hidden sm:inline">Prospectos Prioridad 1 (Calientes)</span>
-              </p>
-              <p className="hidden sm:block text-xs text-slate-600 leading-snug break-words">
-                {priority1Pct}% del total
-                {priority2Leads > 0
-                  ? ` · ${priority2Leads} en Prioridad 2`
-                  : ' · Seguimiento prioritario'}
-              </p>
-            </div>
+            {activeFilter === 'priority_1' || activeFilter === 'priority_2' ? (
+              <button
+                type="button"
+                onClick={() => onSelectFilter('all')}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-opacity hover:opacity-80 ${theme.badgeClass}`}
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                Ver todos
+              </button>
+            ) : (
+              <span className="text-[10px] font-semibold text-slate-500 shrink-0">
+                Toca para filtrar
+              </span>
+            )}
           </div>
-          <div className="relative z-10 flex items-baseline justify-between gap-1.5 w-full sm:w-auto sm:block sm:text-right shrink-0">
-            <span className="text-lg sm:text-2xl font-extrabold sm:font-bold text-orange-700 leading-none tabular-nums">
-              <AnimatedNumber value={priority1Leads} />
-            </span>
-            <span className="text-[9px] sm:block sm:text-[10px] font-semibold uppercase tracking-wider text-orange-700 tabular-nums">
-              {priority1Pct}% calientes
-            </span>
+
+          <div className="relative z-10 grid grid-cols-2 gap-2 flex-1 min-w-0">
+            {/* Button 1: Prioridad 1 (Calientes) */}
+            <button
+              type="button"
+              onClick={() =>
+                onSelectFilter(activeFilter === 'priority_1' ? 'all' : 'priority_1')
+              }
+              aria-pressed={activeFilter === 'priority_1'}
+              data-preserve-surface={activeFilter === 'priority_1' ? 'true' : undefined}
+              className={`group/p1 relative flex flex-col justify-between gap-1.5 rounded-xl sm:rounded-2xl border p-2.5 sm:p-3 text-left transition-all cursor-pointer active:scale-[0.98] min-w-0 ${
+                activeFilter === 'priority_1'
+                  ? 'bg-gradient-to-br from-[#9A3412] via-[#C2410C] to-[#D97706] text-white border-[#FDBA74]/85 ring-2 ring-amber-400/75 shadow-[0_10px_22px_-8px_rgba(234,88,12,0.58)]'
+                  : 'bg-white/60 border-orange-200/80 hover:bg-white/90 hover:border-orange-300/90 text-slate-900 shadow-2xs'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <span
+                  data-dsb-icon-tile={activeFilter === 'priority_1' ? undefined : 'orange'}
+                  className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border transition-transform group-hover/p1:scale-105 ${
+                    activeFilter === 'priority_1'
+                      ? 'bg-white/20 text-white border-white/35'
+                      : 'bg-gradient-to-br from-orange-100/90 to-amber-100/90 text-orange-700 border-orange-200/80'
+                  }`}
+                >
+                  <Flame className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold tabular-nums shrink-0 ${
+                    activeFilter === 'priority_1'
+                      ? 'bg-white/20 text-white border border-white/35'
+                      : 'bg-orange-100/90 text-orange-800 border border-orange-200/80'
+                  }`}
+                >
+                  {priority1Pct}%
+                </span>
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span
+                    className={`text-lg sm:text-2xl font-extrabold leading-none tabular-nums ${
+                      activeFilter === 'priority_1' ? 'text-white' : 'text-orange-700'
+                    }`}
+                  >
+                    <AnimatedNumber value={priority1Leads} />
+                  </span>
+                  {activeFilter === 'priority_1' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-amber-100">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 text-[11px] sm:text-xs font-bold leading-tight truncate ${
+                    activeFilter === 'priority_1' ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  Prioridad 1
+                </p>
+                <p
+                  className={`text-[10px] font-semibold leading-tight truncate ${
+                    activeFilter === 'priority_1' ? 'text-amber-100/90' : 'text-slate-600'
+                  }`}
+                >
+                  Calientes
+                </p>
+              </div>
+            </button>
+
+            {/* Button 2: Prioridad 2 (Estándar) */}
+            <button
+              type="button"
+              onClick={() =>
+                onSelectFilter(activeFilter === 'priority_2' ? 'all' : 'priority_2')
+              }
+              aria-pressed={activeFilter === 'priority_2'}
+              data-preserve-surface={activeFilter === 'priority_2' ? 'true' : undefined}
+              className={`group/p2 relative flex flex-col justify-between gap-1.5 rounded-xl sm:rounded-2xl border p-2.5 sm:p-3 text-left transition-all cursor-pointer active:scale-[0.98] min-w-0 ${
+                activeFilter === 'priority_2'
+                  ? 'bg-gradient-to-br from-[#075985] via-[#0284C7] to-[#0891B2] text-white border-[#7DD3FC]/85 ring-2 ring-sky-400/75 shadow-[0_10px_22px_-8px_rgba(2,132,199,0.58)]'
+                  : 'bg-white/60 border-sky-200/80 hover:bg-white/90 hover:border-sky-300/90 text-slate-900 shadow-2xs'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <span
+                  data-dsb-icon-tile={activeFilter === 'priority_2' ? undefined : 'sky'}
+                  className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border transition-transform group-hover/p2:scale-105 ${
+                    activeFilter === 'priority_2'
+                      ? 'bg-white/20 text-white border-white/35'
+                      : 'bg-gradient-to-br from-sky-100/90 to-cyan-100/90 text-sky-700 border-sky-200/80'
+                  }`}
+                >
+                  <Target className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold tabular-nums shrink-0 ${
+                    activeFilter === 'priority_2'
+                      ? 'bg-white/20 text-white border border-white/35'
+                      : 'bg-sky-100/90 text-sky-800 border border-sky-200/80'
+                  }`}
+                >
+                  {priority2Pct}%
+                </span>
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span
+                    className={`text-lg sm:text-2xl font-extrabold leading-none tabular-nums ${
+                      activeFilter === 'priority_2' ? 'text-white' : 'text-sky-700'
+                    }`}
+                  >
+                    <AnimatedNumber value={priority2Leads} />
+                  </span>
+                  {activeFilter === 'priority_2' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-sky-100">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 text-[11px] sm:text-xs font-bold leading-tight truncate ${
+                    activeFilter === 'priority_2' ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  Prioridad 2
+                </p>
+                <p
+                  className={`text-[10px] font-semibold leading-tight truncate ${
+                    activeFilter === 'priority_2' ? 'text-sky-100/90' : 'text-slate-600'
+                  }`}
+                >
+                  Estándar
+                </p>
+              </div>
+            </button>
           </div>
         </motion.div>
       </div>

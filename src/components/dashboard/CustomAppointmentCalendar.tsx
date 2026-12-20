@@ -24,6 +24,7 @@ import {
 } from '../../shared/qualificationCatalog';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
+import { getTodayYmd } from './appointmentStatus';
 import { getRoleTheme } from './roleTheme';
 
 export interface CustomAppointmentCalendarProps {
@@ -31,12 +32,15 @@ export interface CustomAppointmentCalendarProps {
   userRole?: UserRole;
   selectedDate: string | null; // 'YYYY-MM-DD'
   onSelectDate: (date: string | null) => void;
+  selectedDates?: string[];
+  onSelectDates?: (dates: string[]) => void;
   selectedSlot?: TimeSlot | null;
   onSelectSlot?: (slot: TimeSlot | null) => void;
   selectedTime?: string | null; // 'HH:MM' 24h
   onSelectTime?: (time: string | null) => void;
   preferredSlot?: TimeSlot | null;
   appointmentCountsByDate?: Record<string, number>;
+  expiredCountsByDate?: Record<string, number>;
   compact?: boolean;
   title?: string;
 }
@@ -112,6 +116,21 @@ const WEEKDAYS_FULL = [
   'Domingo',
 ] as const;
 
+const SPANISH_MONTHS_SHORT = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+] as const;
+
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
@@ -120,15 +139,18 @@ function toDateKey(year: number, monthIndex: number, day: number): string {
   return `${year}-${pad2(monthIndex + 1)}-${pad2(day)}`;
 }
 
-function getTodayDateKey(): string {
-  const now = new Date();
-  return toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+function addDaysToDateKey(baseDateKey: string, daysOffset: number): string {
+  const parsed = parseDateKey(baseDateKey);
+  if (!parsed) return baseDateKey;
+  const d = new Date(parsed.year, parsed.month, parsed.day + daysOffset);
+  return toDateKey(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-function getOffsetDateKey(daysOffset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  return toDateKey(d.getFullYear(), d.getMonth(), d.getDate());
+function formatShortChipDate(dateKey: string, todayKey: string): string {
+  const parsed = parseDateKey(dateKey);
+  if (!parsed) return dateKey;
+  const short = `${parsed.day} ${SPANISH_MONTHS_SHORT[parsed.month]}`;
+  return dateKey === todayKey ? `Hoy · ${short}` : short;
 }
 
 function parseDateKey(dateStr?: string | null): { year: number; month: number; day: number } | null {
@@ -256,19 +278,41 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
   userRole = 'admin',
   selectedDate,
   onSelectDate,
+  selectedDates,
+  onSelectDates,
   selectedSlot = null,
   onSelectSlot,
   selectedTime = null,
   onSelectTime,
   preferredSlot = null,
   appointmentCountsByDate,
+  expiredCountsByDate,
   compact = false,
   title,
 }) => {
   const theme = getRoleTheme(userRole);
   const prefersReducedMotion = useReducedMotion();
-  const todayKey = useMemo(() => getTodayDateKey(), []);
-  const tomorrowKey = useMemo(() => getOffsetDateKey(1), []);
+  const todayKey = useMemo(() => getTodayYmd(), []);
+  const tomorrowKey = useMemo(() => addDaysToDateKey(todayKey, 1), [todayKey]);
+
+  const isMultiSelectMode = mode === 'filter' && typeof onSelectDates === 'function';
+
+  const effectiveSelectedDates = useMemo(() => {
+    if (mode !== 'filter') {
+      return selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? [selectedDate] : [];
+    }
+    if (Array.isArray(selectedDates)) {
+      return Array.from(
+        new Set(selectedDates.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))
+      ).sort();
+    }
+    return selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? [selectedDate] : [];
+  }, [mode, selectedDates, selectedDate]);
+
+  const selectedDateSet = useMemo(
+    () => new Set(effectiveSelectedDates),
+    [effectiveSelectedDates]
+  );
 
   const parsedSelectedTime = useMemo(() => parseTime24To12(selectedTime), [selectedTime]);
   const selectedTimeFormatted = useMemo(
@@ -337,13 +381,15 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
     applyTimeSelection(composeTime12To24(fallbackHour, nextMinute, nextPeriod));
   };
 
-  const initialParsed = parseDateKey(selectedDate) ?? parseDateKey(todayKey)!;
+  const initialParsed =
+    parseDateKey(effectiveSelectedDates[0] ?? selectedDate) ?? parseDateKey(todayKey)!;
   const [viewYear, setViewYear] = useState<number>(initialParsed.year);
   const [viewMonth, setViewMonth] = useState<number>(initialParsed.month);
   const [monthDirection, setMonthDirection] = useState<number>(1);
 
-  // Keep visible month synced if selectedDate is updated externally
+  // Keep visible month synced if selectedDate is updated externally in single-date mode
   useEffect(() => {
+    if (isMultiSelectMode) return;
     const parsed = parseDateKey(selectedDate);
     if (!parsed) return;
     setViewYear((prevY) => {
@@ -358,7 +404,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
       }
       return parsed.month;
     });
-  }, [selectedDate]);
+  }, [selectedDate, isMultiSelectMode]);
 
   const monthKey = `${viewYear}-${pad2(viewMonth + 1)}`;
 
@@ -367,20 +413,77 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
     [viewYear, viewMonth, todayKey]
   );
 
-  const monthTotalAppointments = useMemo(() => {
-    if (!appointmentCountsByDate) return 0;
+  // Separate active (>= todayKey) vs past/expired (< todayKey) totals for the visible month
+  const { monthActiveAppointments, monthExpiredAppointments } = useMemo(() => {
     const prefix = `${monthKey}-`;
-    let sum = 0;
-    for (const [k, count] of Object.entries(appointmentCountsByDate)) {
-      if (k.startsWith(prefix) && count > 0) {
-        sum += count;
+    let activeSum = 0;
+    let expiredSum = 0;
+    const expiredSeen = new Set<string>();
+
+    if (appointmentCountsByDate) {
+      for (const [k, count] of Object.entries(appointmentCountsByDate)) {
+        if (!k.startsWith(prefix) || count <= 0) continue;
+        if (k >= todayKey) {
+          activeSum += count;
+        } else if (!expiredCountsByDate || !(k in expiredCountsByDate)) {
+          expiredSum += count;
+          expiredSeen.add(k);
+        }
       }
     }
-    return sum;
-  }, [appointmentCountsByDate, monthKey]);
 
-  const selectedDayCount =
-    selectedDate && appointmentCountsByDate ? appointmentCountsByDate[selectedDate] || 0 : 0;
+    if (expiredCountsByDate) {
+      for (const [k, count] of Object.entries(expiredCountsByDate)) {
+        if (!k.startsWith(prefix) || count <= 0) continue;
+        if (k < todayKey && !expiredSeen.has(k)) {
+          expiredSum += count;
+          expiredSeen.add(k);
+        }
+      }
+    }
+
+    return {
+      monthActiveAppointments: activeSum,
+      monthExpiredAppointments: expiredSum,
+    };
+  }, [appointmentCountsByDate, expiredCountsByDate, monthKey, todayKey]);
+
+  const getCountForDate = (dateKey: string): { active: number; expired: number } => {
+    const isPast = dateKey < todayKey;
+    const rawActive = appointmentCountsByDate?.[dateKey] ?? 0;
+    const rawExpired = expiredCountsByDate?.[dateKey] ?? 0;
+    if (isPast) {
+      return {
+        active: 0,
+        expired: rawExpired > 0 ? rawExpired : rawActive,
+      };
+    }
+    return {
+      active: rawActive,
+      expired: 0,
+    };
+  };
+
+  const selectedTotalAppointments = useMemo(() => {
+    let total = 0;
+    for (const dateKey of effectiveSelectedDates) {
+      const { active, expired } = getCountForDate(dateKey);
+      total += active + expired;
+    }
+    return total;
+  }, [effectiveSelectedDates, appointmentCountsByDate, expiredCountsByDate, todayKey]);
+
+  const jumpToMonthOf = (dateKey: string) => {
+    const parsed = parseDateKey(dateKey);
+    if (!parsed) return;
+    const currentOrder = viewYear * 12 + viewMonth;
+    const targetOrder = parsed.year * 12 + parsed.month;
+    if (targetOrder !== currentOrder) {
+      setMonthDirection(targetOrder > currentOrder ? 1 : -1);
+      setViewYear(parsed.year);
+      setViewMonth(parsed.month);
+    }
+  };
 
   const handlePrevMonth = () => {
     setMonthDirection(-1);
@@ -402,40 +505,66 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
     }
   };
 
+  const applyFilterDates = (nextDates: string[]) => {
+    const clean = Array.from(
+      new Set(nextDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    ).sort();
+    if (onSelectDates) {
+      onSelectDates(clean);
+    } else {
+      onSelectDate(clean[0] ?? null);
+    }
+  };
+
   const handleGoToday = () => {
-    const parsed = parseDateKey(todayKey)!;
-    const currentOrder = viewYear * 12 + viewMonth;
-    const targetOrder = parsed.year * 12 + parsed.month;
-    if (targetOrder !== currentOrder) {
-      setMonthDirection(targetOrder > currentOrder ? 1 : -1);
-      setViewYear(parsed.year);
-      setViewMonth(parsed.month);
+    jumpToMonthOf(todayKey);
+    if (isMultiSelectMode) {
+      applyFilterDates([todayKey]);
+      return;
     }
     onSelectDate(todayKey);
   };
 
-  const handleQuickTomorrow = () => {
-    const parsed = parseDateKey(tomorrowKey)!;
-    const currentOrder = viewYear * 12 + viewMonth;
-    const targetOrder = parsed.year * 12 + parsed.month;
-    if (targetOrder !== currentOrder) {
-      setMonthDirection(targetOrder > currentOrder ? 1 : -1);
-      setViewYear(parsed.year);
-      setViewMonth(parsed.month);
+  const handleQuickNextDays = (daysCount: number) => {
+    jumpToMonthOf(todayKey);
+    const range: string[] = [];
+    for (let i = 0; i < daysCount; i += 1) {
+      range.push(addDaysToDateKey(todayKey, i));
     }
+    applyFilterDates(range);
+  };
+
+  const handleClearSelection = () => {
+    if (isMultiSelectMode) {
+      onSelectDates?.([]);
+      return;
+    }
+    onSelectDate(null);
+  };
+
+  const handleRemoveSelectedDate = (dateKey: string) => {
+    if (isMultiSelectMode) {
+      applyFilterDates(effectiveSelectedDates.filter((d) => d !== dateKey));
+      return;
+    }
+    onSelectDate(null);
+  };
+
+  const handleQuickTomorrow = () => {
+    jumpToMonthOf(tomorrowKey);
     onSelectDate(tomorrowKey);
   };
 
   const handleDayClick = (cell: CalendarCell) => {
     if (!cell.inCurrentMonth) {
-      const parsed = parseDateKey(cell.dateKey);
-      if (parsed) {
-        const currentOrder = viewYear * 12 + viewMonth;
-        const targetOrder = parsed.year * 12 + parsed.month;
-        setMonthDirection(targetOrder > currentOrder ? 1 : -1);
-        setViewYear(parsed.year);
-        setViewMonth(parsed.month);
-      }
+      jumpToMonthOf(cell.dateKey);
+    }
+    if (isMultiSelectMode) {
+      const nextDates = selectedDateSet.has(cell.dateKey)
+        ? effectiveSelectedDates.filter((d) => d !== cell.dateKey)
+        : [...effectiveSelectedDates, cell.dateKey];
+      applyFilterDates(nextDates);
+      return;
     }
     if (mode === 'filter' && selectedDate === cell.dateKey) {
       onSelectDate(null);
@@ -443,6 +572,28 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
     }
     onSelectDate(cell.dateKey);
   };
+
+  const next3Range = useMemo(
+    () => [todayKey, addDaysToDateKey(todayKey, 1), addDaysToDateKey(todayKey, 2)],
+    [todayKey]
+  );
+  const next7Range = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDaysToDateKey(todayKey, i)),
+    [todayKey]
+  );
+
+  const isExactTodayPreset =
+    mode === 'filter' &&
+    effectiveSelectedDates.length === 1 &&
+    effectiveSelectedDates[0] === todayKey;
+  const isExactNext3Preset =
+    isMultiSelectMode &&
+    effectiveSelectedDates.length === 3 &&
+    next3Range.every((d, idx) => effectiveSelectedDates[idx] === d);
+  const isExactNext7Preset =
+    isMultiSelectMode &&
+    effectiveSelectedDates.length === 7 &&
+    next7Range.every((d, idx) => effectiveSelectedDates[idx] === d);
 
   const resolvedTitle =
     title ?? (mode === 'schedule' ? 'Programar Cita' : 'Calendario de Citas');
@@ -471,6 +622,9 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
   const monthTransition = prefersReducedMotion
     ? { duration: 0.01 }
     : { type: 'spring' as const, stiffness: 380, damping: 32, mass: 0.78 };
+
+  const visibleChips = effectiveSelectedDates.slice(0, 8);
+  const hiddenChipsCount = Math.max(0, effectiveSelectedDates.length - visibleChips.length);
 
   return (
     <GlassSpotlightCard
@@ -513,27 +667,40 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
               {resolvedTitle}
             </h3>
             <p className="text-[11px] font-medium text-slate-500 leading-tight mt-0.5 truncate">
-              {selectedDate ? (
+              {mode === 'filter' ? (
+                effectiveSelectedDates.length > 0 ? (
+                  <>
+                    <span className="font-semibold text-slate-700">
+                      {effectiveSelectedDates.length === 1
+                        ? formatAppointmentDate(effectiveSelectedDates[0])
+                        : `${effectiveSelectedDates.length} días seleccionados`}
+                    </span>
+                    {selectedSlot ? ` · ${formatTimeSlot(selectedSlot)}` : ''}
+                    {appointmentCountsByDate || expiredCountsByDate
+                      ? ` (${selectedTotalAppointments} ${
+                          selectedTotalAppointments === 1 ? 'cita' : 'citas'
+                        })`
+                      : ''}
+                  </>
+                ) : monthActiveAppointments > 0 && monthExpiredAppointments > 0 ? (
+                  `${monthActiveAppointments} vigentes · ${monthExpiredAppointments} pasadas en ${SPANISH_MONTHS[viewMonth]}`
+                ) : monthActiveAppointments > 0 ? (
+                  `${monthActiveAppointments} ${
+                    monthActiveAppointments === 1 ? 'cita vigente' : 'citas vigentes'
+                  } en ${SPANISH_MONTHS[viewMonth]}`
+                ) : monthExpiredAppointments > 0 ? (
+                  `0 vigentes · ${monthExpiredAppointments} pasadas en ${SPANISH_MONTHS[viewMonth]}`
+                ) : (
+                  'Selecciona uno o varios días para filtrar la agenda'
+                )
+              ) : selectedDate ? (
                 <>
                   <span className="font-semibold text-slate-700">
                     {formatAppointmentDate(selectedDate)}
                   </span>
                   {selectedSlot ? ` · ${formatTimeSlot(selectedSlot)}` : ''}
-                  {mode === 'schedule' && selectedTimeFormatted
-                    ? ` · ${selectedTimeFormatted}`
-                    : ''}
-                  {mode === 'filter' && appointmentCountsByDate
-                    ? ` (${selectedDayCount} ${selectedDayCount === 1 ? 'cita' : 'citas'})`
-                    : ''}
+                  {selectedTimeFormatted ? ` · ${selectedTimeFormatted}` : ''}
                 </>
-              ) : mode === 'filter' ? (
-                monthTotalAppointments > 0 ? (
-                  `${monthTotalAppointments} ${
-                    monthTotalAppointments === 1 ? 'cita programada' : 'citas programadas'
-                  } en ${SPANISH_MONTHS[viewMonth]}`
-                ) : (
-                  'Selecciona un día para filtrar la agenda'
-                )
               ) : (
                 'Elige el día y la franja horaria de la cita'
               )}
@@ -542,15 +709,54 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
         </div>
 
         {/* Quick Actions */}
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleGoToday}
-            className="inline-flex min-h-[32px] items-center gap-1 rounded-full border bg-white/70 px-2.5 py-1 text-[11px] font-bold text-slate-800 hover:bg-white/95 transition-colors cursor-pointer shadow-2xs"
-            style={{ borderColor: theme.borderTint }}
+            aria-pressed={isExactTodayPreset}
+            data-preserve-surface={isExactTodayPreset ? 'true' : undefined}
+            className={`inline-flex min-h-[30px] sm:min-h-[32px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs ${
+              isExactTodayPreset
+                ? theme.activePillClass
+                : 'bg-white/70 text-slate-800 hover:bg-white/95'
+            }`}
+            style={!isExactTodayPreset ? { borderColor: theme.borderTint } : undefined}
           >
             Hoy
           </button>
+
+          {mode === 'filter' && isMultiSelectMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleQuickNextDays(3)}
+                aria-pressed={isExactNext3Preset}
+                data-preserve-surface={isExactNext3Preset ? 'true' : undefined}
+                className={`inline-flex min-h-[30px] sm:min-h-[32px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs ${
+                  isExactNext3Preset
+                    ? theme.activePillClass
+                    : 'bg-white/65 text-slate-700 hover:bg-white/95'
+                }`}
+                style={!isExactNext3Preset ? { borderColor: theme.borderTint } : undefined}
+              >
+                Próx. 3 días
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickNextDays(7)}
+                aria-pressed={isExactNext7Preset}
+                data-preserve-surface={isExactNext7Preset ? 'true' : undefined}
+                className={`inline-flex min-h-[30px] sm:min-h-[32px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs ${
+                  isExactNext7Preset
+                    ? theme.activePillClass
+                    : 'bg-white/65 text-slate-700 hover:bg-white/95'
+                }`}
+                style={!isExactNext7Preset ? { borderColor: theme.borderTint } : undefined}
+              >
+                Próx. 7 días
+              </button>
+            </>
+          )}
 
           {mode === 'schedule' && (
             <button
@@ -563,19 +769,71 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
             </button>
           )}
 
-          {mode === 'filter' && selectedDate && (
+          {mode === 'filter' && effectiveSelectedDates.length > 0 && (
             <button
               type="button"
-              onClick={() => onSelectDate(null)}
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border bg-white/70 px-2.5 py-1 text-[11px] font-bold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
+              onClick={handleClearSelection}
+              className={`inline-flex min-h-[30px] sm:min-h-[32px] items-center gap-1 rounded-full border bg-white/75 px-2.5 py-1 text-[11px] font-bold hover:bg-white/95 transition-colors cursor-pointer shadow-2xs ${theme.textAccent}`}
               style={{ borderColor: theme.borderTint }}
             >
-              <RotateCcw className="h-3 w-3" />
-              Todos los días
+              <RotateCcw className="h-3 w-3 shrink-0" />
+              Limpiar
             </button>
           )}
         </div>
       </div>
+
+      {/* Multi-Day Filter Active Removable Chips */}
+      {mode === 'filter' && effectiveSelectedDates.length > 0 && (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border bg-white/45 px-2 py-1.5 min-w-0"
+          style={{ borderColor: theme.borderTint }}
+        >
+          <span
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${theme.badgeClass}`}
+          >
+            {effectiveSelectedDates.length}{' '}
+            {effectiveSelectedDates.length === 1 ? 'día' : 'días'} · {selectedTotalAppointments}{' '}
+            {selectedTotalAppointments === 1 ? 'cita' : 'citas'}
+          </span>
+          {visibleChips.map((dateKey) => {
+            const isPastChip = dateKey < todayKey;
+            const { active, expired } = getCountForDate(dateKey);
+            const chipCount = active + expired;
+            return (
+              <span
+                key={dateKey}
+                data-preserve-surface="true"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold leading-none ${
+                  isPastChip
+                    ? 'bg-gradient-to-r from-slate-600 to-zinc-700 text-slate-100 border border-slate-400/60'
+                    : theme.activePillClass
+                }`}
+              >
+                <span className="whitespace-nowrap">{formatShortChipDate(dateKey, todayKey)}</span>
+                {chipCount > 0 && (
+                  <span className="rounded-full bg-white/20 px-1 py-[1px] font-mono text-[9px] tabular-nums">
+                    {chipCount}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveSelectedDate(dateKey)}
+                  aria-label={`Quitar ${formatAppointmentDate(dateKey)}`}
+                  className="ml-0.5 inline-flex items-center justify-center rounded-full hover:bg-white/20 p-0.5 transition-colors cursor-pointer"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            );
+          })}
+          {hiddenChipsCount > 0 && (
+            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white/65 px-2 py-0.5 text-[10px] font-bold text-slate-700 tabular-nums">
+              +{hiddenChipsCount} más
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Month / Year Navigation Bar */}
       <div
@@ -643,9 +901,30 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
             className="grid grid-cols-7 gap-1 sm:gap-1.5"
           >
             {cells.map((cell) => {
-              const isSelected = selectedDate === cell.dateKey;
-              const count = appointmentCountsByDate?.[cell.dateKey] ?? 0;
-              const hasAppointments = mode === 'filter' && count > 0;
+              const isSelected =
+                mode === 'filter'
+                  ? selectedDateSet.has(cell.dateKey)
+                  : selectedDate === cell.dateKey;
+              const isPastDay = cell.dateKey < todayKey;
+              const { active: activeCount, expired: pastCount } = getCountForDate(cell.dateKey);
+              const hasActiveAppointments = mode === 'filter' && !isPastDay && activeCount > 0;
+              const hasPastAppointments = mode === 'filter' && isPastDay && pastCount > 0;
+
+              const cellClassName = hasPastAppointments
+                ? isSelected
+                  ? 'bg-gradient-to-br from-slate-600 via-slate-700 to-zinc-800 border border-slate-300/85 text-white ring-2 ring-slate-400/80 shadow-sm scale-[1.02]'
+                  : `bg-gradient-to-br from-slate-300/90 via-zinc-300/80 to-slate-400/80 border border-slate-400/75 text-slate-700 hover:from-slate-300 hover:to-slate-400/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] ${
+                      cell.inCurrentMonth ? '' : 'opacity-70'
+                    }`
+                : isSelected
+                  ? `${theme.activePillClass} scale-[1.02]`
+                  : cell.inCurrentMonth
+                    ? cell.isToday
+                      ? 'bg-white/80 text-slate-950 font-bold ring-1 ring-inset shadow-2xs hover:bg-white/95'
+                      : isPastDay && mode === 'filter'
+                        ? 'bg-white/40 text-slate-500 opacity-75 hover:opacity-100 hover:bg-white/75 hover:text-slate-800 border border-transparent'
+                        : 'bg-white/45 text-slate-800 hover:bg-white/85 hover:text-slate-950 border border-transparent'
+                    : 'text-slate-400 opacity-55 hover:opacity-85 hover:bg-white/40';
 
               return (
                 <button
@@ -654,24 +933,21 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                   onClick={() => handleDayClick(cell)}
                   aria-pressed={isSelected}
                   aria-label={`${formatAppointmentDate(cell.dateKey)}${
-                    hasAppointments ? `, ${count} citas` : ''
+                    hasActiveAppointments
+                      ? `, ${activeCount} ${activeCount === 1 ? 'cita vigente' : 'citas vigentes'}`
+                      : hasPastAppointments
+                        ? `, ${pastCount} ${pastCount === 1 ? 'cita pasada' : 'citas pasadas'}`
+                        : ''
                   }`}
-                  data-preserve-surface={isSelected ? 'true' : undefined}
-                  className={`group relative flex min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer select-none ${
+                  data-preserve-surface={isSelected || hasPastAppointments ? 'true' : undefined}
+                  data-dsb-past-day={hasPastAppointments && !isSelected ? 'true' : undefined}
+                  className={`group relative overflow-hidden flex min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer select-none ${
                     compact
                       ? 'min-h-[38px] sm:min-h-[42px] py-1 px-0.5'
                       : 'min-h-[40px] sm:min-h-[46px] py-1 sm:py-1.5 px-0.5'
-                  } ${
-                    isSelected
-                      ? `${theme.activePillClass} scale-[1.02]`
-                      : cell.inCurrentMonth
-                        ? cell.isToday
-                          ? 'bg-white/80 text-slate-950 font-bold ring-1 ring-inset shadow-2xs hover:bg-white/95'
-                          : 'bg-white/45 text-slate-800 hover:bg-white/85 hover:text-slate-950 border border-transparent'
-                        : 'text-slate-400 opacity-55 hover:opacity-85 hover:bg-white/40'
-                  }`}
+                  } ${cellClassName}`}
                   style={
-                    !isSelected && cell.isToday && cell.inCurrentMonth
+                    !isSelected && !hasPastAppointments && cell.isToday && cell.inCurrentMonth
                       ? {
                           borderColor: theme.spotlightBorderRgba,
                           boxShadow: `inset 0 0 0 1px ${theme.spotlightBorderRgba}`,
@@ -679,26 +955,55 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                       : undefined
                   }
                 >
+                  {/* Crisp Diagonal Red Slash Overlay for Past Days with Appointments */}
+                  {hasPastAppointments && (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 40 40"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+                    >
+                      <line
+                        x1="5"
+                        y1="35"
+                        x2="35"
+                        y2="5"
+                        stroke={isSelected ? '#EF4444' : '#DC2626'}
+                        strokeWidth="2.15"
+                        strokeLinecap="round"
+                        strokeOpacity={isSelected ? '0.92' : '0.88'}
+                      />
+                    </svg>
+                  )}
+
                   <span
-                    className={`font-mono tabular-nums leading-none ${
+                    className={`relative z-10 font-mono tabular-nums leading-none ${
                       compact ? 'text-xs' : 'text-xs sm:text-[13px]'
-                    } ${isSelected ? 'font-bold text-white' : cell.isToday ? 'font-extrabold' : 'font-semibold'}`}
+                    } ${
+                      isSelected
+                        ? 'font-bold text-white'
+                        : hasPastAppointments
+                          ? 'font-bold'
+                          : cell.isToday
+                            ? 'font-extrabold'
+                            : 'font-semibold'
+                    }`}
                   >
                     {cell.day}
                   </span>
 
                   {/* Today micro-indicator when unselected and no appointment count */}
-                  {cell.isToday && !isSelected && !hasAppointments && (
+                  {cell.isToday && !isSelected && !hasActiveAppointments && (
                     <span
                       aria-hidden="true"
-                      className="h-1 w-1 rounded-full shrink-0"
+                      className="relative z-10 h-1 w-1 rounded-full shrink-0"
                       style={{ backgroundColor: theme.bright }}
                     />
                   )}
 
-                  {/* Filter Mode: Glowing Indicator Dot + Count Badge */}
-                  {hasAppointments && (
-                    <span className="inline-flex max-w-full items-center justify-center leading-none">
+                  {/* Filter Mode (Today & Future): Glowing Amber Indicator Dot + Count Badge */}
+                  {hasActiveAppointments && (
+                    <span className="relative z-10 inline-flex max-w-full items-center justify-center leading-none">
                       <span
                         data-preserve-surface="true"
                         className={`inline-flex max-w-full items-center justify-center gap-0.5 rounded-full px-1 sm:px-1.5 py-[1px] font-mono text-[8.5px] sm:text-[9px] font-bold tabular-nums leading-none ${
@@ -713,7 +1018,23 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
                             isSelected ? 'bg-white' : 'bg-amber-100'
                           }`}
                         />
-                        <span className="truncate">{count > 99 ? '99+' : count}</span>
+                        <span className="truncate">{activeCount > 99 ? '99+' : activeCount}</span>
+                      </span>
+                    </span>
+                  )}
+
+                  {/* Filter Mode (Past Days): Muted Metallic-Gray Count Badge (never orange) */}
+                  {hasPastAppointments && (
+                    <span className="relative z-10 inline-flex max-w-full items-center justify-center leading-none">
+                      <span
+                        data-preserve-surface="true"
+                        className={`inline-flex max-w-full items-center justify-center rounded-full px-1 sm:px-1.5 py-[1px] font-mono text-[8.5px] sm:text-[9px] font-bold tabular-nums leading-none ${
+                          isSelected
+                            ? 'bg-white/20 text-slate-100 border border-white/35'
+                            : 'bg-slate-600/85 text-slate-100 border border-slate-500/70'
+                        }`}
+                      >
+                        <span className="truncate">{pastCount > 99 ? '99+' : pastCount}</span>
                       </span>
                     </span>
                   )}
@@ -723,6 +1044,39 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {/* Filter Mode Legend (Active Amber vs Past Metallic Gray + Red Slash) */}
+      {mode === 'filter' && (monthActiveAppointments > 0 || monthExpiredAppointments > 0) && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1">
+              <span
+                data-preserve-surface="true"
+                className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.5)]"
+              />
+              <span>Vigentes ({monthActiveAppointments})</span>
+            </span>
+            {monthExpiredAppointments > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <span
+                  data-preserve-surface="true"
+                  className="relative inline-block h-2.5 w-2.5 overflow-hidden rounded-[3px] bg-gradient-to-br from-slate-300 to-slate-400 border border-slate-500/75"
+                >
+                  <svg viewBox="0 0 12 12" className="h-full w-full">
+                    <line x1="1.5" y1="10.5" x2="10.5" y2="1.5" stroke="#DC2626" strokeWidth="1.8" />
+                  </svg>
+                </span>
+                <span>Pasadas ({monthExpiredAppointments})</span>
+              </span>
+            )}
+          </div>
+          {isMultiSelectMode && (
+            <span className="text-[10px] text-slate-400">
+              Toca varios días para combinar
+            </span>
+          )}
+        </div>
+      )}
 
       {/* MODE = FILTER: Crisp Franja Horaria Filter Row */}
       {mode === 'filter' && (

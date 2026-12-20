@@ -98,6 +98,7 @@ import {
   type DashboardTab,
 } from '../components/dashboard/DashboardHeader';
 import { KpiGrid, type KpiFilterKey } from '../components/dashboard/KpiGrid';
+import { getTodayYmd } from '../components/dashboard/appointmentStatus';
 import {
   MetricsFilterBar,
   isTimestampInRange,
@@ -292,7 +293,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [ambassadorFilter, setAmbassadorFilter] = useState<string>('all');
   const [leaderFilter, setLeaderFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [appointmentDateFilter, setAppointmentDateFilter] = useState<string | null>(null);
+  const [appointmentDatesFilter, setAppointmentDatesFilter] = useState<string[]>([]);
   const [appointmentSlotFilter, setAppointmentSlotFilter] = useState<TimeSlot | null>(null);
 
   // Vendedor quick QR card UI state
@@ -810,7 +811,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setAmbassadorFilter('all');
     setLeaderFilter('all');
     setSourceFilter('all');
-    setAppointmentDateFilter(null);
+    setAppointmentDatesFilter([]);
     setAppointmentSlotFilter(null);
     setPreAuthToken(null);
     setPasswordInput('');
@@ -1044,18 +1045,47 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
   }, [leaderScopedLeads, dateBounds, matchesChannelFilter, sourceFilter]);
 
-  const filteredLeads = useMemo(() => {
+  const todayYmd = useMemo(() => getTodayYmd(), []);
+
+  const { activeAppointmentCountsByDate, expiredAppointmentCountsByDate } = useMemo(() => {
+    const active: Record<string, number> = {};
+    const expired: Record<string, number> = {};
+    for (const lead of leadsBeforeCalendarFilter) {
+      if (!lead.appointmentDate) continue;
+      if (lead.callOutcome === 'not_scheduled' || lead.callOutcome === 'not_interested') continue;
+      const key = lead.appointmentDate.slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+      if (key >= todayYmd) {
+        active[key] = (active[key] || 0) + 1;
+      } else {
+        expired[key] = (expired[key] || 0) + 1;
+      }
+    }
+    return {
+      activeAppointmentCountsByDate: active,
+      expiredAppointmentCountsByDate: expired,
+    };
+  }, [leadsBeforeCalendarFilter, todayYmd]);
+
+  const calendarFilteredLeads = useMemo(() => {
+    const selectedDatesSet =
+      appointmentDatesFilter.length > 0 ? new Set(appointmentDatesFilter) : null;
     return leadsBeforeCalendarFilter.filter((lead) => {
-      if (appointmentDateFilter) {
+      if (selectedDatesSet) {
+        if (lead.callOutcome === 'not_scheduled' || lead.callOutcome === 'not_interested') {
+          return false;
+        }
         const leadDate = (lead.appointmentDate || '').slice(0, 10);
-        if (leadDate !== appointmentDateFilter) return false;
+        if (!selectedDatesSet.has(leadDate)) return false;
       }
       if (appointmentSlotFilter) {
         if (lead.appointmentSlot !== appointmentSlotFilter) return false;
       }
       return true;
     });
-  }, [leadsBeforeCalendarFilter, appointmentDateFilter, appointmentSlotFilter]);
+  }, [leadsBeforeCalendarFilter, appointmentDatesFilter, appointmentSlotFilter]);
+
+  const filteredLeads = calendarFilteredLeads;
 
   // Vendedor Telemarketing Queue Counters: ALL own filteredLeads stay visible in ProspectsManager (pending/reposo in read-only mode)
   const {
@@ -1102,7 +1132,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setAmbassadorFilter('all');
     setLeaderFilter('all');
     setSourceFilter('all');
-    setAppointmentDateFilter(null);
+    setAppointmentDatesFilter([]);
     setAppointmentSlotFilter(null);
   };
 
@@ -1394,7 +1424,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setAmbassadorFilter('all');
     setLeaderFilter('all');
     setSourceFilter('all');
-    setAppointmentDateFilter(null);
+    setAppointmentDatesFilter([]);
     setAppointmentSlotFilter(null);
     setKpiFilter('all');
     setActiveTab('overview');
@@ -2286,7 +2316,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-2.5 sm:space-y-6"
+                  className="space-y-2.5 sm:space-y-4"
                 >
                   {/* Personal Vendedor / Embajador QR & Tag Card — Verde Militar + Brushed Brass */}
                   <motion.section
@@ -2463,8 +2493,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     events={appState.events ?? []}
                     sourceFilter={sourceFilter}
                     onSourceFilterChange={setSourceFilter}
-                    appointmentDateFilter={appointmentDateFilter}
-                    onAppointmentDateFilterChange={setAppointmentDateFilter}
+                    appointmentDateFilter={appointmentDatesFilter[0] ?? null}
+                    onAppointmentDateFilterChange={(date) =>
+                      setAppointmentDatesFilter(date ? [date] : [])
+                    }
+                    appointmentDatesFilter={appointmentDatesFilter}
+                    onAppointmentDatesFilterChange={setAppointmentDatesFilter}
+                    activeAppointmentCountsByDate={activeAppointmentCountsByDate}
+                    expiredAppointmentCountsByDate={expiredAppointmentCountsByDate}
                     appointmentSlotFilter={appointmentSlotFilter}
                     onAppointmentSlotFilterChange={setAppointmentSlotFilter}
                     totalLeadsCount={appState.leads.length}
@@ -2501,6 +2537,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       defaultTicketAmount={appState.settings.defaultTicketAmount}
                       activeFilter={kpiFilter}
                       onFilterChange={setKpiFilter}
+                      appointmentDateFilter={appointmentDatesFilter[0] ?? null}
+                      appointmentDatesFilter={appointmentDatesFilter}
+                      onClearAppointmentDateFilter={() => setAppointmentDatesFilter([])}
                       onUpdateLead={handleUpdateLead}
                       onCreateManualLead={handleCreateManualLead}
                       onBusyChange={setProspectsBusy}
@@ -2569,8 +2608,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onLeaderFilterChange={
                       canFilterByLeaderOrg ? handleLeaderFilterChange : undefined
                     }
-                    appointmentDateFilter={appointmentDateFilter}
-                    onAppointmentDateFilterChange={setAppointmentDateFilter}
+                    appointmentDateFilter={appointmentDatesFilter[0] ?? null}
+                    onAppointmentDateFilterChange={(date) =>
+                      setAppointmentDatesFilter(date ? [date] : [])
+                    }
+                    appointmentDatesFilter={appointmentDatesFilter}
+                    onAppointmentDatesFilterChange={setAppointmentDatesFilter}
+                    activeAppointmentCountsByDate={activeAppointmentCountsByDate}
+                    expiredAppointmentCountsByDate={expiredAppointmentCountsByDate}
                     appointmentSlotFilter={appointmentSlotFilter}
                     onAppointmentSlotFilterChange={setAppointmentSlotFilter}
                     totalLeadsCount={leaderScopedLeads.length}
@@ -2660,6 +2705,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       defaultTicketAmount={appState.settings.defaultTicketAmount}
                       activeFilter={kpiFilter}
                       onFilterChange={setKpiFilter}
+                      appointmentDateFilter={appointmentDatesFilter[0] ?? null}
+                      appointmentDatesFilter={appointmentDatesFilter}
+                      onClearAppointmentDateFilter={() => setAppointmentDatesFilter([])}
                       onUpdateLead={handleUpdateLead}
                       onCreateManualLead={handleCreateManualLead}
                       onCreateEvent={handleCreateEvent}
