@@ -215,6 +215,51 @@ const ACCENT_PRESETS = [
   { color: '#261810', name: 'Nogal Oscuro' },
 ];
 
+const EXTRA_OFFICIAL_ROYAL_PNG_GALLERY: Array<{
+  id: string;
+  label: string;
+  url: string;
+  visualKey: GiftVisualKey;
+  accentColor: string;
+}> = [
+  {
+    id: 'gift-whistling-kettle',
+    label: 'Tetera Silbadora',
+    url: '/sin%20fondo/royal-tetera-silbadora.png',
+    visualKey: 'kettle',
+    accentColor: '#B8862D',
+  },
+  {
+    id: 'gift-gourmet-skillet',
+    label: 'Sartén Gourmet con Tapa',
+    url: '/sin%20fondo/royal-sarten-gourmet.png',
+    visualKey: 'skillet',
+    accentColor: '#9E3316',
+  },
+  {
+    id: 'gift-kitchen-shears',
+    label: 'Tijeras Precision Series',
+    url: '/sin%20fondo/royal-tijeras-cocina.png',
+    visualKey: 'knife',
+    accentColor: '#475569',
+  },
+  {
+    id: 'gift-steel-colander',
+    label: 'Colador de Acero Inoxidable',
+    url: '/sin%20fondo/royal-colador-acero.png',
+    visualKey: 'bowls',
+    accentColor: '#64748B',
+  },
+];
+
+const OFFICIAL_PNG_GALLERY_ITEMS = [
+  ...OFFICIAL_ROYAL_PNG_GALLERY,
+  ...EXTRA_OFFICIAL_ROYAL_PNG_GALLERY.filter(
+    (extra) =>
+      !OFFICIAL_ROYAL_PNG_GALLERY.some((base) => base.id === extra.id || base.url === extra.url)
+  ),
+];
+
 const EMPTY_DRAFT: UpsertGiftWithProbability = {
   name: '',
   subtitle: '',
@@ -307,7 +352,7 @@ const GiftCatalogCard: React.FC<GiftCatalogCardProps> = ({
                 referrerPolicy="no-referrer"
                 draggable={false}
                 onError={() => setImgFailed(true)}
-                className="max-h-full max-w-full object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.62)] transition-transform duration-200 group-hover/card:scale-[1.04]"
+                className="max-h-full max-w-full object-contain bg-transparent select-none drop-shadow-[0_12px_20px_rgba(0,0,0,0.62)] transition-transform duration-200 group-hover/card:scale-[1.04]"
               />
             ) : (
               <div className="transition-transform duration-200 group-hover/card:scale-[1.04]">
@@ -1317,7 +1362,8 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                                 alt={gift.name}
                                 loading="lazy"
                                 referrerPolicy="no-referrer"
-                                className="max-h-full max-w-full object-contain"
+                                draggable={false}
+                                className="max-h-full max-w-full object-contain bg-transparent select-none"
                               />
                             ) : (
                               <GiftIllustration
@@ -1692,7 +1738,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                     Galería oficial sin fondo
                   </p>
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                    {OFFICIAL_ROYAL_PNG_GALLERY.map((item) => {
+                    {OFFICIAL_PNG_GALLERY_ITEMS.map((item) => {
                       const isSelected = draft.customImageUrl === item.url;
                       return (
                         <button
@@ -1707,7 +1753,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                               accentColor: item.accentColor,
                             }));
                           }}
-                          className={`group/png flex min-h-[68px] flex-col items-center gap-1 rounded-xl border p-1.5 text-center transition-all cursor-pointer ${
+                          className={`group/png flex min-h-[70px] flex-col items-center gap-1 rounded-xl border p-1.5 text-center transition-all cursor-pointer ${
                             isSelected
                               ? 'border-[#C88A2B] bg-amber-50/80 ring-2 ring-[#C88A2B]/30 shadow-sm'
                               : 'border-[#E6D5BF] bg-white hover:bg-[#FAF3E8]'
@@ -1715,7 +1761,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                         >
                           <div
                             data-preserve-surface="true"
-                            className="relative flex h-11 w-full items-center justify-center rounded-lg overflow-hidden"
+                            className="relative flex h-12 w-full items-center justify-center rounded-lg overflow-hidden p-1"
                             style={{
                               background: `radial-gradient(circle at 50% 45%, ${item.accentColor}34, #181310 85%)`,
                             }}
@@ -1723,8 +1769,10 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                             <img
                               src={item.url}
                               alt={item.label}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
                               draggable={false}
-                              className="h-9 w-9 object-contain select-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.6)] transition-transform duration-200 group-hover/png:scale-110"
+                              className="max-h-full max-w-full object-contain bg-transparent select-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.6)] transition-transform duration-200 group-hover/png:scale-110"
                             />
                             {isSelected && (
                               <span

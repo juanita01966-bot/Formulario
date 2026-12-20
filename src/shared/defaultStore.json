@@ -136,6 +136,58 @@
       "active": true,
       "stockLabel": "Edición Estrella",
       "probability": 10
+    },
+    {
+      "id": "gift-whistling-kettle",
+      "name": "Tetera Silbadora de Acero Inoxidable",
+      "subtitle": "Tetera Royal Prestige en acero inoxidable grado quirúrgico con acabado espejo y silbato ergonómico.",
+      "usageTip": "Hierve agua para té, café o infusiones de forma rápida y segura con su silbato avisador y asa fría al tacto.",
+      "tag": "Línea Térmica · $280 USD",
+      "visualKey": "kettle",
+      "customImageUrl": "/sin%20fondo/royal-tetera-silbadora.png",
+      "accentColor": "#B8862D",
+      "active": false,
+      "stockLabel": "Disponible",
+      "probability": 0
+    },
+    {
+      "id": "gift-gourmet-skillet",
+      "name": "Sartén Gourmet con Tapa de Acero",
+      "subtitle": "Sartén profesional Royal Prestige en acero inoxidable de grado quirúrgico con tapa pulida espejo.",
+      "usageTip": "Prepara carnes, vegetales y salteados sin exceso de aceite conservando el sabor y los nutrientes naturales.",
+      "tag": "Cocina Saludable · $490 USD",
+      "visualKey": "skillet",
+      "customImageUrl": "/sin%20fondo/royal-sarten-gourmet.png",
+      "accentColor": "#9E3316",
+      "active": false,
+      "stockLabel": "Edición Exclusiva",
+      "probability": 0
+    },
+    {
+      "id": "gift-kitchen-shears",
+      "name": "Tijeras de Cocina Precision Series",
+      "subtitle": "Tijeras culinarias forjadas en acero inoxidable de alto filo con mango ergonómico antideslizante.",
+      "usageTip": "Corta hierbas, aves, vegetales y empaques con precisión profesional y limpieza sencilla.",
+      "tag": "Precision Cut · $180 USD",
+      "visualKey": "knife",
+      "customImageUrl": "/sin%20fondo/royal-tijeras-cocina.png",
+      "accentColor": "#475569",
+      "active": false,
+      "stockLabel": "Disponible",
+      "probability": 0
+    },
+    {
+      "id": "gift-steel-colander",
+      "name": "Colador de Acero Inoxidable",
+      "subtitle": "Colador profesional Royal Prestige en acero inoxidable pulido con asas firmes y base estable.",
+      "usageTip": "Escurre pastas, lava frutas y verduras frescas directo en el fregadero sin deformarse ni oxidarse.",
+      "tag": "Colección Acero · $220 USD",
+      "visualKey": "bowls",
+      "customImageUrl": "/sin%20fondo/royal-colador-acero.png",
+      "accentColor": "#64748B",
+      "active": false,
+      "stockLabel": "Disponible",
+      "probability": 0
     }
   ],
   "leads": [],

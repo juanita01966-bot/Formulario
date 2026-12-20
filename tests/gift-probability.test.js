@@ -2,6 +2,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 process.env.NODE_ENV = 'test';
@@ -10,6 +11,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 const {
+  DEFAULT_GIFTS,
+  EXTENDED_GIFTS_V1,
   DEFAULT_GIFT_PROBABILITY,
   sanitizeGiftProbability,
   normalizeGiftRecord,
@@ -17,6 +20,8 @@ const {
   pickWeightedGift,
   isMissingColumnError,
   supabaseWriteWithOptionalColumns,
+  computeExtendedGiftsSeed,
+  ensureExtendedGiftsSeededSupabase,
   mapGiftRow,
   mapLeadRow,
   memoryGiftProbabilities,
@@ -306,8 +311,8 @@ describe('Gift Probability Sanitization, Weighted Draw & Supabase Compatibility'
     assert.deepStrictEqual(Object.keys(patchCalls[2]).sort(), ['category', 'name']);
   });
 
-  test('defaultStore.json and supabase/schema.sql define updated seeded probabilities, randomizeGifts true, and lead promo columns', () => {
-    const EXPECTED_SEEDED_PROBABILITIES = {
+  test('defaultStore.json, DEFAULT_GIFTS, and supabase/schema.sql define 9 active original gifts + 4 inactive extended gifts, randomizeGifts true, and lead promo columns', () => {
+    const EXPECTED_ORIGINAL_PROBABILITIES = {
       'gift-utensil-holder': 30,
       'gift-bowls-3': 30,
       'gift-utensils-6': 30,
@@ -318,19 +323,61 @@ describe('Gift Probability Sanitization, Weighted Draw & Supabase Compatibility'
       'gift-santoku-5': 5,
       'gift-cleaver-7': 3,
     };
+    const EXPECTED_EXTENDED_IDS = [
+      'gift-whistling-kettle',
+      'gift-gourmet-skillet',
+      'gift-kitchen-shears',
+      'gift-steel-colander',
+    ];
 
     const defaultStore = JSON.parse(
       fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'shared', 'defaultStore.json'), 'utf8')
     );
     assert.strictEqual(defaultStore.settings.randomizeGifts, true);
-    assert.strictEqual(defaultStore.gifts.length, 9);
-    for (const gift of defaultStore.gifts) {
+    assert.strictEqual(defaultStore.gifts.length, 13);
+    assert.strictEqual(DEFAULT_GIFTS.length, 13);
+    assert.strictEqual(EXTENDED_GIFTS_V1.length, 4);
+    assert.deepStrictEqual(
+      EXTENDED_GIFTS_V1.map((g) => g.id),
+      EXPECTED_EXTENDED_IDS
+    );
+
+    const activeOriginals = defaultStore.gifts.filter((g) => g.id in EXPECTED_ORIGINAL_PROBABILITIES);
+    const extendedGifts = defaultStore.gifts.filter((g) => EXPECTED_EXTENDED_IDS.includes(g.id));
+    assert.strictEqual(activeOriginals.length, 9);
+    assert.strictEqual(extendedGifts.length, 4);
+
+    for (const gift of activeOriginals) {
+      assert.strictEqual(gift.active, true, `Original gift ${gift.id} must remain active`);
       assert.strictEqual(
         gift.probability,
-        EXPECTED_SEEDED_PROBABILITIES[gift.id],
-        `Seeded gift ${gift.id} must have probability ${EXPECTED_SEEDED_PROBABILITIES[gift.id]}`
+        EXPECTED_ORIGINAL_PROBABILITIES[gift.id],
+        `Seeded gift ${gift.id} must have probability ${EXPECTED_ORIGINAL_PROBABILITIES[gift.id]}`
       );
     }
+    for (const gift of extendedGifts) {
+      assert.strictEqual(gift.active, false, `Extended gift ${gift.id} must default to active: false`);
+      assert.strictEqual(gift.probability, 0, `Extended gift ${gift.id} must default to probability: 0`);
+      assert.match(gift.customImageUrl, /^\/sin%20fondo\/royal-[a-z-]+\.png$/);
+    }
+
+    // Verify server DEFAULT_GIFTS mirrors defaultStore.json 1:1
+    assert.deepStrictEqual(
+      DEFAULT_GIFTS.map((g) => ({
+        id: g.id,
+        name: g.name,
+        customImageUrl: g.customImageUrl,
+        active: g.active,
+        probability: g.probability,
+      })),
+      defaultStore.gifts.map((g) => ({
+        id: g.id,
+        name: g.name,
+        customImageUrl: g.customImageUrl,
+        active: g.active,
+        probability: g.probability,
+      }))
+    );
 
     const schemaSql = fs.readFileSync(path.join(PROJECT_ROOT, 'supabase', 'schema.sql'), 'utf8');
     assert.match(schemaSql, /probability\s+numeric\s+not\s+null\s+default\s+11\.1/i);
@@ -350,5 +397,180 @@ describe('Gift Probability Sanitization, Weighted Draw & Supabase Compatibility'
       /alter\s+table\s+public\.leads\s+add\s+column\s+if\s+not\s+exists\s+promo_code_invalidated_at\s+timestamptz/i
     );
     assert.match(schemaSql, /create\s+or\s+replace\s+function\s+public\.dsb_verify_admin_password/i);
+  });
+
+  test('computeExtendedGiftsSeed and ensureExtendedGiftsSeededSupabase perform one-time non-destructive seeding and respect deletions', async () => {
+    const legacyGifts = DEFAULT_GIFTS.slice(0, 9).map((g, idx) => ({
+      ...g,
+      probability: idx === 0 ? 77.5 : g.probability,
+    }));
+
+    // 1. Legacy store without seededExtendedGiftsV1 gets all 4 missing gifts appended with active: false, probability: 0
+    const first = computeExtendedGiftsSeed({
+      settings: { processControls: { publicFormEnabled: true } },
+      gifts: legacyGifts,
+    });
+    assert.strictEqual(first.seeded, true);
+    assert.strictEqual(first.missingGifts.length, 4);
+    assert.strictEqual(first.nextGifts.length, 13);
+    assert.strictEqual(first.nextGifts[0].probability, 77.5, 'Existing gift probability must remain untouched');
+    assert.strictEqual(first.nextProcessControls.seededExtendedGiftsV1, true);
+    assert.strictEqual(first.nextProcessControls.publicFormEnabled, true);
+    for (const added of first.missingGifts) {
+      assert.strictEqual(added.active, false);
+      assert.strictEqual(added.probability, 0);
+    }
+
+    // 2. Partial store (1 of the 4 already exists with custom edits) only appends the remaining 3
+    const partialStore = {
+      settings: { processControls: {} },
+      gifts: [
+        ...legacyGifts,
+        {
+          ...EXTENDED_GIFTS_V1[0],
+          name: 'Tetera Personalizada',
+          active: true,
+          probability: 15,
+        },
+      ],
+    };
+    const partialSeed = computeExtendedGiftsSeed(partialStore);
+    assert.strictEqual(partialSeed.seeded, true);
+    assert.strictEqual(partialSeed.missingGifts.length, 3);
+    assert.strictEqual(
+      partialSeed.missingGifts.some((g) => g.id === 'gift-whistling-kettle'),
+      false
+    );
+    assert.strictEqual(partialSeed.nextGifts.length, 13);
+    const preservedKettle = partialSeed.nextGifts.find((g) => g.id === 'gift-whistling-kettle');
+    assert.strictEqual(preservedKettle.name, 'Tetera Personalizada');
+    assert.strictEqual(preservedKettle.active, true);
+    assert.strictEqual(preservedKettle.probability, 15);
+
+    // 3. Once seededExtendedGiftsV1 === true, deleting one of the 4 items must NOT resurrect it
+    const afterAdminDelete = computeExtendedGiftsSeed({
+      settings: { processControls: first.nextProcessControls },
+      gifts: first.nextGifts.filter((g) => g.id !== 'gift-whistling-kettle'),
+    });
+    assert.strictEqual(afterAdminDelete.seeded, false);
+    assert.strictEqual(afterAdminDelete.missingGifts.length, 0);
+    assert.strictEqual(afterAdminDelete.nextGifts.length, 12);
+
+    // 4. Supabase one-time seeding uses ignore-duplicates POST for missing gifts + PATCH app_settings.process_controls
+    const supabaseCalls = [];
+    const supabaseStore = {
+      settings: { processControls: { publicFormEnabled: true } },
+      gifts: legacyGifts.map((g) => ({ ...g })),
+    };
+    await ensureExtendedGiftsSeededSupabase(supabaseStore, {
+      requestFn: async (restPath, init) => {
+        supabaseCalls.push({
+          restPath,
+          method: init.method,
+          headers: init.headers,
+          body: JSON.parse(init.body),
+        });
+        return null;
+      },
+    });
+    assert.strictEqual(supabaseCalls.length, 2);
+    assert.strictEqual(supabaseCalls[0].restPath, 'gifts');
+    assert.strictEqual(supabaseCalls[0].method, 'POST');
+    assert.match(supabaseCalls[0].headers.Prefer, /resolution=ignore-duplicates/);
+    assert.strictEqual(supabaseCalls[0].body.length, 4);
+    assert.ok(supabaseCalls[0].body.every((row) => row.active === false && row.probability === 0));
+    assert.strictEqual(supabaseCalls[1].restPath, 'app_settings?id=eq.default');
+    assert.strictEqual(supabaseCalls[1].method, 'PATCH');
+    assert.strictEqual(supabaseCalls[1].body.process_controls.seededExtendedGiftsV1, true);
+    assert.strictEqual(supabaseStore.gifts.length, 13);
+    assert.strictEqual(supabaseStore.settings.processControls.seededExtendedGiftsV1, true);
+
+    // 5. Subsequent Supabase load after admin deletes a gift makes ZERO extra requests
+    supabaseStore.gifts = supabaseStore.gifts.filter((g) => g.id !== 'gift-gourmet-skillet');
+    await ensureExtendedGiftsSeededSupabase(supabaseStore, {
+      requestFn: async () => {
+        throw new Error('Should not perform any Supabase write after seededExtendedGiftsV1 is true');
+      },
+    });
+    assert.strictEqual(supabaseStore.gifts.length, 12);
+  });
+
+  test('local JSON store auto-seeds missing extended gifts once on load without altering existing probabilities and stays deleted after removal', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'royal-extended-gifts-'));
+    const storePath = path.join(tmpDir, 'store.json');
+    const authPath = path.join(tmpDir, 'auth.json');
+    try {
+      const legacy9 = DEFAULT_GIFTS.slice(0, 9).map((g, idx) => ({
+        ...g,
+        probability: idx === 0 ? 42 : g.probability,
+      }));
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify(
+          {
+            settings: {
+              advisorName: 'Legacy Advisor',
+              randomizeGifts: true,
+              processControls: { publicFormEnabled: true },
+            },
+            gifts: legacy9,
+            leads: [],
+            qrHistory: [],
+            referrers: [],
+            visitLog: [],
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+
+      // Run a fresh isolated import of server/index.js pointing at our legacy store.json
+      const { execFileSync } = await import('node:child_process');
+      const serverUrl = new URL('../server/index.js', import.meta.url).href;
+      const script = `
+        import fs from 'node:fs';
+        const mod = await import(${JSON.stringify(serverUrl)});
+        const app = mod.default;
+        const srv = app.listen(0);
+        const port = srv.address().port;
+        try {
+          const res = await fetch('http://127.0.0.1:' + port + '/api/state');
+          const data = await res.json();
+          const saved = JSON.parse(fs.readFileSync(process.env.TEST_STORE_PATH, 'utf8'));
+          // Simulate admin deleting one extended gift from persisted store, then re-fetching state
+          saved.gifts = saved.gifts.filter((g) => g.id !== 'gift-steel-colander');
+          fs.writeFileSync(process.env.TEST_STORE_PATH, JSON.stringify(saved, null, 2), 'utf8');
+          const res2 = await fetch('http://127.0.0.1:' + port + '/api/state');
+          const data2 = await res2.json();
+          console.log(JSON.stringify({
+            firstCount: data.gifts.length,
+            firstProb0: data.gifts[0].probability,
+            flagPersisted: saved.settings.processControls.seededExtendedGiftsV1,
+            secondCount: data2.gifts.length,
+            stillDeleted: !data2.gifts.some((g) => g.id === 'gift-steel-colander'),
+          }));
+        } finally {
+          srv.close();
+        }
+      `;
+      const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          TEST_STORE_PATH: storePath,
+          TEST_AUTH_PATH: authPath,
+        },
+        encoding: 'utf8',
+      });
+      const result = JSON.parse(stdout.trim());
+      assert.strictEqual(result.firstCount, 13);
+      assert.strictEqual(result.firstProb0, 42);
+      assert.strictEqual(result.flagPersisted, true);
+      assert.strictEqual(result.secondCount, 12);
+      assert.strictEqual(result.stillDeleted, true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

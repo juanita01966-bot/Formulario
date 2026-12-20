@@ -474,7 +474,7 @@ export const GiftLightboxModal: React.FC<GiftLightboxModalProps> = ({
                             onError={() =>
                               setImgErrors((prev) => ({ ...prev, [currentGift.id]: true }))
                             }
-                            className="max-h-full max-w-full object-contain drop-shadow-[0_24px_38px_rgba(0,0,0,0.72)] transition-transform duration-300"
+                            className="max-h-full max-w-full object-contain bg-transparent select-none drop-shadow-[0_24px_38px_rgba(0,0,0,0.72)] transition-transform duration-300"
                           />
                         ) : (
                           <GiftIllustration
@@ -523,8 +523,8 @@ export const GiftLightboxModal: React.FC<GiftLightboxModalProps> = ({
                     </span>
                   )}
                   {currentGift.active === false && (
-                    <span className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-200">
-                      Catálogo inactivo
+                    <span className="inline-flex items-center rounded-full border border-[#F4D084]/50 bg-[#C88A2B]/22 px-2.5 py-0.5 text-[10.5px] font-bold text-[#FDE68A]">
+                      Exhibición · Catálogo
                     </span>
                   )}
                 </div>
@@ -639,7 +639,7 @@ export const GiftLightboxModal: React.FC<GiftLightboxModalProps> = ({
                             onError={() =>
                               setImgErrors((prev) => ({ ...prev, [g.id]: true }))
                             }
-                            className="h-full w-full object-contain"
+                            className="h-full w-full object-contain bg-transparent select-none"
                           />
                         ) : (
                           <GiftIllustration
@@ -705,10 +705,17 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
     [readOnly, selectedIds, selectedGiftIds]
   );
 
-  // In readOnly showcase mode, show all active gifts; in picker mode, also keep any currently selected inactive gift visible
+  // In readOnly showcase mode, show ALL gifts (active first, then disabled, preserving catalog order in each group);
+  // in picker mode, keep active gifts plus any currently selected inactive gift visible
   const visibleGifts = useMemo(() => {
     if (readOnly) {
-      return gifts.filter((g) => g.active);
+      const activeGifts: GiftItem[] = [];
+      const disabledGifts: GiftItem[] = [];
+      for (const g of gifts) {
+        if (g.active) activeGifts.push(g);
+        else disabledGifts.push(g);
+      }
+      return [...activeGifts, ...disabledGifts];
     }
     const selectedSet = new Set(effectiveSelectedIds);
     return gifts.filter((g) => g.active || selectedSet.has(g.id));
@@ -755,12 +762,19 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         {readOnly ? (
           <div className="min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#22150E]">
-              <Gift className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
-              <span>{resolvedLabel}</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#22150E]">
+                <Gift className="h-3.5 w-3.5 shrink-0 text-[#B84A27]" />
+                <span>{resolvedLabel}</span>
+              </span>
+              {visibleGifts.length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-[#DFCBB3] bg-white/80 px-2 py-0.5 text-[10.5px] font-bold text-[#6E5341] tabular-nums">
+                  {visibleGifts.length} {visibleGifts.length === 1 ? 'regalo' : 'regalos'}
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[#6E5341] mt-0.5 leading-snug">
-              Toca cualquiera para ampliar y mostrar
+              Toca cualquiera para ampliar y mostrar al cliente
             </p>
           </div>
         ) : (
@@ -816,7 +830,9 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
       {/* Visual Responsive Gift Card Grid */}
       {visibleGifts.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#DFCBB3] bg-[#FAF3E8]/60 px-3 py-5 text-center text-xs text-[#6E5341]">
-          No hay regalos activos en el catálogo en este momento.
+          {readOnly
+            ? 'No hay regalos registrados en el catálogo en este momento.'
+            : 'No hay regalos activos en el catálogo en este momento.'}
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 min-w-0">
@@ -904,7 +920,7 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
                       onError={() =>
                         setImgErrors((prev) => ({ ...prev, [gift.id]: true }))
                       }
-                      className="h-full w-full object-contain p-2 drop-shadow-[0_10px_18px_rgba(0,0,0,0.6)] transition-transform duration-300 group-hover:scale-105"
+                      className="h-full w-full object-contain bg-transparent select-none p-2 drop-shadow-[0_10px_18px_rgba(0,0,0,0.6)] transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
                     <GiftIllustration
@@ -916,8 +932,8 @@ export const InteractiveGiftShowcasePicker: React.FC<InteractiveGiftShowcasePick
                   )}
 
                   {gift.active === false && (
-                    <span className="absolute bottom-1 left-1.5 rounded-md bg-black/75 border border-amber-400/50 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                      Inactivo
+                    <span className="absolute bottom-1.5 left-1.5 z-10 inline-flex items-center rounded-full bg-black/75 border border-[#F4D084]/55 px-2 py-0.5 text-[9.5px] font-bold tracking-wide text-[#FDE68A] backdrop-blur-sm shadow-sm">
+                      {readOnly ? 'Exhibición' : 'Inactivo'}
                     </span>
                   )}
                 </div>

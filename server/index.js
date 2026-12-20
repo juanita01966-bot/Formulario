@@ -6,6 +6,190 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
+const EXTENDED_GIFTS_V1 = [
+  {
+    id: 'gift-whistling-kettle',
+    name: 'Tetera Silbadora de Acero Inoxidable',
+    subtitle:
+      'Tetera Royal Prestige en acero inoxidable grado quirúrgico con acabado espejo y silbato ergonómico.',
+    usageTip:
+      'Hierve agua para té, café o infusiones de forma rápida y segura con su silbato avisador y asa fría al tacto.',
+    tag: 'Línea Térmica · $280 USD',
+    visualKey: 'kettle',
+    customImageUrl: '/sin%20fondo/royal-tetera-silbadora.png',
+    accentColor: '#B8862D',
+    active: false,
+    stockLabel: 'Disponible',
+    probability: 0,
+  },
+  {
+    id: 'gift-gourmet-skillet',
+    name: 'Sartén Gourmet con Tapa de Acero',
+    subtitle:
+      'Sartén profesional Royal Prestige en acero inoxidable de grado quirúrgico con tapa pulida espejo.',
+    usageTip:
+      'Prepara carnes, vegetales y salteados sin exceso de aceite conservando el sabor y los nutrientes naturales.',
+    tag: 'Cocina Saludable · $490 USD',
+    visualKey: 'skillet',
+    customImageUrl: '/sin%20fondo/royal-sarten-gourmet.png',
+    accentColor: '#9E3316',
+    active: false,
+    stockLabel: 'Edición Exclusiva',
+    probability: 0,
+  },
+  {
+    id: 'gift-kitchen-shears',
+    name: 'Tijeras de Cocina Precision Series',
+    subtitle:
+      'Tijeras culinarias forjadas en acero inoxidable de alto filo con mango ergonómico antideslizante.',
+    usageTip:
+      'Corta hierbas, aves, vegetales y empaques con precisión profesional y limpieza sencilla.',
+    tag: 'Precision Cut · $180 USD',
+    visualKey: 'knife',
+    customImageUrl: '/sin%20fondo/royal-tijeras-cocina.png',
+    accentColor: '#475569',
+    active: false,
+    stockLabel: 'Disponible',
+    probability: 0,
+  },
+  {
+    id: 'gift-steel-colander',
+    name: 'Colador de Acero Inoxidable',
+    subtitle:
+      'Colador profesional Royal Prestige en acero inoxidable pulido con asas firmes y base estable.',
+    usageTip:
+      'Escurre pastas, lava frutas y verduras frescas directo en el fregadero sin deformarse ni oxidarse.',
+    tag: 'Colección Acero · $220 USD',
+    visualKey: 'bowls',
+    customImageUrl: '/sin%20fondo/royal-colador-acero.png',
+    accentColor: '#64748B',
+    active: false,
+    stockLabel: 'Disponible',
+    probability: 0,
+  },
+];
+
+const DEFAULT_GIFTS = [
+  {
+    id: 'gift-utensils-6',
+    name: 'Juego de Utensilios de 6 Piezas',
+    subtitle: 'Set de 6 utensilios profesionales Royal Prestige en acero inoxidable de grado quirúrgico.',
+    usageTip: 'Úsalos para voltear, servir pastas, guisos y caldos sin rayar ni dañar tus ollas o sartenes.',
+    tag: 'Colección Acero · $300 USD',
+    visualKey: 'cutlery',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_ccc0c9bc-Photoroom.png',
+    accentColor: '#C88A2B',
+    active: true,
+    stockLabel: 'Edición Exclusiva',
+    probability: 30,
+  },
+  {
+    id: 'gift-utensil-holder',
+    name: 'Recipiente para Utensilios',
+    subtitle: 'Cilindro organizador Royal Prestige en acero inoxidable cepillado con base firme (MISC SP0145).',
+    usageTip: 'Mantén tus espátulas y cucharones favoritos secos, ordenados y siempre a la mano junto a la estufa.',
+    tag: 'Organización · $99 USD',
+    visualKey: 'pot',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_b86f199c-Photoroom.png',
+    accentColor: '#8C6E58',
+    active: true,
+    stockLabel: 'Disponible',
+    probability: 30,
+  },
+  {
+    id: 'gift-bowls-3',
+    name: 'Juego de 3 Tazones para Mezclar',
+    subtitle: 'Set de 3 tazones herméticos en acero inoxidable con base antideslizante y tapas selladoras (PREM PR4902).',
+    usageTip: 'Prepara masas, marina carnes y conserva ensaladas frescas por más días gracias a su sello hermético.',
+    tag: 'Favorito del Chef · $500 USD',
+    visualKey: 'bowls',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_17872483-Photoroom.png',
+    accentColor: '#B84A27',
+    active: true,
+    stockLabel: 'Alta Demanda',
+    probability: 30,
+  },
+  {
+    id: 'gift-santoku-5',
+    name: 'Cuchillo Santoku 5"',
+    subtitle: 'Cuchillo de precisión alveolado de 5 pulgadas con acero forjado Royal Prestige (MISC SP0296).',
+    usageTip: 'Sus alvéolos evitan que el alimento se pegue al rebanar verduras finas, quesos o filetes con corte limpio.',
+    tag: 'Corte Maestro · $550 USD',
+    visualKey: 'knife',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_a69260c7-Photoroom.png',
+    accentColor: '#8C3B20',
+    active: true,
+    stockLabel: 'Edición Limitada',
+    probability: 5,
+  },
+  {
+    id: 'gift-cleaver-7',
+    name: 'Hacha de Cocina de 7"',
+    subtitle: 'Hacha profesional de 7 pulgadas en acero balanceado de alto desempeño Royal Prestige (MRCH CU0825).',
+    usageTip: 'Aprovecha su hoja ancha para trozar carnes con firmeza y trasladar ingredientes picados de la tabla a la olla.',
+    tag: 'Precision Cut · $450 USD',
+    visualKey: 'knife',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_4eb72c8b-Photoroom.png',
+    accentColor: '#5B4636',
+    active: true,
+    stockLabel: 'Disponible',
+    probability: 3,
+  },
+  {
+    id: 'gift-icecream-2',
+    name: 'Juego de 2 Copas para Helado',
+    subtitle: 'Dúo de copas térmicas de acero pulido espejo diseñadas para postres y sorbetes (MISC SP0252).',
+    usageTip: 'Enfría las copas 5 minutos antes de servir para mantener helados, mousses o frutas fríos por más tiempo.',
+    tag: 'Mesa Gourmet · $199 USD',
+    visualKey: 'bowls',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_0f9b4d38-Photoroom.png',
+    accentColor: '#C88A2B',
+    active: true,
+    stockLabel: 'Disponible',
+    probability: 30,
+  },
+  {
+    id: 'gift-mugs-2',
+    name: 'Juego de 2 Tazas con Pared Doble',
+    subtitle: 'Par de tazas térmicas de doble pared en acero inoxidable Royal Prestige (MISC SP0136).',
+    usageTip: 'Disfruta café, té o chocolate a temperatura ideal sin quemarte las manos ni generar condensación.',
+    tag: 'Experiencia Térmica · $200 USD',
+    visualKey: 'kettle',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_c2f45d1c-Photoroom.png',
+    accentColor: '#7C4327',
+    active: true,
+    stockLabel: 'Disponible',
+    probability: 30,
+  },
+  {
+    id: 'gift-bamboo-large',
+    name: 'Tabla de Bambú Grande',
+    subtitle: 'Tabla de corte artesanal en bambú orgánico prensado con canal colector de jugos (PREM PR0008).',
+    usageTip: 'Corta con seguridad cuidando el filo de tus cuchillos y usa su canal lateral para recoger jugos al asar carnes.',
+    tag: 'Madera Noble · $300 USD',
+    visualKey: 'bamboo',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_ba6c52cc-Photoroom.png',
+    accentColor: '#A66328',
+    active: true,
+    stockLabel: 'Disponible',
+    probability: 5,
+  },
+  {
+    id: 'gift-warmer-pro',
+    name: 'Royal Prestige Warmer Pro',
+    subtitle: 'Contenedor térmico eléctrico portátil para conservar tortillas y platillos calientes (PREM PE4000).',
+    usageTip: 'Mantén tus tortillas suaves y comidas calientes en la mesa o en reuniones gracias a su batería recargable portátil.',
+    tag: 'Edición Estrella · $600 USD',
+    visualKey: 'thermo',
+    customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_621e0247-Photoroom.png',
+    accentColor: '#4B644A',
+    active: true,
+    stockLabel: 'Edición Estrella',
+    probability: 10,
+  },
+  ...EXTENDED_GIFTS_V1,
+];
+
 const BUNDLED_DEFAULT_STORE = {
   settings: {
     advisorName: 'Jose Miguel Ciprian',
@@ -41,127 +225,10 @@ const BUNDLED_DEFAULT_STORE = {
       rapidLeadBypassDisabledAccountIds: [],
       googleCalendarLinks: {},
       aiManagerAccentColor: null,
+      seededExtendedGiftsV1: false,
     },
   },
-  gifts: [
-    {
-      id: 'gift-utensils-6',
-      name: 'Juego de Utensilios de 6 Piezas',
-      subtitle: 'Set de 6 utensilios profesionales Royal Prestige en acero inoxidable de grado quirúrgico.',
-      usageTip: 'Úsalos para voltear, servir pastas, guisos y caldos sin rayar ni dañar tus ollas o sartenes.',
-      tag: 'Colección Acero · $300 USD',
-      visualKey: 'cutlery',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_ccc0c9bc-Photoroom.png',
-      accentColor: '#C88A2B',
-      active: true,
-      stockLabel: 'Edición Exclusiva',
-      probability: 30,
-    },
-    {
-      id: 'gift-utensil-holder',
-      name: 'Recipiente para Utensilios',
-      subtitle: 'Cilindro organizador Royal Prestige en acero inoxidable cepillado con base firme (MISC SP0145).',
-      usageTip: 'Mantén tus espátulas y cucharones favoritos secos, ordenados y siempre a la mano junto a la estufa.',
-      tag: 'Organización · $99 USD',
-      visualKey: 'pot',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_b86f199c-Photoroom.png',
-      accentColor: '#8C6E58',
-      active: true,
-      stockLabel: 'Disponible',
-      probability: 30,
-    },
-    {
-      id: 'gift-bowls-3',
-      name: 'Juego de 3 Tazones para Mezclar',
-      subtitle: 'Set de 3 tazones herméticos en acero inoxidable con base antideslizante y tapas selladoras (PREM PR4902).',
-      usageTip: 'Prepara masas, marina carnes y conserva ensaladas frescas por más días gracias a su sello hermético.',
-      tag: 'Favorito del Chef · $500 USD',
-      visualKey: 'bowls',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.48_17872483-Photoroom.png',
-      accentColor: '#B84A27',
-      active: true,
-      stockLabel: 'Alta Demanda',
-      probability: 30,
-    },
-    {
-      id: 'gift-santoku-5',
-      name: 'Cuchillo Santoku 5"',
-      subtitle: 'Cuchillo de precisión alveolado de 5 pulgadas con acero forjado Royal Prestige (MISC SP0296).',
-      usageTip: 'Sus alvéolos evitan que el alimento se pegue al rebanar verduras finas, quesos o filetes con corte limpio.',
-      tag: 'Corte Maestro · $550 USD',
-      visualKey: 'knife',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_a69260c7-Photoroom.png',
-      accentColor: '#8C3B20',
-      active: true,
-      stockLabel: 'Edición Limitada',
-      probability: 5,
-    },
-    {
-      id: 'gift-cleaver-7',
-      name: 'Hacha de Cocina de 7"',
-      subtitle: 'Hacha profesional de 7 pulgadas en acero balanceado de alto desempeño Royal Prestige (MRCH CU0825).',
-      usageTip: 'Aprovecha su hoja ancha para trozar carnes con firmeza y trasladar ingredientes picados de la tabla a la olla.',
-      tag: 'Precision Cut · $450 USD',
-      visualKey: 'knife',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_4eb72c8b-Photoroom.png',
-      accentColor: '#5B4636',
-      active: true,
-      stockLabel: 'Disponible',
-      probability: 3,
-    },
-    {
-      id: 'gift-icecream-2',
-      name: 'Juego de 2 Copas para Helado',
-      subtitle: 'Dúo de copas térmicas de acero pulido espejo diseñadas para postres y sorbetes (MISC SP0252).',
-      usageTip: 'Enfría las copas 5 minutos antes de servir para mantener helados, mousses o frutas fríos por más tiempo.',
-      tag: 'Mesa Gourmet · $199 USD',
-      visualKey: 'bowls',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.49_0f9b4d38-Photoroom.png',
-      accentColor: '#C88A2B',
-      active: true,
-      stockLabel: 'Disponible',
-      probability: 30,
-    },
-    {
-      id: 'gift-mugs-2',
-      name: 'Juego de 2 Tazas con Pared Doble',
-      subtitle: 'Par de tazas térmicas de doble pared en acero inoxidable Royal Prestige (MISC SP0136).',
-      usageTip: 'Disfruta café, té o chocolate a temperatura ideal sin quemarte las manos ni generar condensación.',
-      tag: 'Experiencia Térmica · $200 USD',
-      visualKey: 'kettle',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_c2f45d1c-Photoroom.png',
-      accentColor: '#7C4327',
-      active: true,
-      stockLabel: 'Disponible',
-      probability: 30,
-    },
-    {
-      id: 'gift-bamboo-large',
-      name: 'Tabla de Bambú Grande',
-      subtitle: 'Tabla de corte artesanal en bambú orgánico prensado con canal colector de jugos (PREM PR0008).',
-      usageTip: 'Corta con seguridad cuidando el filo de tus cuchillos y usa su canal lateral para recoger jugos al asar carnes.',
-      tag: 'Madera Noble · $300 USD',
-      visualKey: 'bamboo',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_ba6c52cc-Photoroom.png',
-      accentColor: '#A66328',
-      active: true,
-      stockLabel: 'Disponible',
-      probability: 5,
-    },
-    {
-      id: 'gift-warmer-pro',
-      name: 'Royal Prestige Warmer Pro',
-      subtitle: 'Contenedor térmico eléctrico portátil para conservar tortillas y platillos calientes (PREM PE4000).',
-      usageTip: 'Mantén tus tortillas suaves y comidas calientes en la mesa o en reuniones gracias a su batería recargable portátil.',
-      tag: 'Edición Estrella · $600 USD',
-      visualKey: 'thermo',
-      customImageUrl: '/sin%20fondo/WhatsApp_Image_2026-11-17_at_7.45.50_621e0247-Photoroom.png',
-      accentColor: '#4B644A',
-      active: true,
-      stockLabel: 'Edición Estrella',
-      probability: 10,
-    },
-  ],
+  gifts: DEFAULT_GIFTS,
   leads: [],
   qrHistory: [],
   referrers: [],
@@ -249,6 +316,7 @@ const DEFAULT_PROCESS_CONTROLS = {
   rapidLeadBypassDisabledAccountIds: [],
   googleCalendarLinks: {},
   aiManagerAccentColor: null,
+  seededExtendedGiftsV1: false,
 };
 const AI_MANAGER_ACCENT_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 const VALID_CATEGORIES = new Set(['none', 'cita', 'demo', 'orden', 'ambas']);
@@ -2054,6 +2122,7 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     rapidLeadBypassDisabledAccountIds,
     googleCalendarLinks,
     aiManagerAccentColor,
+    seededExtendedGiftsV1: pickBool('seededExtendedGiftsV1'),
   };
 }
 
@@ -4022,12 +4091,53 @@ function readDefaultStore() {
   return JSON.parse(JSON.stringify(BUNDLED_DEFAULT_STORE));
 }
 
+function computeExtendedGiftsSeed(store) {
+  const currentControls = sanitizeProcessControls(
+    store?.settings?.processControls,
+    DEFAULT_PROCESS_CONTROLS
+  );
+  const currentGifts = Array.isArray(store?.gifts) ? store.gifts : [];
+  if (currentControls.seededExtendedGiftsV1) {
+    return {
+      seeded: false,
+      missingGifts: [],
+      nextGifts: currentGifts,
+      nextProcessControls: currentControls,
+    };
+  }
+  const existingIds = new Set(currentGifts.map((g) => g && g.id).filter(Boolean));
+  const missingGifts = EXTENDED_GIFTS_V1.filter((gift) => !existingIds.has(gift.id)).map((gift) =>
+    normalizeGiftRecord({ ...gift, active: false, probability: 0 }, 0)
+  );
+  const nextGifts = [...currentGifts, ...missingGifts];
+  const nextProcessControls = sanitizeProcessControls(
+    { ...currentControls, seededExtendedGiftsV1: true },
+    currentControls
+  );
+  return {
+    seeded: true,
+    missingGifts,
+    nextGifts,
+    nextProcessControls,
+  };
+}
+
 function ensureStore() {
   if (IS_VERCEL) {
     return readDefaultStore();
   }
   if (!fs.existsSync(STORE_PATH)) {
     const initial = readDefaultStore();
+    initial.settings = {
+      ...initial.settings,
+      processControls: sanitizeProcessControls(
+        {
+          ...(initial.settings?.processControls || DEFAULT_PROCESS_CONTROLS),
+          seededExtendedGiftsV1: true,
+        },
+        DEFAULT_PROCESS_CONTROLS
+      ),
+    };
     writeJsonFileSafely(STORE_PATH, initial);
     return initial;
   }
@@ -4052,7 +4162,7 @@ function ensureStore() {
         typeof defaults.settings.randomizeGifts === 'boolean' ? defaults.settings.randomizeGifts : true;
     }
     const rawGifts = Array.isArray(parsed.gifts) && parsed.gifts.length > 0 ? parsed.gifts : defaults.gifts;
-    return {
+    const loadedStore = {
       settings: mergedSettings,
       gifts: rawGifts.map((g) => normalizeGiftRecord(g, DEFAULT_GIFT_PROBABILITY)),
       leads: Array.isArray(parsed.leads) ? parsed.leads.map(normalizeLeadRecord) : defaults.leads,
@@ -4079,8 +4189,28 @@ function ensureStore() {
             .slice(0, MAX_ACTIVITY_LOGS)
         : defaults.activityLogs || [],
     };
+    const seedResult = computeExtendedGiftsSeed(loadedStore);
+    if (seedResult.seeded) {
+      loadedStore.gifts = seedResult.nextGifts;
+      loadedStore.settings = {
+        ...loadedStore.settings,
+        processControls: seedResult.nextProcessControls,
+      };
+      writeJsonFileSafely(STORE_PATH, loadedStore);
+    }
+    return loadedStore;
   } catch {
     const initial = readDefaultStore();
+    initial.settings = {
+      ...initial.settings,
+      processControls: sanitizeProcessControls(
+        {
+          ...(initial.settings?.processControls || DEFAULT_PROCESS_CONTROLS),
+          seededExtendedGiftsV1: true,
+        },
+        DEFAULT_PROCESS_CONTROLS
+      ),
+    };
     writeJsonFileSafely(STORE_PATH, initial);
     return initial;
   }
@@ -6124,6 +6254,106 @@ function mapVisitRow(row) {
   });
 }
 
+let extendedGiftsSeedInFlightPromise = null;
+
+async function ensureExtendedGiftsSeededSupabase(store, options = {}) {
+  if (!store || typeof store !== 'object') return store;
+  const seedResult = computeExtendedGiftsSeed(store);
+  if (!seedResult.seeded) {
+    return store;
+  }
+
+  const requestFn = typeof options.requestFn === 'function' ? options.requestFn : supabaseRest;
+  const isDefaultTransport = typeof options.requestFn !== 'function';
+
+  const runSeed = async () => {
+    const baseSortOrder = Array.isArray(store.gifts) ? store.gifts.length : 0;
+    if (seedResult.missingGifts.length > 0) {
+      const rowsToInsert = seedResult.missingGifts.map((gift, idx) => {
+        const probability = sanitizeGiftProbability(gift.probability, 0);
+        memoryGiftUsageTips.set(gift.id, gift.usageTip || '');
+        memoryGiftProbabilities.set(gift.id, probability);
+        return {
+          id: gift.id,
+          name: gift.name,
+          subtitle: gift.subtitle,
+          usage_tip: gift.usageTip || '',
+          tag: gift.tag,
+          visual_key: gift.visualKey,
+          custom_image_url: gift.customImageUrl || null,
+          accent_color: gift.accentColor,
+          active: false,
+          stock_label: gift.stockLabel,
+          probability,
+          sort_order: baseSortOrder + idx + 1,
+        };
+      });
+      await supabaseWriteWithOptionalColumns(
+        'gifts',
+        'POST',
+        { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+        rowsToInsert,
+        ['usage_tip', 'probability'],
+        requestFn
+      );
+    }
+
+    memoryProcessControls = seedResult.nextProcessControls;
+    memorySettingsFallback.processControls = seedResult.nextProcessControls;
+    if (isDefaultTransport) {
+      saveSupabaseOverlay();
+    }
+    await supabaseWriteWithOptionalColumns(
+      'app_settings?id=eq.default',
+      'PATCH',
+      { Prefer: 'return=minimal' },
+      {
+        process_controls: seedResult.nextProcessControls,
+        updated_at: new Date().toISOString(),
+      },
+      [
+        'gift_theme',
+        'custom_box_color',
+        'showcase_style',
+        'randomize_gifts',
+        'referral_prize_rule',
+        'process_controls',
+      ],
+      requestFn
+    );
+
+    store.gifts = seedResult.nextGifts;
+    store.settings = {
+      ...store.settings,
+      processControls: seedResult.nextProcessControls,
+    };
+    return store;
+  };
+
+  if (!isDefaultTransport) {
+    return runSeed();
+  }
+
+  if (extendedGiftsSeedInFlightPromise) {
+    try {
+      await extendedGiftsSeedInFlightPromise;
+      store.gifts = seedResult.nextGifts;
+      store.settings = {
+        ...store.settings,
+        processControls: seedResult.nextProcessControls,
+      };
+    } catch {
+      // Leave store unchanged if the in-flight seed attempt failed
+    }
+    return store;
+  }
+
+  extendedGiftsSeedInFlightPromise = runSeed().finally(() => {
+    extendedGiftsSeedInFlightPromise = null;
+  });
+  return extendedGiftsSeedInFlightPromise;
+}
+
 async function fetchSupabaseStore() {
   const defaults = readDefaultStore();
   let qrTableMissing = false;
@@ -6193,7 +6423,7 @@ async function fetchSupabaseStore() {
         }),
   ]);
 
-  return {
+  const hydratedStore = {
     settings: mapSettingsRow(Array.isArray(settingsRows) ? settingsRows[0] : null),
     gifts:
       Array.isArray(giftRows) && giftRows.length > 0
@@ -6231,6 +6461,14 @@ async function fetchSupabaseStore() {
         ? activityRows.map(mapActivityLogRow).filter(Boolean).slice(0, MAX_ACTIVITY_LOGS)
         : [],
   };
+
+  try {
+    await ensureExtendedGiftsSeededSupabase(hydratedStore);
+  } catch (err) {
+    logServerError('ensureExtendedGiftsSeededSupabase', err);
+  }
+
+  return hydratedStore;
 }
 
 async function getActiveStore() {
@@ -10930,7 +11168,10 @@ async function handleMasterReset(req, res) {
             DEFAULT_REFERRAL_PRIZE_RULE
           );
           const defaultProcessControls = sanitizeProcessControls(
-            defaults.settings.processControls,
+            {
+              ...(defaults.settings.processControls || DEFAULT_PROCESS_CONTROLS),
+              seededExtendedGiftsV1: true,
+            },
             DEFAULT_PROCESS_CONTROLS
           );
           memoryProcessControls = defaultProcessControls;
@@ -11002,7 +11243,16 @@ async function handleMasterReset(req, res) {
           }
           if (shouldResetCatalog) {
             local.gifts = defaults.gifts;
-            local.settings = { ...defaults.settings };
+            local.settings = {
+              ...defaults.settings,
+              processControls: sanitizeProcessControls(
+                {
+                  ...(defaults.settings.processControls || DEFAULT_PROCESS_CONTROLS),
+                  seededExtendedGiftsV1: true,
+                },
+                DEFAULT_PROCESS_CONTROLS
+              ),
+            };
           }
           writeStore(local);
         }
@@ -11074,7 +11324,16 @@ async function handleMasterReset(req, res) {
       }
       if (shouldResetCatalog) {
         store.gifts = defaults.gifts;
-        store.settings = { ...defaults.settings };
+        store.settings = {
+          ...defaults.settings,
+          processControls: sanitizeProcessControls(
+            {
+              ...(defaults.settings.processControls || DEFAULT_PROCESS_CONTROLS),
+              seededExtendedGiftsV1: true,
+            },
+            DEFAULT_PROCESS_CONTROLS
+          ),
+        };
       }
       await recordSecurityAlert(
         {
@@ -24539,9 +24798,13 @@ if (!IS_VERCEL && !IS_TESTING) {
 }
 
 export {
+  DEFAULT_GIFTS,
+  EXTENDED_GIFTS_V1,
   DEFAULT_GIFT_PROBABILITY,
   DEFAULT_REFERRAL_PRIZE_RULE,
   DEFAULT_PROCESS_CONTROLS,
+  computeExtendedGiftsSeed,
+  ensureExtendedGiftsSeededSupabase,
   isElevatedAdminRole,
   isLiderOrAbove,
   isPureLiderRole,

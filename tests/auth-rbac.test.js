@@ -970,7 +970,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
       assert.deepStrictEqual(resetData.state.leads, []);
       assert.deepStrictEqual(resetData.state.qrHistory, []);
       assert.deepStrictEqual(resetData.state.visitLog, []);
-      assert.strictEqual(resetData.state.gifts.length, 9);
+      assert.strictEqual(resetData.state.gifts.length, 13);
     });
   });
 
