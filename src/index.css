@@ -2534,19 +2534,23 @@ a {
   [data-dsb-role-label="ai_manager"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f7dc88 !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #d8b4fe !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.72),
     0 0 16px rgba(167, 139, 250, 0.42);
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f2c6ce !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #b5e2fa !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #dce8be !important;
 }
 .dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="embajador"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
@@ -2562,19 +2566,23 @@ a {
   [data-dsb-role-label="ai_manager"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f9e092 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #ddd6fe !important;
   text-shadow:
     0 2px 10px rgba(3, 10, 32, 0.78),
     0 0 16px rgba(196, 181, 253, 0.44);
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f5ced5 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #bae6fd !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
+.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
+  [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #e0ecc4 !important;
 }
 .dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="embajador"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {

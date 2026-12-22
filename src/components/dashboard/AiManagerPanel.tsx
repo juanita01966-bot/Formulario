@@ -2451,38 +2451,50 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 const roleIsRainbow = isRainbowAccent(roleAccent);
                 const roleDotColor = isValidHexColor(roleAccent) ? roleAccent : item.defaultHex;
                 const isActiveRole = selectedColorRole === item.role;
+                const pillPreviewAccent = isActiveRole ? draftRoleAccent : roleAccent;
+                const pillPreviewMode = getRoleAccentMode(item.role, pillPreviewAccent);
+                const pillPreviewVars = getRoleAccentCssVars(
+                  item.role,
+                  pillPreviewAccent
+                ) as React.CSSProperties;
                 return (
-                  <button
+                  <div
                     key={item.role}
-                    type="button"
-                    onClick={() => setSelectedColorRole(item.role)}
-                    data-preserve-surface={isActiveRole ? 'true' : undefined}
-                    className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer min-w-0 ${
-                      isActiveRole
-                        ? 'dsb-role-btn-primary text-white shadow-md scale-[1.01]'
-                        : 'dsb-glass-subtle hover:brightness-105 text-[#22150E]'
-                    }`}
+                    data-role-accent-preview={pillPreviewMode}
+                    style={isActiveRole ? pillPreviewVars : undefined}
+                    className="min-w-0"
                   >
-                    <span
-                      data-preserve-surface="true"
-                      className={`h-5 w-5 shrink-0 rounded-full border border-white/60 shadow-sm ${
-                        roleIsRainbow ? 'dsb-ai-rainbow-strip' : ''
+                    <button
+                      type="button"
+                      onClick={() => setSelectedColorRole(item.role)}
+                      data-preserve-surface={isActiveRole ? 'true' : undefined}
+                      className={`w-full flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer min-w-0 ${
+                        isActiveRole
+                          ? 'dsb-role-btn-primary text-white shadow-md scale-[1.01]'
+                          : 'dsb-glass-subtle hover:brightness-105 text-[#22150E]'
                       }`}
-                      style={roleIsRainbow ? undefined : { backgroundColor: roleDotColor }}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-bold truncate leading-tight">
-                        {item.label}
-                      </span>
+                    >
                       <span
-                        className={`block text-[10px] font-mono truncate ${
-                          isActiveRole ? 'text-white/80' : 'text-[#6B5447]'
+                        data-preserve-surface="true"
+                        className={`h-5 w-5 shrink-0 rounded-full border border-white/60 shadow-sm ${
+                          roleIsRainbow ? 'dsb-ai-rainbow-strip' : ''
                         }`}
-                      >
-                        {roleIsRainbow ? 'RAINBOW' : roleAccent ? roleAccent : 'Original'}
+                        style={roleIsRainbow ? undefined : { backgroundColor: roleDotColor }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold truncate leading-tight">
+                          {item.label}
+                        </span>
+                        <span
+                          className={`block text-[10px] font-mono truncate ${
+                            isActiveRole ? 'text-white/85' : 'text-[#6B5447]'
+                          }`}
+                        >
+                          {roleIsRainbow ? 'RAINBOW' : roleAccent ? roleAccent : 'Original'}
+                        </span>
                       </span>
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -2789,7 +2801,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               </div>
 
               {/* Save / Reset Controls */}
-              <div className="dsb-glass rounded-[22px] p-4 space-y-2.5">
+              <div
+                data-role-accent-preview={previewMode}
+                style={previewCssVars}
+                className="dsb-glass rounded-[22px] p-4 space-y-2.5"
+              >
                 <button
                   type="button"
                   disabled={savingAccentColor || isDraftSameAsSaved}

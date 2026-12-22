@@ -608,12 +608,12 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
                   className={`inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                     active
                       ? isAiPill
-                        ? 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border-[#F5D67B]/60 shadow-sm'
+                        ? 'dsb-role-btn-primary text-white shadow-sm'
                         : isLiderPill
                           ? 'bg-gradient-to-r from-[#4C1D95] via-[#6D28D9] to-[#7C3AED] text-white border-[#DDD6FE]/50 shadow-sm'
                           : 'bg-gradient-to-r from-[#8B0018] to-[#B91C1C] text-white border-white/25 shadow-sm'
                       : isAiPill
-                        ? 'border-[#C8962E]/35 bg-amber-50 text-[#8A5610] hover:bg-amber-100'
+                        ? 'dsb-role-badge-soft hover:brightness-105'
                         : isLiderPill
                           ? 'border-violet-300/70 bg-violet-50 text-[#5B21B6] hover:bg-violet-100'
                           : 'border-slate-200 bg-white/65 text-slate-700 hover:bg-white'
