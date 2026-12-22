@@ -448,7 +448,7 @@ describe('Anti-Fraud Engine, Canonical Phone Deduplication & Security Center Sui
           },
           body: JSON.stringify({
             callOutcome: 'scheduled',
-            appointmentDate: `2026-12-2${i + 1}`,
+            appointmentDate: new Date(Date.now() + 86400000 * (i + 3)).toISOString().slice(0, 10),
             appointmentSlot: 'manana',
             priorityLevel: 1,
           }),

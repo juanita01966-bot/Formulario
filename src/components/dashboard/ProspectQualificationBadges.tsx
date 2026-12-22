@@ -4,6 +4,7 @@ import {
   CalendarCheck2,
   ChefHat,
   Clock,
+  CreditCard,
   Droplets,
   Flag,
   Flame,
@@ -243,6 +244,59 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
       Number.isFinite(q.addressCoords.lng)
   );
 
+  const usCreditBadge = (() => {
+    if (!q) return null;
+    const rawScore =
+      typeof q.usCreditScore === 'number' &&
+      Number.isFinite(q.usCreditScore) &&
+      q.usCreditScore >= 300 &&
+      q.usCreditScore <= 850
+        ? Math.round(q.usCreditScore)
+        : null;
+    const scorePart = rawScore !== null ? ` · ${rawScore} pts` : '';
+    const inferredStatus: 'yes' | 'building' | 'no' | null =
+      q.usCreditEstablished ??
+      (rawScore !== null
+        ? rawScore >= 680
+          ? 'yes'
+          : rawScore >= 580
+            ? 'building'
+            : 'no'
+        : null);
+    const rawLabel = (q.usCreditLabel || '').trim();
+    if (inferredStatus === 'yes') {
+      return {
+        label: `Crédito EE. UU.: Establecido${scorePart}`,
+        title: `${rawLabel || 'Crédito establecido en EE. UU.'}${scorePart}`,
+        className:
+          'border-amber-300/75 bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 font-bold text-white shadow-[0_4px_12px_-4px_rgba(5,150,105,0.45)]',
+        preserveSurface: true,
+      };
+    }
+    if (inferredStatus === 'building') {
+      return {
+        label: `Crédito EE. UU.: En construcción${scorePart}`,
+        title: `${rawLabel || 'Construyendo crédito en EE. UU.'}${scorePart}`,
+        className: 'border-amber-300/85 bg-amber-50 font-bold text-amber-950',
+      };
+    }
+    if (inferredStatus === 'no') {
+      return {
+        label: `Crédito EE. UU.: Sin historial${scorePart}`,
+        title: `${rawLabel || 'Sin historial de crédito en EE. UU.'}${scorePart}`,
+        className: 'border-slate-300 bg-slate-100 font-semibold text-slate-700',
+      };
+    }
+    if (rawLabel) {
+      return {
+        label: `${rawLabel}${scorePart}`,
+        title: `${rawLabel}${scorePart}`,
+        className: 'border-[#EAD9C2] bg-[#FAF3E8] font-semibold text-[#4E382B]',
+      };
+    }
+    return null;
+  })();
+
   // 2. Structured Qualification Grid items
   const whoCooksLabel = formatWhoCooksLabel(q?.whoCooks);
   const householdWorkLabel = formatHouseholdWorkLabel(q?.householdWorkStatus);
@@ -372,12 +426,12 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
     });
   }
 
-  const hasStructuredQual = Boolean(qualRows.length > 0 || hasGoldenTicketInfo);
+  const hasStructuredQual = Boolean(qualRows.length > 0 || hasGoldenTicketInfo || usCreditBadge);
   const legacySummaries =
     !hasStructuredQual && q
       ? [q.creditProfile, q.housingStatus, q.investmentPriority]
           .map((item) => (item || '').trim())
-          .filter((item) => Boolean(item) && !/cr[eé]dito|credit/i.test(item))
+          .filter(Boolean)
       : [];
 
   // 3. Notes Block (Telemarketing Observation + Client Note + Reposo Reason)
@@ -522,6 +576,17 @@ export const ProspectQualificationBadges: React.FC<ProspectQualificationBadgesPr
               className={`h-2 w-2 rounded-full shrink-0 ${lifecycleMeta.dotClassName}`}
             />
             <span className="min-w-0 break-words">{lifecycleMeta.label}</span>
+          </span>
+        )}
+
+        {usCreditBadge && (
+          <span
+            title={usCreditBadge.title}
+            data-preserve-surface={usCreditBadge.preserveSurface ? 'true' : undefined}
+            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border leading-snug ${usCreditBadge.className} ${pillPadding}`}
+          >
+            <CreditCard className={iconClass} />
+            <span className="min-w-0 break-words">{usCreditBadge.label}</span>
           </span>
         )}
 

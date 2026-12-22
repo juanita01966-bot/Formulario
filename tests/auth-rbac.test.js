@@ -514,7 +514,7 @@ describe('Multi-Role Auth, Accounts Security, Telemarketing/Vendedor Workflow & 
         },
         body: JSON.stringify({
           callOutcome: 'scheduled',
-          appointmentDate: '2026-12-20',
+          appointmentDate: new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10),
           appointmentSlot: 'manana',
           priorityLevel: 1,
         }),

@@ -2076,6 +2076,8 @@ export interface EditLeadDetailsPayload {
     decisionMaker?: HouseholdRoleOption | null;
     usesGoldenTicket?: boolean | null;
     goldenTicketArticles?: string[] | null;
+    usCreditEstablished?: 'yes' | 'building' | 'no' | null;
+    usCreditScore?: number | null;
     addressCoords?: { lat: number; lng: number } | null;
     selectedGifts?: SelectedGiftSummary[] | null;
   };

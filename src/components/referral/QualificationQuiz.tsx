@@ -6,6 +6,7 @@ import {
   Briefcase,
   Check,
   ChefHat,
+  CreditCard,
   Droplets,
   Gift,
   GlassWater,
@@ -15,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  CreditTier,
   HouseholdRoleOption,
   HouseholdWorkStatus,
   LeadQualification,
@@ -36,9 +38,22 @@ type QuizStage =
   | 'household_work'
   | 'water_source'
   | 'golden_ticket'
-  | 'future_product';
+  | 'future_product'
+  | 'us_credit';
 
+type UsCreditValue = 'yes' | 'building' | 'no';
 type GoldenTicketAction = 'use' | 'cede';
+
+interface UsCreditOption {
+  id: string;
+  value: UsCreditValue;
+  shortLabel: string;
+  label: string;
+  sublabel: string;
+  tier: CreditTier;
+  minScore: number;
+  maxScore: number;
+}
 
 interface WhoCooksOption {
   id: string;
@@ -187,6 +202,39 @@ const FUTURE_PRODUCTS: readonly ProductOptionItem[] = ROYAL_PRESTIGE_PRODUCTS.ma
   description: product.description,
 }));
 
+const US_CREDIT_OPTIONS: readonly UsCreditOption[] = [
+  {
+    id: 'us-credit-yes',
+    value: 'yes',
+    shortLabel: 'Crédito establecido en EE. UU.',
+    label: 'Sí, ya tengo crédito establecido en EE. UU.',
+    sublabel: 'Cuento con tarjetas de crédito, financiamiento o historial crediticio activo.',
+    tier: 'alto',
+    minScore: 82,
+    maxScore: 100,
+  },
+  {
+    id: 'us-credit-building',
+    value: 'building',
+    shortLabel: 'Construyendo crédito en EE. UU.',
+    label: 'Estoy empezando a construir mi crédito en EE. UU.',
+    sublabel: 'Tengo historial reciente o estoy fortaleciendo mi perfil crediticio.',
+    tier: 'medio',
+    minScore: 52,
+    maxScore: 72,
+  },
+  {
+    id: 'us-credit-no',
+    value: 'no',
+    shortLabel: 'Sin crédito establecido en EE. UU.',
+    label: 'Aún no he establecido crédito en EE. UU.',
+    sublabel: 'Todavía no cuento con historial crediticio en Estados Unidos.',
+    tier: 'basico',
+    minScore: 20,
+    maxScore: 42,
+  },
+];
+
 export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, onComplete }) => {
   const prefersReduced = useReducedMotion();
   const [stage, setStage] = useState<QuizStage>('who_cooks');
@@ -212,17 +260,18 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
   const firstName = leadName.trim().split(/\s+/)[0] || 'Invitado';
 
   const isCedePath = goldenTicketAction === 'cede' || pickedId === 'cede-ticket';
-  const totalSteps = isCedePath ? 4 : 5;
+  const totalSteps = isCedePath ? 5 : 6;
   const currentStep = (() => {
     if (stage === 'who_cooks') return 1;
     if (stage === 'household_work') return 2;
     if (stage === 'water_source') return 3;
     if (stage === 'golden_ticket') return 4;
-    return 5;
+    if (stage === 'future_product') return 5;
+    return totalSteps;
   })();
 
   const progressRatio = Math.min(1, currentStep / totalSteps);
-  const stepLabel = `Paso ${currentStep} de ${totalSteps}`;
+  const stepLabel = stage === 'us_credit' ? 'Último paso' : `Paso ${currentStep} de ${totalSteps}`;
 
   const advanceWithDelay = (choiceId: string, callback: () => void) => {
     if (pickedId || completedRef.current) return;
@@ -235,7 +284,11 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
     }, delayMs);
   };
 
-  const completeQuiz = (action: GoldenTicketAction, productKeys: RoyalProductKey[]) => {
+  const completeQuiz = (
+    action: GoldenTicketAction,
+    productKeys: RoyalProductKey[],
+    creditOpt: UsCreditOption
+  ) => {
     if (completedRef.current) return;
     completedRef.current = true;
 
@@ -275,12 +328,14 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
     const workPts = workChoice?.points ?? 18;
     const waterPts = waterChoice?.points ?? 20;
     const ticketPts = isCede ? 12 : 20 + (selectedProducts.length >= 2 ? 10 : 5);
-    const rawScore = cooksPts + workPts + waterPts + ticketPts;
-    const score = Math.min(100, Math.max(30, Math.round((rawScore / 110) * 100)));
-    const tier: NonNullable<LeadQualification['tier']> =
-      score >= 80 ? 'alto' : score >= 65 ? 'medio' : 'basico';
+    const householdRatio = Math.min(1, Math.max(0, (cooksPts + workPts + waterPts + ticketPts) / 110));
+    const score = Math.round(
+      creditOpt.minScore + householdRatio * (creditOpt.maxScore - creditOpt.minScore)
+    );
+    const tier: CreditTier = creditOpt.tier;
 
     const householdProfileSummary = [
+      creditOpt.shortLabel,
       cooksChoice ? `Cocina: ${cooksChoice.shortLabel}` : null,
       workChoice ? workChoice.label : null,
     ]
@@ -303,9 +358,11 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       goldenTicketArticles,
       goldenTicketArticle,
       ...(desiredProductLabel ? { desiredProduct: desiredProductLabel } : {}),
+      usCreditEstablished: creditOpt.value,
+      usCreditLabel: creditOpt.shortLabel,
       score,
       tier,
-      creditProfile: householdProfileSummary || 'Perfil familiar registrado',
+      creditProfile: householdProfileSummary || creditOpt.shortLabel,
       housingStatus: housingStatusSummary || 'Cualificación completada',
       investmentPriority: selectedShortSummary,
     };
@@ -339,7 +396,7 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       setGoldenTicketAction(opt.action);
       if (opt.action === 'cede') {
         setSelectedProductKeys([]);
-        completeQuiz('cede', []);
+        setStage('us_credit');
       } else {
         setStage('future_product');
       }
@@ -361,7 +418,13 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
 
   const handleContinueFromProducts = () => {
     if (pickedId || completedRef.current || selectedProductKeys.length === 0) return;
-    completeQuiz('use', selectedProductKeys);
+    setStage('us_credit');
+  };
+
+  const handleSelectUsCredit = (opt: UsCreditOption) => {
+    advanceWithDelay(opt.id, () => {
+      completeQuiz(goldenTicketAction ?? 'use', selectedProductKeys, opt);
+    });
   };
 
   const handleBack = () => {
@@ -374,6 +437,8 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
       setStage('water_source');
     } else if (stage === 'future_product') {
       setStage('golden_ticket');
+    } else if (stage === 'us_credit') {
+      setStage(goldenTicketAction === 'cede' ? 'golden_ticket' : 'future_product');
     }
   };
 
@@ -833,10 +898,70 @@ export const QualificationQuiz: React.FC<QualificationQuizProps> = ({ leadName, 
                   <span>
                     {selectedProductKeys.length === 0
                       ? 'Selecciona 1 o 2 productos para continuar'
-                      : 'Continuar y elegir mi cajita'}
+                      : selectedProductKeys.length === 1
+                        ? 'Continuar con 1 producto'
+                        : 'Continuar con 2 productos'}
                   </span>
                   {selectedProductKeys.length > 0 && <ArrowRight className="h-4 w-4 shrink-0" />}
                 </motion.button>
+              </div>
+            </motion.div>
+          )}
+
+          {stage === 'us_credit' && (
+            <motion.div key="stage-us-credit" {...stageMotionProps} className="relative z-10">
+              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border border-[#E5C17B] bg-[#FFF4DC] px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[#8C4A19] mb-2">
+                <CreditCard className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {goldenTicketAction === 'cede'
+                    ? 'Último paso · Para abrir tu Folleto Dorado'
+                    : 'Último paso · Para elegir tu cajita participante'}
+                </span>
+              </span>
+              <h2 className="font-serif text-[20px] sm:text-[26px] font-semibold text-[#22150E] leading-snug break-words">
+                ¿Has establecido historial de crédito en Estados Unidos?
+              </h2>
+              <p className="mt-1.5 text-xs sm:text-sm text-[#5C4332]">
+                Esta información es confidencial y nos ayuda a personalizar los beneficios disponibles
+                para ti.
+              </p>
+
+              <div className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3">
+                {US_CREDIT_OPTIONS.map((opt) => {
+                  const selected = pickedId === opt.id;
+                  return (
+                    <motion.button
+                      key={opt.id}
+                      type="button"
+                      whileHover={prefersReduced ? undefined : { y: -2 }}
+                      whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+                      onClick={() => handleSelectUsCredit(opt)}
+                      className={`min-h-[58px] w-full rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                        selected
+                          ? 'border-[#8C3318] bg-[#FAF0E0] ring-2 ring-[#C88A2B]/35'
+                          : 'border-[#DFCBB3] bg-[#FCF8F2]/90 hover:border-[#C88A2B] hover:bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm sm:text-[15px] font-semibold text-[#22150E] leading-snug break-words">
+                          {opt.label}
+                        </p>
+                        <p className="mt-1 text-xs text-[#6E5341] leading-relaxed break-words">
+                          {opt.sublabel}
+                        </p>
+                      </div>
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                          selected
+                            ? 'border-[#8C3318] bg-[#8C3318] text-white'
+                            : 'border-[#C6A787] bg-white'
+                        }`}
+                      >
+                        {selected && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                    </motion.button>
+                  );
+                })}
               </div>
             </motion.div>
           )}

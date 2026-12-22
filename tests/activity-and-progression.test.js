@@ -253,7 +253,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
         },
         body: JSON.stringify({
           callOutcome: 'scheduled',
-          appointmentDate: '2026-12-20',
+          appointmentDate: new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10),
           appointmentSlot: 'manana',
           priorityLevel: 1,
         }),
@@ -268,7 +268,7 @@ describe('Forward-Free / Backward-Protected Progression & Operational Activity L
         },
         body: JSON.stringify({
           callOutcome: 'scheduled',
-          appointmentDate: '2026-12-21',
+          appointmentDate: new Date(Date.now() + 86400000 * 6).toISOString().slice(0, 10),
           appointmentSlot: 'tarde',
           priorityLevel: 2,
         }),

@@ -15,6 +15,7 @@ import {
   ChefHat,
   ChevronDown,
   Clock,
+  CreditCard,
   Crown,
   Download,
   Droplets,
@@ -583,6 +584,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualUsesGoldenTicket, setManualUsesGoldenTicket] = useState<boolean | null>(null);
   const [manualGoldenArticles, setManualGoldenArticles] = useState<string[]>([]);
   const [manualGoldenMaxHint, setManualGoldenMaxHint] = useState(false);
+  const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
+  const [manualUsCreditScore, setManualUsCreditScore] = useState('');
   const [manualNotes, setManualNotes] = useState('');
   const [manualScheduleNow, setManualScheduleNow] = useState(false);
   const [manualApptDate, setManualApptDate] = useState<string | null>(null);
@@ -676,6 +679,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [editUsesGoldenTicket, setEditUsesGoldenTicket] = useState<boolean | null>(null);
   const [editGoldenArticles, setEditGoldenArticles] = useState<string[]>([]);
   const [editGoldenMaxHint, setEditGoldenMaxHint] = useState(false);
+  const [editUsCredit, setEditUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
+  const [editUsCreditScore, setEditUsCreditScore] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editQualExpanded, setEditQualExpanded] = useState(true);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -1748,6 +1753,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (editWaterSource) count += 1;
     if (editPreferredSlot) count += 1;
     if (editUsesGoldenTicket !== null) count += 1;
+    if (editUsCredit || editUsCreditScore.trim()) count += 1;
     return count;
   }, [
     editWhoCooks,
@@ -1755,6 +1761,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     editWaterSource,
     editPreferredSlot,
     editUsesGoldenTicket,
+    editUsCredit,
+    editUsCreditScore,
   ]);
 
   const handleToggleEditGoldenArticle = (articleValue: string) => {
@@ -1806,6 +1814,21 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setEditUsesGoldenTicket(initialUsesGolden);
     setEditGoldenArticles(initialUsesGolden === true ? initialGoldenArticles : []);
     setEditGoldenMaxHint(false);
+    const initialEditCredit: 'yes' | 'building' | 'no' | null =
+      q?.usCreditEstablished === 'yes' ||
+      q?.usCreditEstablished === 'building' ||
+      q?.usCreditEstablished === 'no'
+        ? q.usCreditEstablished
+        : null;
+    const initialEditScore =
+      typeof q?.usCreditScore === 'number' &&
+      Number.isFinite(q.usCreditScore) &&
+      q.usCreditScore >= 300 &&
+      q.usCreditScore <= 850
+        ? String(Math.round(q.usCreditScore))
+        : '';
+    setEditUsCredit(initialEditCredit);
+    setEditUsCreditScore(initialEditScore);
     setEditNotes(lead.notes || '');
     setEditQualExpanded(true);
     setEditError(null);
@@ -1842,6 +1865,28 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       return;
     }
 
+    const trimmedEditScore = editUsCreditScore.trim();
+    let parsedEditCreditScore: number | null = null;
+    if (trimmedEditScore !== '') {
+      const numericScore = Number(trimmedEditScore);
+      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
+        setEditError(
+          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
+        );
+        return;
+      }
+      parsedEditCreditScore = numericScore;
+    }
+    const effectiveEditUsCredit: 'yes' | 'building' | 'no' | null =
+      editUsCredit ??
+      (parsedEditCreditScore !== null
+        ? parsedEditCreditScore >= 680
+          ? 'yes'
+          : parsedEditCreditScore >= 580
+            ? 'building'
+            : 'no'
+        : null);
+
     const resolvedGoldenArticles =
       editUsesGoldenTicket === true ? editGoldenArticles.slice(0, 2) : [];
 
@@ -1863,6 +1908,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           editUsesGoldenTicket === true && resolvedGoldenArticles.length > 0
             ? resolvedGoldenArticles
             : null,
+        usCreditEstablished: effectiveEditUsCredit,
+        usCreditScore: parsedEditCreditScore,
         addressCoords: trimmedAddress ? editAddressCoords : null,
       },
     };
@@ -2537,6 +2584,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       'TomaDecisiones',
       'BoletoDorado',
       'ArticuloBoletoDorado',
+      'CreditoEEUU',
+      'PuntajeCreditoEEUU',
       'EstadoMarca',
       'Llamado',
       'MotivoReposo',
@@ -2627,6 +2676,14 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             ? 'No'
             : '',
         goldenExport,
+        l.qualification?.usCreditEstablished === 'yes'
+          ? 'Establecido'
+          : l.qualification?.usCreditEstablished === 'building'
+            ? 'En construcción'
+            : l.qualification?.usCreditEstablished === 'no'
+              ? 'Sin historial'
+              : l.qualification?.usCreditLabel || '',
+        l.qualification?.usCreditScore ?? '',
         brandExport,
         l.called ? 'Si' : 'No',
         reposoReasonExport,
@@ -2759,6 +2816,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualUsesGoldenTicket(null);
     setManualGoldenArticles([]);
     setManualGoldenMaxHint(false);
+    setManualUsCredit(null);
+    setManualUsCreditScore('');
     setManualNotes('');
     setManualScheduleNow(false);
     setManualApptDate(null);
@@ -2853,6 +2912,36 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         (vendedorPartner ? normalizeCode(vendedorPartner.code) : '') || vendedorTagNorm || null;
     }
 
+    const trimmedManualScore = manualUsCreditScore.trim();
+    let parsedManualCreditScore: number | null = null;
+    if (trimmedManualScore !== '') {
+      const numericScore = Number(trimmedManualScore);
+      if (!Number.isInteger(numericScore) || numericScore < 300 || numericScore > 850) {
+        setManualError(
+          'El puntaje de crédito de EE. UU. debe ser un número entero entre 300 y 850 (o déjalo vacío).'
+        );
+        return;
+      }
+      parsedManualCreditScore = numericScore;
+    }
+    const effectiveManualUsCredit: 'yes' | 'building' | 'no' | null =
+      manualUsCredit ??
+      (parsedManualCreditScore !== null
+        ? parsedManualCreditScore >= 680
+          ? 'yes'
+          : parsedManualCreditScore >= 580
+            ? 'building'
+            : 'no'
+        : null);
+    const manualUsCreditLabel =
+      effectiveManualUsCredit === 'yes'
+        ? 'Crédito establecido en EE. UU.'
+        : effectiveManualUsCredit === 'building'
+          ? 'Construyendo crédito en EE. UU.'
+          : effectiveManualUsCredit === 'no'
+            ? 'Sin crédito establecido en EE. UU.'
+            : undefined;
+
     const resolvedGoldenArticles =
       manualUsesGoldenTicket === true ? manualGoldenArticles.slice(0, 2) : [];
     const resolvedGoldenArticle =
@@ -2865,6 +2954,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       manualPreferredSlot !== null ||
       manualUsesGoldenTicket !== null ||
       resolvedGoldenArticles.length > 0 ||
+      effectiveManualUsCredit !== null ||
+      parsedManualCreditScore !== null ||
       manualAddressCoords !== null;
 
     const qualificationPayload: Partial<LeadQualification> | null = hasAnyQualField
@@ -2876,6 +2967,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
           usesGoldenTicket: manualUsesGoldenTicket,
           goldenTicketArticles: resolvedGoldenArticles.length > 0 ? resolvedGoldenArticles : null,
           goldenTicketArticle: resolvedGoldenArticle,
+          ...(effectiveManualUsCredit !== null
+            ? { usCreditEstablished: effectiveManualUsCredit, usCreditLabel: manualUsCreditLabel }
+            : {}),
+          ...(parsedManualCreditScore !== null ? { usCreditScore: parsedManualCreditScore } : {}),
           ...(manualAddressCoords ? { addressCoords: manualAddressCoords } : {}),
         }
       : null;
@@ -3453,9 +3548,9 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         className="pointer-events-none absolute inset-0 bg-gradient-to-r from-orange-500/12 via-orange-400/6 to-transparent"
                       />
                     )}
-                    <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0 max-w-full">
-                      {/* Header + Compact Metadata (Mobile 1-tap Contact Icons on Right) */}
-                      <div className="min-w-0 flex-1 max-w-full space-y-1 sm:space-y-0">
+                    <div className="relative z-10 flex flex-col gap-2 min-w-0 max-w-full">
+                      {/* Row 1: Full-width Prospect Identity & Compact Metadata (never squished by action buttons) */}
+                      <div className="min-w-0 w-full max-w-full space-y-1 sm:space-y-0">
                         <div className="flex items-start justify-between gap-1.5 sm:block min-w-0">
                           <button
                             type="button"
@@ -3844,8 +3939,8 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         )}
                       </div>
 
-                      {/* Right / Bottom Action Strip: Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden) + Verify + Admin */}
-                      <div className="relative flex flex-wrap items-center justify-between md:justify-end gap-1.5 w-full md:w-auto min-w-0 max-w-full shrink-0 pt-1.5 md:pt-0 border-t md:border-t-0 border-slate-900/8">
+                      {/* Row 2: Action Strip — Stage 1 (Cita / En Reposo) + Stage 2 (Demo / Orden) + Verify + Admin */}
+                      <div className="relative flex flex-wrap items-center justify-between sm:justify-start gap-1.5 w-full min-w-0 max-w-full pt-1.5 border-t border-slate-900/8">
                         {isLeader && isOrderPendingVerify && (
                           <button
                             type="button"
@@ -5864,6 +5959,56 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
                 </div>
 
+                {/* Crédito en EE. UU. (Opcional) */}
+                <div className="space-y-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                    <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                    <span>Historial de crédito en EE. UU. (opcional)</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { value: 'yes' as const, label: 'Sí, establecido' },
+                        { value: 'building' as const, label: 'En construcción' },
+                        { value: 'no' as const, label: 'Sin historial' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = manualUsCredit === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setManualUsCredit(active ? null : opt.value)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`min-h-[34px] max-w-full rounded-full border px-3 py-1 text-xs font-semibold text-left leading-snug transition-all cursor-pointer ${
+                            active
+                              ? roleTheme.activePillClass
+                              : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={300}
+                      max={850}
+                      value={manualUsCreditScore}
+                      onChange={(e) => {
+                        setManualUsCreditScore(e.target.value);
+                        setManualError(null);
+                      }}
+                      placeholder="Puntaje opcional (300 - 850)"
+                      className="w-full sm:max-w-[230px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-xs font-medium text-[#22150E] placeholder:text-[#9A816E] focus:border-[#C88A2B] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 {/* Horario de disponibilidad */}
                 <div className="space-y-1.5">
                   <span className="block text-[11px] font-semibold text-[#594133]">
@@ -7429,6 +7574,58 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                       </button>
                                     );
                                   })}
+                                </div>
+                              </div>
+
+                              {/* Crédito en EE. UU. (Opcional) */}
+                              <div className="space-y-1.5">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                                  <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                                  <span>Historial de crédito en EE. UU. (opcional)</span>
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { value: 'yes' as const, label: 'Sí, establecido' },
+                                      { value: 'building' as const, label: 'En construcción' },
+                                      { value: 'no' as const, label: 'Sin historial' },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = editUsCredit === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-pressed={active}
+                                        onClick={() => setEditUsCredit(active ? null : opt.value)}
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`min-h-[36px] max-w-full rounded-full border px-3 py-1 text-xs font-semibold text-left leading-snug transition-all cursor-pointer disabled:opacity-60 ${
+                                          active
+                                            ? roleTheme.activePillClass
+                                            : 'border-[#DFCBB3] bg-white text-[#594133] hover:bg-[#FAF3E8]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <div className="flex items-center gap-2 pt-0.5">
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={300}
+                                    max={850}
+                                    disabled={editSubmitting}
+                                    value={editUsCreditScore}
+                                    onChange={(e) => {
+                                      setEditUsCreditScore(e.target.value);
+                                      setEditError(null);
+                                    }}
+                                    placeholder="Puntaje opcional (300 - 850)"
+                                    className="w-full sm:max-w-[230px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-xs font-medium text-[#22150E] placeholder:text-[#9A816E] focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
+                                  />
                                 </div>
                               </div>
 
