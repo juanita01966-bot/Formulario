@@ -1,5 +1,4 @@
 import type { GiftItem } from '../../types/app';
-import { resolveGiftUsageTip } from '../gifts/GiftIllustration';
 
 export interface CouponInvoiceParams {
   leadName: string;
@@ -119,47 +118,92 @@ function loadImageSafe(src?: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function drawFallbackGiftEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+function drawMysteryQuestionMedallion(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
   ctx.save();
-  // Gift body front + side
-  ctx.fillStyle = '#B84A27';
-  drawRoundedRectPath(ctx, cx - 54, cy - 22, 108, 76, 10);
+
+  // Warm radial golden-crimson halo behind medallion
+  const aura = ctx.createRadialGradient(cx, cy, 18, cx, cy, 128);
+  aura.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+  aura.addColorStop(0.45, 'rgba(184, 52, 42, 0.24)');
+  aura.addColorStop(1, 'transparent');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 128, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#F4CA73';
-  ctx.lineWidth = 2.5;
+
+  // Outer fine gold ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.45)';
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // Vertical gold ribbon
-  const ribGrad = ctx.createLinearGradient(cx - 12, cy - 22, cx + 12, cy + 54);
-  ribGrad.addColorStop(0, '#FEF08A');
-  ribGrad.addColorStop(0.5, '#E5AE4E');
-  ribGrad.addColorStop(1, '#9A6315');
-  ctx.fillStyle = ribGrad;
-  ctx.fillRect(cx - 11, cy - 22, 22, 76);
+  // Metallic gold beveled crest ring
+  const rimGrad = ctx.createLinearGradient(cx - 88, cy - 88, cx + 88, cy + 88);
+  rimGrad.addColorStop(0, '#FFFBEB');
+  rimGrad.addColorStop(0.3, '#FEF08A');
+  rimGrad.addColorStop(0.6, '#E5AE4E');
+  rimGrad.addColorStop(0.85, '#9A6315');
+  rimGrad.addColorStop(1, '#F4CA73');
 
-  // Lid
-  ctx.fillStyle = '#D45A32';
-  drawRoundedRectPath(ctx, cx - 62, cy - 44, 124, 26, 8);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 88, 0, Math.PI * 2);
+  ctx.fillStyle = rimGrad;
   ctx.fill();
-  ctx.strokeStyle = '#FEF08A';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = ribGrad;
-  ctx.fillRect(cx - 12, cy - 44, 24, 26);
 
-  // Bow loops
-  ctx.strokeStyle = '#FEF08A';
-  ctx.lineWidth = 5;
+  // Royal crimson enamel inner disc
+  const enamelGrad = ctx.createRadialGradient(cx - 22, cy - 28, 12, cx, cy, 80);
+  enamelGrad.addColorStop(0, '#8E2020');
+  enamelGrad.addColorStop(0.5, '#4F1013');
+  enamelGrad.addColorStop(1, '#1C0506');
+
   ctx.beginPath();
-  ctx.ellipse(cx - 18, cy - 54, 16, 10, -0.35, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(cx + 18, cy - 54, 16, 10, 0.35, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#FFFBEB';
-  ctx.beginPath();
-  ctx.arc(cx, cy - 48, 7, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 79, 0, Math.PI * 2);
+  ctx.fillStyle = enamelGrad;
   ctx.fill();
+
+  // Inner dashed celestial ring
+  ctx.beginPath();
+  ctx.setLineDash([5, 5]);
+  ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.58)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Sculpted golden "?" glyph
+  const glyphGrad = ctx.createLinearGradient(cx, cy - 48, cx, cy + 54);
+  glyphGrad.addColorStop(0, '#FFFFFF');
+  glyphGrad.addColorStop(0.28, '#FEF08A');
+  glyphGrad.addColorStop(0.68, '#E5AE4E');
+  glyphGrad.addColorStop(1, '#A66A17');
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 108px "Fraunces", Georgia, serif';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillText('?', cx, cy + 10);
+  ctx.fillStyle = glyphGrad;
+  ctx.fillText('?', cx, cy + 6);
+
+  // Crisp 4-point starlight sparkles
+  const drawGlint = (gx: number, gy: number, r: number, color: string) => {
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const theta = (i * Math.PI) / 2;
+      ctx.lineTo(Math.cos(theta) * r, Math.sin(theta) * r);
+      ctx.lineTo(Math.cos(theta + Math.PI / 4) * r * 0.28, Math.sin(theta + Math.PI / 4) * r * 0.28);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  drawGlint(cx + 68, cy - 62, 11, '#FFFBEB');
+  drawGlint(cx - 66, cy + 58, 8, '#FEF08A');
+
   ctx.restore();
 }
 
@@ -273,10 +317,7 @@ export async function renderCouponInvoiceCanvas(
     await document.fonts.ready.catch(() => {});
   }
 
-  const [logoImg, giftImg] = await Promise.all([
-    loadImageSafe('/logo.jpg'),
-    loadImageSafe(params.gift.customImageUrl),
-  ]);
+  const logoImg = await loadImageSafe('/logo.jpg');
 
   const canvas = document.createElement('canvas');
   canvas.width = CANVAS_W;
@@ -568,24 +609,13 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillRect(stageX + 20, plinthCy - 24, stageW - 40, 48);
   ctx.restore();
 
-  if (giftImg) {
-    const maxImgW = stageW - 44;
-    const maxImgH = stageH - 102;
-    const scale = Math.min(maxImgW / giftImg.naturalWidth, maxImgH / giftImg.naturalHeight);
-    const drawW = giftImg.naturalWidth * scale;
-    const drawH = giftImg.naturalHeight * scale;
-    const drawX = stageX + (stageW - drawW) / 2;
-    const drawY = stageY + 24 + (maxImgH - drawH) / 2;
-    ctx.drawImage(giftImg, drawX, drawY, drawW, drawH);
-  } else {
-    drawFallbackGiftEmblem(ctx, plinthCx, stageY + stageH * 0.43);
-  }
+  drawMysteryQuestionMedallion(ctx, plinthCx, stageY + stageH * 0.44);
 
   // Right Prize Information
   const infoX = stageX + stageW + 32;
   const infoW = prizeX + prizeW - infoX - 30;
 
-  const tagLabel = 'POSIBLE OBSEQUIO EN PARTICIPACIÓN';
+  const tagLabel = 'REGALO SORPRESA · QR CALIENTE';
   ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
   const tagPillW = Math.min(infoW, ctx.measureText(tagLabel).width + 26);
   drawRoundedRectPath(ctx, infoX, stageY + 2, tagPillW, 28, 14);
@@ -598,30 +628,28 @@ export async function renderCouponInvoiceCanvas(
   ctx.fillStyle = '#F4CA73';
   ctx.fillText(truncateSingleLine(ctx, tagLabel, tagPillW - 20), infoX + 13, stageY + 20);
 
-  // Gift Name (up to 2 lines)
+  // Mystery Title (up to 2 lines)
   ctx.fillStyle = '#FFFDF9';
-  ctx.font = '700 32px "Fraunces", Georgia, serif';
-  const nameLines = wrapTextLines(ctx, params.gift.name, infoW, 2);
+  ctx.font = '700 28px "Fraunces", Georgia, serif';
+  const nameLines = wrapTextLines(ctx, 'REGALO SORPRESA · ASIGNADO POR LA EMPRESA', infoW, 2);
   nameLines.forEach((line, i) => {
-    ctx.fillText(line, infoX, stageY + 68 + i * 38);
+    ctx.fillText(line, infoX, stageY + 66 + i * 36);
   });
 
-  // Gift Subtitle (up to 3 lines)
-  const subtitleStartY = stageY + 68 + nameLines.length * 38 + 6;
+  // Mystery Subtitle (up to 3 lines)
+  const subtitleStartY = stageY + 66 + nameLines.length * 36 + 8;
   ctx.fillStyle = '#DECAB4';
-  ctx.font = '400 17px "Plus Jakarta Sans", sans-serif';
-  const baseSubtitle = (params.gift.subtitle || '').trim().replace(/\.+$/, '');
-  const participationSubtitle = baseSubtitle
-    ? `${baseSubtitle}. Participas con probabilidad de ganar (no es un premio asegurado).`
-    : 'Participas con probabilidad de ganar este obsequio. No constituye un premio asegurado.';
+  ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+  const participationSubtitle =
+    'Probabilidad de ganar · No es premio asegurado · Un agente te atenderá y coordinará la entrega';
   const subLines = wrapTextLines(ctx, participationSubtitle, infoW, 3);
   subLines.forEach((line, i) => {
     ctx.fillText(line, infoX, subtitleStartY + i * 24);
   });
 
-  // Usage Tip Sub-Card inside Prize block
-  const tipBoxY = prizeY + prizeH - 166;
-  const tipBoxH = 138;
+  // Next Step Sub-Card inside Prize block
+  const tipBoxY = prizeY + prizeH - 154;
+  const tipBoxH = 126;
   drawRoundedRectPath(ctx, infoX, tipBoxY, infoW, tipBoxH, 16);
   ctx.fillStyle = 'rgba(17, 7, 3, 0.65)';
   ctx.fill();
@@ -631,14 +659,18 @@ export async function renderCouponInvoiceCanvas(
 
   ctx.fillStyle = '#F4CA73';
   ctx.font = '700 12.5px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('✦  CÓMO SACARLE EL MÁXIMO PROVECHO', infoX + 18, tipBoxY + 30);
+  ctx.fillText('✦  SIGUIENTE PASO', infoX + 18, tipBoxY + 30);
 
-  const usageTip = resolveGiftUsageTip(params.gift);
   ctx.fillStyle = '#F5E7D6';
-  ctx.font = '400 16px "Plus Jakarta Sans", sans-serif';
-  const tipLines = wrapTextLines(ctx, usageTip, infoW - 36, 3);
+  ctx.font = '400 15.5px "Plus Jakarta Sans", sans-serif';
+  const tipLines = wrapTextLines(
+    ctx,
+    'La empresa decide qué regalo asignar entre los obsequios exhibidos. Un asesor de QR Caliente te atenderá pronto para coordinar tu entrega.',
+    infoW - 36,
+    3
+  );
   tipLines.forEach((line, i) => {
-    ctx.fillText(line, infoX + 18, tipBoxY + 60 + i * 24);
+    ctx.fillText(line, infoX + 18, tipBoxY + 58 + i * 23);
   });
 
   // 6. Footer with Official Verified Seal & Validity Note
@@ -718,7 +750,7 @@ export async function saveCouponInvoicePng(params: CouponInvoiceParams): Promise
           await navigator.share({
             files: [file],
             title: `Comprobante de Participación · ${params.claimCode}`,
-            text: `Participación ${params.claimCode} (${params.gift.name}) · Probabilidad de ganar, no es premio asegurado. Un asesor te atenderá.`,
+            text: `Participación ${params.claimCode} · Regalo sorpresa asignado por la empresa (probabilidad de ganar, no es premio asegurado). Un asesor te atenderá.`,
           });
           return;
         } catch (err) {

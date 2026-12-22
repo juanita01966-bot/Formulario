@@ -78,8 +78,11 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
     setClientGuardEnabled(controls.clientGuardEnabled);
   }, [controls.clientGuardEnabled]);
 
-  const activeGifts = appState.gifts.filter((g) => g.active);
-  const safeActiveGifts = activeGifts.length > 0 ? activeGifts : appState.gifts;
+  const allShowcaseGifts = useMemo(() => {
+    const active = appState.gifts.filter((g) => g.active);
+    const inactive = appState.gifts.filter((g) => !g.active);
+    return [...active, ...inactive];
+  }, [appState.gifts]);
 
   const syncReferralAttribution = useCallback(async (options?: { skipVisitPing?: boolean }) => {
     const seq = ++syncSeqRef.current;
@@ -405,7 +408,7 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
             <MysteryCardsMenu
               key={`step-cards-${playRound}`}
               leadName={currentLead.name}
-              activeGifts={safeActiveGifts}
+              activeGifts={allShowcaseGifts}
               giftTheme={appState.settings.giftTheme}
               customBoxColor={appState.settings.customBoxColor}
               randomizeGifts={appState.settings.randomizeGifts ?? true}
@@ -486,8 +489,8 @@ export const ReferralFlow: React.FC<ReferralFlowProps> = ({ appState, onStateCha
               </h2>
               <p className="mt-2 text-sm text-[#594133] leading-relaxed">
                 Gracias, <strong className="font-semibold text-[#22150E]">{currentLead.name}</strong>. Tu registro te otorga una{' '}
-                <strong className="font-semibold text-[#8A5610]">probabilidad de ganar</strong> uno de los regalos de la experiencia (no constituye un premio asegurado). Un asesor de{' '}
-                <strong className="font-semibold text-[#22150E]">QR Caliente</strong> se pondrá en contacto contigo muy pronto.
+                <strong className="font-semibold text-[#8A5610]">probabilidad de ganar</strong> uno de los regalos exhibidos (no constituye un premio asegurado). La empresa decide qué regalo asignar y un asesor de{' '}
+                <strong className="font-semibold text-[#22150E]">QR Caliente</strong> te atenderá y coordinará su entrega.
               </p>
 
               <div className="mt-5 rounded-2xl border border-[#D4A437]/40 bg-gradient-to-b from-[#FDF6E2] to-[#F9EDCE] p-4">

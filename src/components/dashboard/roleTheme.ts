@@ -15,6 +15,7 @@ export interface RoleThemeConfig {
   progressGradient: string;
   gradient: string;
   activePillClass: string;
+  primaryBtnClass?: string;
   activePillBg: string;
   activePillBorder: string;
   activePillShadow: string;
@@ -85,6 +86,8 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     progressGradient: 'linear-gradient(90deg, #5A3B08 0%, #B3801D 58%, #F5D67B 100%)',
     gradient: 'linear-gradient(90deg, #5A3B08 0%, #9E6F16 52%, #C8962E 100%)',
     activePillClass:
+      'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_20px_-4px_rgba(184,134,30,0.58),inset_0_1px_0_rgba(255,244,200,0.45)] border border-[#F5D67B]/55',
+    primaryBtnClass:
       'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_20px_-4px_rgba(184,134,30,0.58),inset_0_1px_0_rgba(255,244,200,0.45)] border border-[#F5D67B]/55',
     activePillBg: 'linear-gradient(90deg, #5A3B08 0%, #9E6F16 52%, #C8962E 100%)',
     activePillBorder: 'rgba(245, 214, 123, 0.55)',
@@ -443,20 +446,30 @@ export function getEffectiveRoleTheme(
         'linear-gradient(90deg, #FF5F6D 0%, #F7E06E 30%, #4ADE80 55%, #38BDF8 78%, #E879F9 100%)',
       gradient:
         'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
+      activePillClass:
+        'dsb-ai-rainbow-bg text-white border border-white/45 shadow-[0_6px_22px_-4px_rgba(139,92,246,0.52),0_0_16px_-3px_rgba(56,189,248,0.32),inset_0_1px_0_rgba(255,255,255,0.42)]',
+      primaryBtnClass:
+        'dsb-ai-rainbow-bg text-white border border-white/45 shadow-[0_6px_22px_-4px_rgba(139,92,246,0.52),0_0_16px_-3px_rgba(56,189,248,0.32),inset_0_1px_0_rgba(255,255,255,0.42)]',
       activePillBg:
         'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
-      activePillBorder: 'rgba(255, 255, 255, 0.42)',
+      activePillBorder: 'rgba(255, 255, 255, 0.45)',
       activePillShadow:
         '0 6px 22px -4px rgba(139, 92, 246, 0.52), 0 0 16px -3px rgba(56, 189, 248, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42)',
+      badgeClass:
+        'bg-violet-500/14 text-[#6D28D9] border border-fuchsia-400/42 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]',
       badgeBg: 'rgba(139, 92, 246, 0.14)',
       chipBg: 'rgba(139, 92, 246, 0.14)',
       chipBorder: 'rgba(232, 121, 249, 0.42)',
       chipText: '#6D28D9',
+      ringClass: 'ring-1 ring-fuchsia-400/45 border-violet-400/50',
       spotlightRgba: 'rgba(139, 92, 246, 0.14)',
       spotlightBorderRgba: 'rgba(232, 121, 249, 0.46)',
       borderTint: 'rgba(139, 92, 246, 0.32)',
+      borderTintClass: 'border-violet-400/35',
+      textAccent: 'dsb-ai-rainbow-text',
       textAccentColor: '#7C3AED',
       textAccentDarkColor: '#F0ABFC',
+      softBgClass: 'bg-fuchsia-50/70',
       rankTextColor: '#7C3AED',
       rankTextColorDark: '#F0ABFC',
       rankGlowColor: 'rgba(168, 85, 247, 0.48)',

@@ -1799,17 +1799,54 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
 
   const isAiRainbow = Boolean(activeAiTheme.isRainbow);
   const isAiCustomHex = Boolean(activeAiTheme.isCustomAccent && !activeAiTheme.isRainbow);
-  const primaryActionBgClass = isAiRainbow ? 'dsb-ai-rainbow-bg' : '';
-  const primaryActionStyle: React.CSSProperties = isAiRainbow
+  const aiAccentTextColor = isDark
+    ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
+    : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor;
+
+  const aiPrimaryBtnClass = isAiRainbow
+    ? 'dsb-ai-rainbow-bg border border-white/45 text-white'
+    : isAiCustomHex
+      ? 'border text-white'
+      : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border border-[#F5D67B]/55 shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)]';
+  const aiPrimaryBtnStyle: React.CSSProperties | undefined = isAiRainbow
     ? {
         borderColor: activeAiTheme.activePillBorder,
         boxShadow: activeAiTheme.activePillShadow,
       }
-    : {
-        background: activeAiTheme.activePillBg,
-        borderColor: activeAiTheme.activePillBorder,
-        boxShadow: activeAiTheme.activePillShadow,
-      };
+    : isAiCustomHex
+      ? {
+          background: activeAiTheme.activePillBg,
+          borderColor: activeAiTheme.activePillBorder,
+          boxShadow: activeAiTheme.activePillShadow,
+        }
+      : undefined;
+
+  const aiSecondaryBtnClass = isAiRainbow
+    ? 'dsb-ai-rainbow-outline-btn'
+    : isAiCustomHex
+      ? 'border hover:brightness-105'
+      : 'border border-[#C8962E]/35 bg-[#C8962E]/14 text-[#8A5610] hover:bg-[#C8962E]/22';
+  const aiSecondaryBtnStyle: React.CSSProperties | undefined = isAiCustomHex
+    ? {
+        backgroundColor: activeAiTheme.chipBg,
+        borderColor: activeAiTheme.chipBorder,
+        color: aiAccentTextColor,
+      }
+    : undefined;
+
+  const aiAccentChipClass = isAiRainbow
+    ? 'border border-fuchsia-400/42 bg-violet-500/14 text-[#6D28D9]'
+    : isAiCustomHex
+      ? 'border'
+      : 'border border-[#C8962E]/35 bg-[#C8962E]/12 text-[#8A5610]';
+  const aiAccentChipStyle: React.CSSProperties | undefined =
+    isAiRainbow || isAiCustomHex
+      ? {
+          backgroundColor: activeAiTheme.chipBg,
+          borderColor: activeAiTheme.chipBorder,
+          color: aiAccentTextColor,
+        }
+      : undefined;
 
   return (
     <div className="space-y-4">
@@ -1892,6 +1929,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <div
             role="tablist"
             aria-label="Secciones Centro AI"
+            style={{ borderColor: activeAiTheme.borderTint }}
             className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-1.5 rounded-2xl border border-[#C8962E]/25 bg-black/[0.04] p-1"
           >
             {subTabs.map((tab) => {
@@ -1905,10 +1943,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   aria-selected={active}
                   onClick={() => setActiveSubTab(tab.id)}
                   data-preserve-surface={active ? 'true' : undefined}
-                  style={active ? primaryActionStyle : undefined}
+                  style={active ? aiPrimaryBtnStyle : undefined}
                   className={`min-h-[42px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] xl:text-xs font-bold transition-all cursor-pointer ${
                     active
-                      ? `border text-white ${primaryActionBgClass}`
+                      ? aiPrimaryBtnClass
                       : 'text-[#594133] hover:bg-white/50'
                   }`}
                 >
@@ -1916,8 +1954,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   <span className="truncate">{tab.label}</span>
                   {tab.badge !== undefined && (
                     <span
+                      data-preserve-surface={!active && (isAiRainbow || isAiCustomHex) ? 'true' : undefined}
+                      style={!active ? aiAccentChipStyle : undefined}
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold ${
-                        active ? 'bg-black/25 text-[#FFF6D1]' : 'bg-[#C8962E]/15 text-[#8A5610]'
+                        active ? 'bg-black/25 text-white' : aiAccentChipClass
                       }`}
                     >
                       {tab.badge}
@@ -1978,7 +2018,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   Cada cambio se guarda al instante y afecta el flujo público inmediatamente.
                 </p>
               </div>
-              <span className="rounded-full border border-[#C8962E]/35 bg-[#C8962E]/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A5610]">
+              <span
+                data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                style={aiAccentChipStyle}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${aiAccentChipClass}`}
+              >
                 Tiempo Real
               </span>
             </div>
@@ -1996,9 +2040,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <div
+                        data-preserve-surface={enabled && (isAiRainbow || isAiCustomHex) ? 'true' : undefined}
+                        style={enabled ? aiAccentChipStyle : undefined}
                         className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
                           enabled
-                            ? 'border-[#C8962E]/40 bg-[#C8962E]/15 text-[#8A5610]'
+                            ? aiAccentChipClass
                             : 'border-slate-400/25 bg-slate-500/10 text-slate-500'
                         }`}
                       >
@@ -2033,9 +2079,10 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       disabled={isBusy}
                       onClick={() => void handleToggleControl(item.key)}
                       data-preserve-surface="true"
+                      style={enabled ? aiPrimaryBtnStyle : undefined}
                       className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                         enabled
-                          ? 'border-[#F5D67B]/70 bg-gradient-to-r from-[#8A5E11] to-[#D4A437] shadow-[0_4px_14px_-3px_rgba(200,150,46,0.65)]'
+                          ? aiPrimaryBtnClass
                           : isDark
                             ? 'border-white/15 bg-white/10'
                             : 'border-stone-300 bg-stone-200'
@@ -2120,8 +2167,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               type="submit"
               disabled={savingPauseCopy}
               data-preserve-surface="true"
-              style={primaryActionStyle}
-              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-60 ${primaryActionBgClass}`}
+              style={aiPrimaryBtnStyle}
+              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-60 ${aiPrimaryBtnClass}`}
             >
               <Save className="h-3.5 w-3.5" />
               {savingPauseCopy ? 'Guardando mensaje...' : 'Guardar Título y Mensaje'}
@@ -2142,7 +2189,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0 flex-1">
                 <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
-                  <Settings className="h-4 w-4 shrink-0 text-[#8A5610]" />
+                  <Settings
+                    data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                    className={`h-4 w-4 shrink-0 ${isAiRainbow || isAiCustomHex ? '' : 'text-[#8A5610]'}`}
+                    style={isAiRainbow || isAiCustomHex ? { color: aiAccentTextColor } : undefined}
+                  />
                   <span>Personalización de Marca, Títulos y Ticket</span>
                 </h3>
                 <p className="text-[11px] text-[#6B5447] mt-0.5 leading-snug">
@@ -2225,8 +2276,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="submit"
                 disabled={savingBrandSettings}
                 data-preserve-surface="true"
-                style={primaryActionStyle}
-                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border px-5 py-2 text-xs font-bold text-white hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60 ${primaryActionBgClass}`}
+                style={aiPrimaryBtnStyle}
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60 ${aiPrimaryBtnClass}`}
               >
                 {savedBrandSettings ? (
                   <Check className="h-4 w-4 text-emerald-300" />
@@ -2432,8 +2483,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   disabled={savingAccentColor || (!isRainbowSaved && customAccentDraft === savedAccentHex)}
                   onClick={() => void handleApplyAccentColor(customAccentDraft)}
                   data-preserve-surface="true"
-                  style={primaryActionStyle}
-                  className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-105 transition-all cursor-pointer disabled:opacity-50 ${primaryActionBgClass}`}
+                  style={aiPrimaryBtnStyle}
+                  className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-50 ${aiPrimaryBtnClass}`}
                 >
                   <Palette className="h-3.5 w-3.5 shrink-0" />
                   <span>{savingAccentColor ? 'Aplicando...' : 'Aplicar color elegido'}</span>
@@ -2442,7 +2493,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={savingAccentColor || !currentControls.aiManagerAccentColor}
                   onClick={() => void handleApplyAccentColor(null)}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/10 px-3.5 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 transition-colors cursor-pointer disabled:opacity-45"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 ${aiSecondaryBtnClass}`}
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                   <span>Restablecer dorado</span>
@@ -2479,22 +2532,28 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     { id: 'vendedor', label: `Vendedores (${roleCounts.vendedores})` },
                     { id: 'telemarketing', label: `TMK (${roleCounts.telemarketing})` },
                   ] as Array<{ id: AccountFilterRole; label: string }>
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setRoleFilter(f.id)}
-                    className={`min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border ${
-                      roleFilter === f.id
-                        ? f.id === 'lider'
-                          ? 'border-violet-500/55 bg-violet-500/18 text-[#6D28D9]'
-                          : 'border-[#C8962E]/50 bg-[#C8962E]/18 text-[#8A5610]'
-                        : 'border-transparent bg-black/[0.04] text-[#6B5447] hover:bg-black/[0.08]'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+                ).map((f) => {
+                  const isActiveFilter = roleFilter === f.id;
+                  const useAiActiveFilter = isActiveFilter && f.id !== 'lider';
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setRoleFilter(f.id)}
+                      data-preserve-surface={useAiActiveFilter ? 'true' : undefined}
+                      style={useAiActiveFilter ? aiPrimaryBtnStyle : undefined}
+                      className={`min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border ${
+                        isActiveFilter
+                          ? f.id === 'lider'
+                            ? 'border-violet-500/55 bg-violet-500/18 text-[#6D28D9]'
+                            : aiPrimaryBtnClass
+                          : 'border-transparent bg-black/[0.04] text-[#6B5447] hover:bg-black/[0.08]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -2503,7 +2562,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onCreateAdminClick()}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/10 px-3.5 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 transition-colors cursor-pointer"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${aiSecondaryBtnClass}`}
                 >
                   <Users className="h-3.5 w-3.5" />
                   Ir a Cuentas
@@ -2516,7 +2577,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   setCreateAdminOpen(true);
                 }}
                 data-preserve-surface="true"
-                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/50 hover:brightness-105 transition-all cursor-pointer"
+                style={aiPrimaryBtnStyle}
+                className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold hover:brightness-105 transition-all cursor-pointer ${aiPrimaryBtnClass}`}
               >
                 <Plus className="h-4 w-4" />
                 Crear Propietario / Dist.
@@ -2529,7 +2591,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             <div className="dsb-glass rounded-[22px] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
-                  <Crown className="h-4 w-4 text-[#8A5610]" />
+                  <Crown
+                    data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                    className={`h-4 w-4 ${isAiRainbow || isAiCustomHex ? '' : 'text-[#8A5610]'}`}
+                    style={isAiRainbow || isAiCustomHex ? { color: aiAccentTextColor } : undefined}
+                  />
                   <h3 className="font-serif text-base font-bold text-[#22150E]">
                     {roleFilter === 'lider'
                       ? `Cuentas de Propietario (${filteredAdmins.length})`
@@ -2693,9 +2759,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                   disabled={isTogglingAuth || isBusy}
                                   onClick={() => void handleToggleLeaderCreationAuth(admin)}
                                   data-preserve-surface="true"
+                                  style={
+                                    isAuthorizedCreator && (isAiRainbow || isAiCustomHex)
+                                      ? aiPrimaryBtnStyle
+                                      : undefined
+                                  }
                                   className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                                     isAuthorizedCreator
-                                      ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                                      ? isAiRainbow || isAiCustomHex
+                                        ? aiPrimaryBtnClass
+                                        : 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
                                       : isDark
                                         ? 'border-white/15 bg-white/10'
                                         : 'border-stone-300 bg-stone-200'
@@ -2751,9 +2824,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                     void handleToggleCrossDistribuidorTransferAuth(admin)
                                   }
                                   data-preserve-surface="true"
+                                  style={
+                                    isAuthorizedCrossTransfer && (isAiRainbow || isAiCustomHex)
+                                      ? aiPrimaryBtnStyle
+                                      : undefined
+                                  }
                                   className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                                     isAuthorizedCrossTransfer
-                                      ? 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
+                                      ? isAiRainbow || isAiCustomHex
+                                        ? aiPrimaryBtnClass
+                                        : 'border-[#C4B5FD]/80 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(124,58,237,0.6)]'
                                       : isDark
                                         ? 'border-white/15 bg-white/10'
                                         : 'border-stone-300 bg-stone-200'
@@ -2868,10 +2948,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             type="button"
                             disabled={isBusy || revealingPasswordId === admin.id}
                             onClick={() => void handleToggleRevealPassword(admin)}
-                            className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
-                              admin.id in revealedPasswords
-                                ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
-                                : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
+                            data-preserve-surface={
+                              admin.id in revealedPasswords || isAiRainbow || isAiCustomHex
+                                ? 'true'
+                                : undefined
+                            }
+                            style={
+                              admin.id in revealedPasswords ? aiPrimaryBtnStyle : aiSecondaryBtnStyle
+                            }
+                            className={`inline-flex min-h-[40px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              admin.id in revealedPasswords ? aiPrimaryBtnClass : aiSecondaryBtnClass
                             }`}
                           >
                             {revealingPasswordId === admin.id ? (
@@ -2887,7 +2973,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => openEditCredentialsModal(admin)}
-                            className="inline-flex min-h-[40px] sm:min-h-[36px] sm:flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-2.5 py-1.5 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                            data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                            style={aiSecondaryBtnStyle}
+                            className={`inline-flex min-h-[40px] sm:min-h-[36px] sm:flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${aiSecondaryBtnClass}`}
                           >
                             <KeyRound className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">Clave / PIN</span>
@@ -2937,7 +3025,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       disabled={otherAccountsPage <= 1}
                       onClick={() => setOtherAccountsPage((p) => Math.max(1, p - 1))}
                       aria-label="Página anterior"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C8962E]/25 hover:bg-black/5 disabled:opacity-40 cursor-pointer"
+                      data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                      style={aiSecondaryBtnStyle}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer ${aiSecondaryBtnClass}`}
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
@@ -2949,7 +3039,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       disabled={otherAccountsPage >= totalNonAdminPages}
                       onClick={() => setOtherAccountsPage((p) => Math.min(totalNonAdminPages, p + 1))}
                       aria-label="Página siguiente"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C8962E]/25 hover:bg-black/5 disabled:opacity-40 cursor-pointer"
+                      data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                      style={aiSecondaryBtnStyle}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer ${aiSecondaryBtnClass}`}
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -3036,10 +3128,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               type="button"
                               disabled={isBusy || revealingPasswordId === acc.id}
                               onClick={() => void handleToggleRevealPassword(acc)}
-                              className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
-                                acc.id in revealedPasswords
-                                  ? 'border-[#C8962E]/50 bg-[#C8962E]/20 text-[#8A5610]'
-                                  : 'border-[#C8962E]/30 bg-white/75 text-[#594133] hover:bg-[#C8962E]/14 hover:text-[#8A5610]'
+                              data-preserve-surface={
+                                acc.id in revealedPasswords || isAiRainbow || isAiCustomHex
+                                  ? 'true'
+                                  : undefined
+                              }
+                              style={
+                                acc.id in revealedPasswords ? aiPrimaryBtnStyle : aiSecondaryBtnStyle
+                              }
+                              className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                acc.id in revealedPasswords ? aiPrimaryBtnClass : aiSecondaryBtnClass
                               }`}
                             >
                               {revealingPasswordId === acc.id ? (
@@ -3055,7 +3153,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => openEditCredentialsModal(acc)}
-                              className="inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-1 text-[11px] font-bold text-[#8A5610] hover:bg-[#C8962E]/20 cursor-pointer disabled:opacity-50"
+                              data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                              style={aiSecondaryBtnStyle}
+                              className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${aiSecondaryBtnClass}`}
                             >
                               <KeyRound className="h-3 w-3 shrink-0" />
                               Clave
@@ -3134,9 +3234,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                                 disabled={isTogglingBypass || isBusy}
                                 onClick={() => void handleToggleRapidLeadBypass(acc)}
                                 data-preserve-surface="true"
+                                style={
+                                  rapidBypassEnabled && (isAiRainbow || isAiCustomHex)
+                                    ? aiPrimaryBtnStyle
+                                    : undefined
+                                }
                                 className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-all cursor-pointer disabled:opacity-60 ${
                                   rapidBypassEnabled
-                                    ? 'border-[#F5D67B]/75 bg-gradient-to-r from-[#047857] via-[#059669] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)]'
+                                    ? isAiRainbow || isAiCustomHex
+                                      ? aiPrimaryBtnClass
+                                      : 'border-[#F5D67B]/75 bg-gradient-to-r from-[#047857] via-[#059669] to-[#C8962E] shadow-[0_4px_14px_-3px_rgba(16,185,129,0.55)]'
                                     : isDark
                                       ? 'border-white/15 bg-white/10'
                                       : 'border-stone-300 bg-stone-200'
@@ -3200,10 +3307,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                               }
                               data-preserve-surface={!leaderUnchanged && !isBusy ? 'true' : undefined}
                               data-dsb-disabled-control={leaderUnchanged || isBusy ? 'true' : undefined}
+                              style={!leaderUnchanged && !isBusy ? aiPrimaryBtnStyle : undefined}
                               className={`inline-flex min-h-[42px] sm:min-h-[36px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 sm:py-1 text-[11px] font-bold transition-all ${
                                 leaderUnchanged || isBusy
                                   ? 'border border-stone-300/80 bg-stone-100/80 text-stone-500 cursor-not-allowed'
-                                  : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border border-[#F5D67B]/55 shadow-sm hover:brightness-105 cursor-pointer'
+                                  : `${aiPrimaryBtnClass} hover:brightness-105 cursor-pointer`
                               }`}
                             >
                               <ArrowRightLeft className="h-3 w-3 shrink-0" />
@@ -3228,7 +3336,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <div className="dsb-glass rounded-[22px] p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C8962E]/40 bg-[#C8962E]/15 text-[#8A5610]">
+                <div
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiAccentChipStyle}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${aiAccentChipClass}`}
+                >
                   <ArrowRightLeft className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
@@ -3236,7 +3348,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E]">
                       Embajadores y Traspasos
                     </h3>
-                    <span className="rounded-full border border-[#C8962E]/35 bg-[#C8962E]/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#8A5610] tabular-nums">
+                    <span
+                      data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                      style={aiAccentChipStyle}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider tabular-nums ${aiAccentChipClass}`}
+                    >
                       {embajadorRows.length}{' '}
                       {embajadorRows.length === 1 ? 'embajador' : 'embajadores'}
                     </span>
@@ -3351,7 +3467,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       }}
                       title="Limpiar filtros"
                       aria-label="Limpiar filtros de embajadores"
-                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/10 px-3 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 transition-colors cursor-pointer"
+                      data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                      style={aiSecondaryBtnStyle}
+                      className={`inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl px-3 text-xs font-bold transition-colors cursor-pointer ${aiSecondaryBtnClass}`}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
@@ -3365,7 +3483,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <div className="dsb-glass rounded-[22px] p-4 sm:p-5 space-y-3">
             {embajadorRows.length === 0 ? (
               <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/20 py-10 px-4 text-center space-y-2.5">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#C8962E]/35 bg-[#C8962E]/12 text-[#8A5610]">
+                <div
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiAccentChipStyle}
+                  className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${aiAccentChipClass}`}
+                >
                   <ArrowRightLeft className="h-5 w-5" />
                 </div>
                 <p className="font-serif text-base font-bold text-[#22150E]">
@@ -3389,7 +3511,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     setEmbajadorSearch('');
                     setEmbajadorOwnerFilter('all');
                   }}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/12 px-3.5 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/20 transition-colors cursor-pointer"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${aiSecondaryBtnClass}`}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Restablecer filtros
@@ -3412,7 +3536,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         disabled={safeEmbajadoresPage <= 1}
                         onClick={() => setEmbajadoresPage((p) => Math.max(1, p - 1))}
                         aria-label="Página anterior de embajadores"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C8962E]/25 text-[#594133] hover:bg-black/5 disabled:opacity-40 cursor-pointer"
+                        data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                        style={aiSecondaryBtnStyle}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer ${aiSecondaryBtnClass}`}
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
@@ -3426,7 +3552,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                           setEmbajadoresPage((p) => Math.min(totalEmbajadorPages, p + 1))
                         }
                         aria-label="Página siguiente de embajadores"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C8962E]/25 text-[#594133] hover:bg-black/5 disabled:opacity-40 cursor-pointer"
+                        data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                        style={aiSecondaryBtnStyle}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer ${aiSecondaryBtnClass}`}
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -3648,10 +3776,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                             }
                             data-preserve-surface={!isDisabled ? 'true' : undefined}
                             data-dsb-disabled-control={isDisabled ? 'true' : undefined}
+                            style={!isDisabled ? aiPrimaryBtnStyle : undefined}
                             className={`inline-flex min-h-[42px] sm:min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
                               isDisabled
                                 ? 'border border-stone-300/80 bg-stone-100/80 text-stone-500 cursor-not-allowed'
-                                : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/55 hover:brightness-105 cursor-pointer'
+                                : `${aiPrimaryBtnClass} hover:brightness-105 cursor-pointer`
                             }`}
                           >
                             {isSubmittingThis ? (
@@ -3679,7 +3808,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         type="button"
                         disabled={safeEmbajadoresPage <= 1}
                         onClick={() => setEmbajadoresPage((p) => Math.max(1, p - 1))}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-white/75 px-3 py-1 text-xs font-bold text-[#594133] hover:bg-white cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                        style={aiSecondaryBtnStyle}
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${aiSecondaryBtnClass}`}
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         Anterior
@@ -3690,7 +3821,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         onClick={() =>
                           setEmbajadoresPage((p) => Math.min(totalEmbajadorPages, p + 1))
                         }
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C8962E]/30 bg-white/75 px-3 py-1 text-xs font-bold text-[#594133] hover:bg-white cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                        style={aiSecondaryBtnStyle}
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 py-1 text-xs font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${aiSecondaryBtnClass}`}
                       >
                         Siguiente
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -3722,7 +3855,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] break-words">
                       Google Calendar · Citas y Notificaciones Móviles
                     </h3>
-                    <span className="rounded-full border border-[#C8962E]/35 bg-[#C8962E]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8A5610]">
+                    <span
+                      data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                      style={aiAccentChipStyle}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${aiAccentChipClass}`}
+                    >
                       Exclusivo AI Manager
                     </span>
                   </div>
@@ -3736,7 +3873,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="button"
                 disabled={loadingGcal}
                 onClick={() => void loadGcalStatus()}
-                className="inline-flex min-h-[38px] self-start shrink-0 items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/14 px-3.5 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-60"
+                data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                style={aiSecondaryBtnStyle}
+                className={`inline-flex min-h-[38px] self-start shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${aiSecondaryBtnClass}`}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingGcal ? 'animate-spin' : ''}`} />
                 {loadingGcal ? 'Verificando...' : 'Verificar conexión'}
@@ -4060,7 +4199,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="submit"
                   disabled={!selectedGcalAccountId || savingGcal}
                   data-preserve-surface="true"
-                  className="inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/55 hover:brightness-105 transition-all cursor-pointer disabled:opacity-55"
+                  style={aiPrimaryBtnStyle}
+                  className={`inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-55 ${aiPrimaryBtnClass}`}
                 >
                   <Save className="h-3.5 w-3.5 shrink-0" />
                   {savingGcal ? 'Guardando...' : 'Guardar vinculación'}
@@ -4075,7 +4215,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     !selectedGcalLink?.calendarId
                   }
                   onClick={() => void handleSyncGcal(false)}
-                  className="inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-3.5 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${aiSecondaryBtnClass}`}
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 shrink-0 ${
@@ -4113,7 +4255,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     Toca una cuenta para editar su calendario o sincronizar.
                   </p>
                 </div>
-                <span className="rounded-full border border-[#C8962E]/30 bg-[#C8962E]/12 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#8A5610] tabular-nums shrink-0">
+                <span
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiAccentChipStyle}
+                  className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums shrink-0 ${aiAccentChipClass}`}
+                >
                   {activeGcalLinksCount}/{adminAccounts.length}
                 </span>
               </div>
@@ -4136,9 +4282,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                         key={acc.id}
                         type="button"
                         onClick={() => setSelectedGcalAccountId(acc.id)}
+                        style={
+                          isSelected && (isAiRainbow || isAiCustomHex)
+                            ? {
+                                borderColor: activeAiTheme.mid,
+                                boxShadow: `0 0 0 2px ${activeAiTheme.spotlightBorderRgba}`,
+                              }
+                            : undefined
+                        }
                         className={`w-full text-left dsb-glass-subtle rounded-2xl border p-3 transition-all cursor-pointer space-y-1.5 min-w-0 ${
                           isSelected
-                            ? 'border-[#C8962E] ring-2 ring-[#C8962E]/30'
+                            ? isAiRainbow || isAiCustomHex
+                              ? ''
+                              : 'border-[#C8962E] ring-2 ring-[#C8962E]/30'
                             : 'border-[#C8962E]/20 hover:border-[#C8962E]/45'
                         }`}
                       >
@@ -4251,7 +4407,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   {health?.storage === 'supabase' ? 'Supabase Conectado' : 'Almacenamiento Local'}
                 </span>
 
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8962E]/30 bg-[#C8962E]/10 px-3 py-1 text-xs font-semibold text-[#8A5610]">
+                <span
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiAccentChipStyle}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${aiAccentChipClass}`}
+                >
                   <Clock className="h-3.5 w-3.5" />
                   Uptime: {health ? formatUptime(health.uptimeSeconds) : '—'}
                 </span>
@@ -4268,7 +4428,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="button"
                 disabled={loadingHealth}
                 onClick={() => void loadHealth()}
-                className="inline-flex min-h-[38px] self-start sm:self-auto items-center gap-1.5 rounded-full border border-[#C8962E]/35 bg-[#C8962E]/14 px-3.5 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-60"
+                data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                style={aiSecondaryBtnStyle}
+                className={`inline-flex min-h-[38px] self-start sm:self-auto items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${aiSecondaryBtnClass}`}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingHealth ? 'animate-spin' : ''}`} />
                 {loadingHealth ? 'Actualizando...' : 'Actualizar'}
@@ -4304,7 +4466,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             {/* 1. Download JSON Backup */}
             <div className="dsb-glass rounded-[20px] p-4 flex flex-col justify-between gap-3">
               <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 text-[#8A5610]">
+                <div
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiAccentChipStyle}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${aiAccentChipClass}`}
+                >
                   <Download className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
@@ -4319,7 +4485,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 disabled={downloadingBackup}
                 onClick={() => void handleDownloadBackup()}
                 data-preserve-surface="true"
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-4 py-2 text-xs font-bold text-white border border-[#F5D67B]/45 hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
+                style={aiPrimaryBtnStyle}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-60 ${aiPrimaryBtnClass}`}
               >
                 <Download className="h-3.5 w-3.5" />
                 {downloadingBackup ? 'Generando respaldo...' : 'Descargar Backup JSON'}
@@ -4344,7 +4511,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={purgingAlerts !== null}
                   onClick={() => void handlePurgeAlerts('resolved')}
-                  className="inline-flex min-h-[42px] sm:min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/14 px-3 py-2 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 transition-colors cursor-pointer disabled:opacity-50"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[42px] sm:min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${aiSecondaryBtnClass}`}
                 >
                   {purgingAlerts === 'resolved' ? 'Purgando...' : 'Solo Resueltas'}
                 </button>
@@ -4590,7 +4759,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="submit"
                 disabled={savingSelf}
                 data-preserve-surface="true"
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-6 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/50 hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
+                style={aiPrimaryBtnStyle}
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-60 ${aiPrimaryBtnClass}`}
               >
                 <Save className="h-3.5 w-3.5" />
                 {savingSelf ? 'Guardando cambios...' : 'Guardar Cambios AI'}
@@ -4618,7 +4788,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowSecAnswers((prev) => !prev)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C8962E]/30 bg-[#C8962E]/10 px-3 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 cursor-pointer"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${aiSecondaryBtnClass}`}
                 >
                   {showSecAnswers ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   {showSecAnswers ? 'Ocultar nuevas' : 'Mostrar nuevas'}
@@ -4638,7 +4810,9 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       },
                     ])
                   }
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/15 px-3 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/22 cursor-pointer disabled:opacity-45"
+                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                  style={aiSecondaryBtnStyle}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-45 ${aiSecondaryBtnClass}`}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Añadir pregunta
@@ -4657,7 +4831,11 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2 min-w-0">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#C8962E]/18 font-mono text-[11px] font-extrabold text-[#8A5610]">
+                        <span
+                          data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
+                          style={aiAccentChipStyle}
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-extrabold ${aiAccentChipClass}`}
+                        >
                           #{idx + 1}
                         </span>
                         <DsbSelect
@@ -4735,7 +4913,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="submit"
                 disabled={savingSecQuestions || secQuestions.length < 3}
                 data-preserve-surface="true"
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] px-6 py-2.5 text-xs font-bold text-white shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)] border border-[#F5D67B]/50 hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
+                style={aiPrimaryBtnStyle}
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full px-6 py-2.5 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-50 ${aiPrimaryBtnClass}`}
               >
                 <Save className="h-3.5 w-3.5" />
                 {savingSecQuestions ? 'Cifrando y guardando...' : 'Guardar Banco de Seguridad'}
@@ -4769,10 +4948,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
             >
               <div
-                className="absolute inset-x-0 top-0 h-1"
-                style={{
-                  background: 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)',
-                }}
+                className={`absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+                style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
               />
 
               <div className="flex items-start justify-between gap-2">
@@ -4875,7 +5052,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 <button
                   type="submit"
                   disabled={savingEditCreds}
-                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  data-preserve-surface="true"
+                  style={isAiRainbow || isAiCustomHex ? aiPrimaryBtnStyle : undefined}
+                  className={`inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60 ${
+                    isAiRainbow || isAiCustomHex
+                      ? aiPrimaryBtnClass
+                      : 'bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] text-[#1A0E08]'
+                  }`}
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   {savingEditCreds ? 'Aplicando...' : 'Aplicar Cambios'}
@@ -4910,10 +5093,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-3.5"
             >
               <div
-                className="absolute inset-x-0 top-0 h-1"
-                style={{
-                  background: 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)',
-                }}
+                className={`absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+                style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
               />
 
               <div className="flex items-start justify-between gap-2">
@@ -5069,7 +5250,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 <button
                   type="submit"
                   disabled={creatingAdmin}
-                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  data-preserve-surface="true"
+                  style={isAiRainbow || isAiCustomHex ? aiPrimaryBtnStyle : undefined}
+                  className={`inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60 ${
+                    isAiRainbow || isAiCustomHex
+                      ? aiPrimaryBtnClass
+                      : 'bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] text-[#1A0E08]'
+                  }`}
                 >
                   <Crown className="h-3.5 w-3.5" />
                   {creatingAdmin
@@ -5108,10 +5295,8 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               className="relative w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[450px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-[#D4A437]/50 bg-gradient-to-b from-[#211509] via-[#170F07] to-[#100A05] p-4 sm:p-5 text-[#FFFDF9] shadow-[0_32px_80px_-14px_rgba(0,0,0,0.88)] space-y-4"
             >
               <div
-                className="absolute inset-x-0 top-0 h-1"
-                style={{
-                  background: 'linear-gradient(90deg, #3D2806 0%, #8A5E11 32%, #D4A437 68%, #F7DC88 100%)',
-                }}
+                className={`absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+                style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
               />
 
               <div className="flex items-start justify-between gap-2">
@@ -5182,7 +5367,13 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   type="button"
                   disabled={Boolean(reassigningLeaderId)}
                   onClick={() => void handleConfirmReassignAccountLeader()}
-                  className="inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] px-5 py-2 text-xs font-bold text-[#1A0E08] shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
+                  data-preserve-surface="true"
+                  style={isAiRainbow || isAiCustomHex ? aiPrimaryBtnStyle : undefined}
+                  className={`inline-flex min-h-[44px] sm:min-h-[42px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60 ${
+                    isAiRainbow || isAiCustomHex
+                      ? aiPrimaryBtnClass
+                      : 'bg-gradient-to-r from-[#C88A2B] via-[#F5D67B] to-[#C88A2B] text-[#1A0E08]'
+                  }`}
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   {reassigningLeaderId ? 'Reasignando...' : 'Confirmar Reasignación'}

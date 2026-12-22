@@ -449,6 +449,76 @@ a {
   will-change: background-position;
 }
 
+@keyframes dsbRainbowOutlineFlow {
+  0% {
+    background-position: 0% 50%, 0% 50%;
+  }
+  50% {
+    background-position: 0% 50%, 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%, 0% 50%;
+  }
+}
+
+.dsb-ai-rainbow-outline-btn {
+  border: 1.5px solid transparent !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(250, 245, 255, 0.88) 52%,
+      rgba(240, 249, 255, 0.90) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  background-origin: border-box !important;
+  background-clip: padding-box, border-box !important;
+  background-size: 100% 100%, 260% 260% !important;
+  color: #5b21b6 !important;
+  box-shadow:
+    0 4px 14px -6px rgba(139, 92, 246, 0.36),
+    0 0 10px -4px rgba(56, 189, 248, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+  animation: dsbRainbowOutlineFlow 7s ease-in-out infinite;
+  will-change: background-position;
+}
+
+.dsb-ai-rainbow-outline-btn:hover {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(253, 244, 255, 0.96) 0%,
+      rgba(245, 243, 255, 0.94) 52%,
+      rgba(224, 242, 254, 0.95) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  color: #4c1d95 !important;
+  box-shadow:
+    0 6px 18px -5px rgba(139, 92, 246, 0.48),
+    0 0 14px -3px rgba(232, 121, 249, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
 .dsb-ai-rainbow-strip {
   background-image: linear-gradient(
     90deg,
@@ -485,8 +555,10 @@ a {
   .dsb-scan-sweep,
   .dsb-ai-rainbow-text,
   .dsb-ai-rainbow-bg,
+  .dsb-ai-rainbow-outline-btn,
   .dsb-ai-rainbow-strip,
-  .dsb-ai-rainbow-emblem {
+  .dsb-ai-rainbow-emblem,
+  .dsb-tab-enter {
     animation: none !important;
   }
 
@@ -2797,4 +2869,130 @@ a {
   ) !important;
   border-color: rgba(148, 163, 184, 0.45) !important;
   color: #e2e8f0 !important;
+}
+
+/* Zero-deadlock CSS tab-switch entrance transition */
+@keyframes dsbTabEnter {
+  from {
+    opacity: 0.01;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dsb-tab-enter {
+  animation: dsbTabEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* High-specificity dark-mode protection for AI Manager Rainbow surfaces & text */
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])
+  .dsb-ai-rainbow-bg {
+  background-image: linear-gradient(
+    115deg,
+    #be123c 0%,
+    #d97706 18%,
+    #0d9488 38%,
+    #2563eb 58%,
+    #7c3aed 78%,
+    #c026d3 92%,
+    #be123c 100%
+  ) !important;
+  background-color: transparent !important;
+  background-size: 260% 260% !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48) !important;
+  box-shadow:
+    0 6px 22px -4px rgba(139, 92, 246, 0.56),
+    0 0 16px -3px rgba(56, 189, 248, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])
+  .dsb-ai-rainbow-bg * {
+  color: #ffffff !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])
+  .dsb-ai-rainbow-outline-btn {
+  border: 1.5px solid transparent !important;
+  background-color: transparent !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(22, 16, 40, 0.92) 0%,
+      rgba(14, 22, 46, 0.90) 52%,
+      rgba(28, 16, 44, 0.92) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  background-origin: border-box !important;
+  background-clip: padding-box, border-box !important;
+  background-size: 100% 100%, 260% 260% !important;
+  color: #f5f3ff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 4px 16px -6px rgba(139, 92, 246, 0.46),
+    0 0 12px -4px rgba(56, 189, 248, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])
+  .dsb-ai-rainbow-outline-btn:hover {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(34, 22, 62, 0.95) 0%,
+      rgba(20, 32, 68, 0.94) 52%,
+      rgba(44, 22, 66, 0.95) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 6px 20px -5px rgba(139, 92, 246, 0.58),
+    0 0 16px -3px rgba(232, 121, 249, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])
+  .dsb-ai-rainbow-text {
+  background-image: linear-gradient(
+    110deg,
+    #ff5f6d 0%,
+    #ffc371 15%,
+    #f7e06e 30%,
+    #4ade80 46%,
+    #38bdf8 62%,
+    #818cf8 78%,
+    #e879f9 90%,
+    #ff5f6d 100%
+  ) !important;
+  background-size: 260% 260% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
 }

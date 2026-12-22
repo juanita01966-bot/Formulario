@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -113,60 +113,64 @@ import type {
 import { setClientGuardEnabled } from '../utils/clientGuard';
 import { AmbassadorAvatar } from '../components/shared/AmbassadorAvatar';
 import { computeVendedorRollupMetrics } from '../utils/partnerMetrics';
+import {
+  DashboardErrorBoundary,
+  lazyWithRetry,
+} from '../components/dashboard/DashboardErrorBoundary';
 
-const ProspectsManager = lazy(() =>
+const ProspectsManager = lazyWithRetry(() =>
   import('../components/dashboard/ProspectsManager').then((m) => ({
     default: m.ProspectsManager,
   }))
 );
 
-const TelemarketingProspectsView = lazy(() =>
+const TelemarketingProspectsView = lazyWithRetry(() =>
   import('../components/dashboard/TelemarketingProspectsView').then((m) => ({
     default: m.TelemarketingProspectsView,
   }))
 );
-const GiftsEditor = lazy(() =>
+const GiftsEditor = lazyWithRetry(() =>
   import('../components/dashboard/GiftsEditor').then((m) => ({ default: m.GiftsEditor }))
 );
-const QrStudioPanel = lazy(() =>
+const QrStudioPanel = lazyWithRetry(() =>
   import('../components/dashboard/QrStudioPanel').then((m) => ({ default: m.QrStudioPanel }))
 );
-const EmbajadoresHubPanel = lazy(() =>
+const EmbajadoresHubPanel = lazyWithRetry(() =>
   import('../components/dashboard/EmbajadoresHubPanel').then((m) => ({
     default: m.EmbajadoresHubPanel,
   }))
 );
-const ReferralsLeaderboardPanel = lazy(() =>
+const ReferralsLeaderboardPanel = lazyWithRetry(() =>
   import('../components/dashboard/ReferralsLeaderboardPanel').then((m) => ({
     default: m.ReferralsLeaderboardPanel,
   }))
 );
-const AccountsManagerPanel = lazy(() =>
+const AccountsManagerPanel = lazyWithRetry(() =>
   import('../components/dashboard/AccountsManagerPanel').then((m) => ({
     default: m.AccountsManagerPanel,
   }))
 );
-const SecurityCenterPanel = lazy(() =>
+const SecurityCenterPanel = lazyWithRetry(() =>
   import('../components/dashboard/SecurityCenterPanel').then((m) => ({
     default: m.SecurityCenterPanel,
   }))
 );
-const ActivityLogPanel = lazy(() =>
+const ActivityLogPanel = lazyWithRetry(() =>
   import('../components/dashboard/ActivityLogPanel').then((m) => ({
     default: m.ActivityLogPanel,
   }))
 );
-const MasterResetModal = lazy(() =>
+const MasterResetModal = lazyWithRetry(() =>
   import('../components/dashboard/MasterResetModal').then((m) => ({
     default: m.MasterResetModal,
   }))
 );
-const AiManagerPanel = lazy(() =>
+const AiManagerPanel = lazyWithRetry(() =>
   import('../components/dashboard/AiManagerPanel').then((m) => ({
     default: m.AiManagerPanel,
   }))
 );
-const BackupsPanel = lazy(() =>
+const BackupsPanel = lazyWithRetry(() =>
   import('../components/dashboard/BackupsPanel').then((m) => ({
     default: m.BackupsPanel,
   }))
@@ -1625,7 +1629,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </>
             )}
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="popLayout">
               {securityStage === 'checking' ? (
                 <motion.div
                   key="checking"
@@ -2266,27 +2270,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               : 'pb-10 sm:pb-6'
           }`}
         >
-          {userRole === 'telemarketing' ? (
-            <Suspense fallback={<TabPanelSkeleton />}>
-              <TelemarketingProspectsView
-                leads={appState.leads}
-                gifts={appState.gifts}
-                referrers={appState.referrers ?? []}
-                operatorName={currentUser?.displayName || currentUser?.username}
-                onUpdateLead={handleUpdateLead}
-                onBusyChange={setProspectsBusy}
-              />
-            </Suspense>
-          ) : userRole === 'vendedor' ? (
-            <AnimatePresence mode="wait">
-              {activeTab === 'embajadores' ? (
-                <motion.div
-                  key="vendedor-embajadores"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+          <DashboardErrorBoundary
+            resetKey={`${userRole}:${activeTab}:${referralsSubTab}`}
+            surfaceTheme={surfaceTheme}
+          >
+            {userRole === 'telemarketing' ? (
+              <Suspense fallback={<TabPanelSkeleton />}>
+                <TelemarketingProspectsView
+                  leads={appState.leads}
+                  gifts={appState.gifts}
+                  referrers={appState.referrers ?? []}
+                  operatorName={currentUser?.displayName || currentUser?.username}
+                  onUpdateLead={handleUpdateLead}
+                  onBusyChange={setProspectsBusy}
+                />
+              </Suspense>
+            ) : userRole === 'vendedor' ? (
+              <div key={activeTab === 'embajadores' ? 'vendedor-embajadores' : 'vendedor-overview'}>
+                {activeTab === 'embajadores' ? (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <EmbajadoresHubPanel
                       mode="vendedor"
@@ -2301,16 +2302,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onStateUpdated={onStateChange}
                     />
                   </Suspense>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="vendedor-overview"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-2.5 sm:space-y-4"
-                >
+                ) : (
+                  <div className="space-y-2.5 sm:space-y-4">
                   {/* Personal Vendedor / Embajador QR & Tag Card — Verde Militar + Brushed Brass */}
                   <motion.section
                     initial={{ opacity: 0, y: 12 }}
@@ -2541,19 +2534,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       telemarketingReposoCount={vendedorReposoQueueCount}
                     />
                   </Suspense>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          ) : (
-            <AnimatePresence mode="wait">
-              {userRole === 'ai_manager' && activeTab === 'ai_control' && (
-                <motion.div
-                  key="ai_control"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div key={activeTab}>
+                {userRole === 'ai_manager' && activeTab === 'ai_control' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <AiManagerPanel
                       appState={appState}
@@ -2568,18 +2554,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onCreateAdminClick={handleOpenCreateAdminFromAiControl}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                )}
 
-              {activeTab === 'overview' && (
-                <motion.div
-                  key="overview"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-2.5 sm:space-y-4"
-                >
+                {activeTab === 'overview' && (
+                  <div className="space-y-2.5 sm:space-y-4">
                   <MetricsFilterBar
                     datePreset={datePreset}
                     dateFrom={dateFrom}
@@ -2711,18 +2689,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onBusyChange={setProspectsBusy}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                  </div>
+                )}
 
-              {activeTab === 'referrals' && (
-                <motion.div
-                  key="referrals"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                  className="space-y-2.5 sm:space-y-4"
-                >
+                {activeTab === 'referrals' && (
+                  <div className="space-y-2.5 sm:space-y-4">
                   {/* Sub-tabs: Estudio QR · Embajadores · Ranking y Premios */}
                   <div className="flex items-center justify-center sm:justify-start">
                     <div
@@ -2830,17 +2801,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                     )}
                   </Suspense>
-                </motion.div>
-              )}
+                  </div>
+                )}
 
-              {activeTab === 'accounts' && (
-                <motion.div
-                  key="accounts"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                {activeTab === 'accounts' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <AccountsManagerPanel
                       accounts={accounts}
@@ -2867,17 +2831,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onBusyChange={setAccountsBusy}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                )}
 
-              {activeTab === 'gifts' && (
-                <motion.div
-                  key="gifts"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                {activeTab === 'gifts' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <GiftsEditor
                       gifts={appState.gifts}
@@ -2896,34 +2852,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onBusyChange={setGiftsBusy}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                )}
 
-              {userRole === 'ai_manager' && activeTab === 'backups' && (
-                <motion.div
-                  key="backups"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                {userRole === 'ai_manager' && activeTab === 'backups' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <BackupsPanel
                       surfaceTheme={surfaceTheme}
                       aiManagerAccentColor={aiManagerAccentColor}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                )}
 
-              {activeTab === 'security' && (
-                <motion.div
-                  key="security"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                {activeTab === 'security' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <SecurityCenterPanel
                       alerts={securityAlerts}
@@ -2938,17 +2878,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onBusyChange={setSecurityBusy}
                     />
                   </Suspense>
-                </motion.div>
-              )}
+                )}
 
-              {activeTab === 'activity' && (
-                <motion.div
-                  key="activity"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-                >
+                {activeTab === 'activity' && (
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <ActivityLogPanel
                       logs={appState.activityLogs ?? []}
@@ -2957,10 +2889,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onJumpToLead={handleJumpToLeadFromSecurity}
                     />
                   </Suspense>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          )}
+                )}
+              </div>
+            )}
+          </DashboardErrorBoundary>
         </main>
       </div>
 

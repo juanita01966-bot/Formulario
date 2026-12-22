@@ -1,13 +1,17 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import defaultStoreJson from './shared/defaultStore.json';
 import type { AppState } from './types/app';
 import { fetchAppState, subscribeStoreSync } from './services/storeClient';
+import {
+  DashboardErrorBoundary,
+  lazyWithRetry,
+} from './components/dashboard/DashboardErrorBoundary';
 
-const ReferralFlow = lazy(() =>
+const ReferralFlow = lazyWithRetry(() =>
   import('./pages/ReferralFlow').then((m) => ({ default: m.ReferralFlow }))
 );
 
-const DashboardPage = lazy(() =>
+const DashboardPage = lazyWithRetry(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
 
@@ -190,18 +194,24 @@ export const App: React.FC = () => {
   }, [isDashboard, applyState]);
 
   return (
-    <Suspense fallback={<RouteLoadingFallback isDashboard={isDashboard} />}>
-      {isDashboard ? (
-        <DashboardPage
-          appState={appState}
-          syncMode={syncMode}
-          onStateChange={handleStateChangeFromChild}
-          onSyncPauseChange={handleSyncPauseChange}
-        />
-      ) : (
-        <ReferralFlow appState={appState} onStateChange={handleStateChangeFromChild} />
-      )}
-    </Suspense>
+    <DashboardErrorBoundary
+      resetKey={isDashboard ? 'dsb' : 'public'}
+      surfaceTheme={isDashboard ? 'obsidian-marble' : 'porcelain'}
+      fullPage
+    >
+      <Suspense fallback={<RouteLoadingFallback isDashboard={isDashboard} />}>
+        {isDashboard ? (
+          <DashboardPage
+            appState={appState}
+            syncMode={syncMode}
+            onStateChange={handleStateChangeFromChild}
+            onSyncPauseChange={handleSyncPauseChange}
+          />
+        ) : (
+          <ReferralFlow appState={appState} onStateChange={handleStateChangeFromChild} />
+        )}
+      </Suspense>
+    </DashboardErrorBoundary>
   );
 };
 
