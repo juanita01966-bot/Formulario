@@ -24781,7 +24781,7 @@ app.post(
             configured: false,
             serviceAccountEmail: null,
             error:
-              'Faltan las credenciales de Google Service Account en Vercel (GOOGLE_SERVICE_ACCOUNT_JSON).',
+              'Faltan las credenciales de Google Service Account en el servidor (GOOGLE_SERVICE_ACCOUNT_JSON).',
           });
         }
 

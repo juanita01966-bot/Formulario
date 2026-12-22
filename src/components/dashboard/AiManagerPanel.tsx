@@ -4280,7 +4280,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     {loadingGcal && !gcalStatus
                       ? 'Consultando credenciales de Google Cloud...'
-                      : 'Pendiente configurar Google Service Account en Vercel'}
+                      : 'Pendiente configurar Google Service Account en el servidor'}
                   </span>
                 </div>
                 <p className="text-xs text-amber-900 leading-snug">
@@ -4305,7 +4305,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                       <code className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#22150E] break-all">
                         GOOGLE_SERVICE_ACCOUNT_JSON
                       </code>{' '}
-                      en Vercel y redesplegar.
+                      en el servidor (.env) y reiniciar el servicio.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
