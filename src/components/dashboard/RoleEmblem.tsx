@@ -33,6 +33,14 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const allowMotion = animated && !prefersReducedMotion;
 
+  const isRainbow = isRainbowAccent(customAccentColor);
+  const effectiveTheme = getEffectiveRoleTheme(role, customAccentColor);
+  const isCustomHex = !isRainbow && Boolean(effectiveTheme.isCustomAccent && effectiveTheme.customHex);
+  const svgClassName = isRainbow ? `${className} dsb-ai-rainbow-emblem` : className;
+  const svgStyle: React.CSSProperties | undefined = isCustomHex
+    ? { filter: `drop-shadow(0 3px 9px ${effectiveTheme.rankGlowColor || effectiveTheme.glowRgba})` }
+    : undefined;
+
   // 1. AI MANAGER — Imperial 24K Gold (or Custom Accent / Rainbow Iridescent): Sovereign AI Crown + Neural Diamond-Star Prism
   if (role === 'ai_manager') {
     const medallionGrad = `dsb-aimgr-medallion-${uid}`;
@@ -41,10 +49,6 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     const goldDeepGrad = `dsb-aimgr-deep-${uid}`;
     const sheenGrad = `dsb-aimgr-sheen-${uid}`;
     const haloGrad = `dsb-aimgr-halo-${uid}`;
-
-    const isRainbow = isRainbowAccent(customAccentColor);
-    const effectiveTheme = getEffectiveRoleTheme('ai_manager', customAccentColor);
-    const isCustomHex = !isRainbow && Boolean(effectiveTheme.isCustomAccent && effectiveTheme.customHex);
 
     const medStop0 = isRainbow
       ? '#4A1D72'
@@ -86,11 +90,6 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     const prismRightColor = isRainbow ? '#6D28D9' : isCustomHex ? effectiveTheme.primary : '#9A6B16';
     const nodeLight = isRainbow ? '#FFFFFF' : isCustomHex ? '#FFFFFF' : '#FFF9DC';
     const nodeTip = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.accentMetallic : '#F5D67B';
-
-    const svgClassName = isRainbow ? `${className} dsb-ai-rainbow-emblem` : className;
-    const svgStyle: React.CSSProperties | undefined = isCustomHex
-      ? { filter: `drop-shadow(0 3px 9px ${effectiveTheme.rankGlowColor || effectiveTheme.glowRgba})` }
-      : undefined;
 
     return (
       <svg
@@ -239,7 +238,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     );
   }
 
-  // 2. LÍDER — Royal Events Violet: Regal Amethyst Royal Crown-Diamond Crest with twin laurel wings & faceted amethyst gem core
+  // 2. LÍDER — Royal Events Violet (or Custom Accent / Rainbow): Regal Royal Crown-Diamond Crest with twin laurel wings & faceted gem core
   if (role === 'lider') {
     const bgGrad = `dsb-lider-bg-${uid}`;
     const rimGrad = `dsb-lider-rim-${uid}`;
@@ -249,47 +248,68 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     const gemBottom = `dsb-lider-gemb-${uid}`;
     const sheenGrad = `dsb-lider-sheen-${uid}`;
 
+    const bg0 = isRainbow ? '#4A1D72' : isCustomHex ? effectiveTheme.mid : '#7C3AED';
+    const bg1 = isRainbow ? '#1B1945' : isCustomHex ? effectiveTheme.primary : '#4C1D95';
+    const bg2 = isRainbow ? '#0A0817' : isCustomHex ? mixHexColor(effectiveTheme.primary, '#040308', 0.72) : '#1E0A47';
+
+    const rim0 = isRainbow ? '#FF5F6D' : '#FFFFFF';
+    const rim1 = isRainbow ? '#F7E06E' : isCustomHex ? effectiveTheme.light : '#DDD6FE';
+    const rim2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.bright : '#A78BFA';
+    const rim3 = isRainbow ? '#E879F9' : isCustomHex ? effectiveTheme.primary : '#5B21B6';
+
+    const sil1 = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.light : '#EDE9FE';
+    const sil2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.accentMetallic : '#C4B5FD';
+
+    const gtl1 = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.light : '#DDD6FE';
+    const gtl2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.bright : '#A78BFA';
+    const gtr0 = isRainbow ? '#4ADE80' : isCustomHex ? effectiveTheme.accentMetallic : '#C4B5FD';
+    const gtr1 = isRainbow ? '#818CF8' : isCustomHex ? effectiveTheme.mid : '#7C3AED';
+    const gb0 = isRainbow ? '#E879F9' : isCustomHex ? effectiveTheme.bright : '#8B5CF6';
+    const gb1 = isRainbow ? '#4C1D95' : isCustomHex ? bg2 : '#3B0764';
+    const gemLeftBottom = isRainbow ? '#2563EB' : isCustomHex ? effectiveTheme.mid : '#7C3AED';
+
     return (
       <svg
         viewBox="0 0 40 40"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={className}
+        className={svgClassName}
+        style={svgStyle}
         aria-hidden="true"
       >
         <defs>
           <radialGradient id={bgGrad} cx="35%" cy="22%" r="78%">
-            <stop offset="0%" stopColor="#7C3AED" />
-            <stop offset="50%" stopColor="#4C1D95" />
-            <stop offset="100%" stopColor="#1E0A47" />
+            <stop offset="0%" stopColor={bg0} />
+            <stop offset="50%" stopColor={bg1} />
+            <stop offset="100%" stopColor={bg2} />
           </radialGradient>
           <linearGradient id={rimGrad} x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="32%" stopColor="#DDD6FE" />
-            <stop offset="68%" stopColor="#A78BFA" />
-            <stop offset="100%" stopColor="#5B21B6" />
+            <stop offset="0%" stopColor={rim0} />
+            <stop offset="32%" stopColor={rim1} />
+            <stop offset="68%" stopColor={rim2} />
+            <stop offset="100%" stopColor={rim3} />
           </linearGradient>
           <linearGradient id={silverGrad} x1="10" y1="6" x2="30" y2="34" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="48%" stopColor="#EDE9FE" />
-            <stop offset="100%" stopColor="#C4B5FD" />
+            <stop offset="48%" stopColor={sil1} />
+            <stop offset="100%" stopColor={sil2} />
           </linearGradient>
           <linearGradient id={gemTopLeft} x1="14" y1="16" x2="20" y2="24" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="55%" stopColor="#DDD6FE" />
-            <stop offset="100%" stopColor="#A78BFA" />
+            <stop offset="55%" stopColor={gtl1} />
+            <stop offset="100%" stopColor={gtl2} />
           </linearGradient>
           <linearGradient id={gemTopRight} x1="20" y1="16" x2="27" y2="24" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#C4B5FD" />
-            <stop offset="100%" stopColor="#7C3AED" />
+            <stop offset="0%" stopColor={gtr0} />
+            <stop offset="100%" stopColor={gtr1} />
           </linearGradient>
           <linearGradient id={gemBottom} x1="14" y1="23" x2="26" y2="32" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#8B5CF6" />
-            <stop offset="100%" stopColor="#3B0764" />
+            <stop offset="0%" stopColor={gb0} />
+            <stop offset="100%" stopColor={gb1} />
           </linearGradient>
           <linearGradient id={sheenGrad} x1="6" y1="4" x2="28" y2="22" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.38" />
-            <stop offset="100%" stopColor="#C4B5FD" stopOpacity="0" />
+            <stop offset="100%" stopColor={sil2} stopOpacity="0" />
           </linearGradient>
         </defs>
 
@@ -305,7 +325,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         <path
           d="M20 4.8L32.1 11.9C33.6 16.1 33.7 22.2 31.8 27L20 35L8.2 27C6.3 22.2 6.4 16.1 7.9 11.9L20 4.8Z"
           fill="none"
-          stroke="#DDD6FE"
+          stroke={rim1}
           strokeOpacity="0.3"
           strokeWidth="0.75"
           strokeLinejoin="round"
@@ -327,7 +347,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         />
         <path
           d="M9.6 17.8C11 19 11.8 20.6 12 22.2"
-          stroke="#EDE9FE"
+          stroke={sil1}
           strokeWidth="1.2"
           strokeLinecap="round"
         />
@@ -341,7 +361,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         />
         <path
           d="M30.4 17.8C29 19 28.2 20.6 28 22.2"
-          stroke="#EDE9FE"
+          stroke={sil1}
           strokeWidth="1.2"
           strokeLinecap="round"
         />
@@ -350,24 +370,24 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         <path
           d="M13.6 14.5L12.4 9.5L16.5 11.9L20 7.5L23.5 11.9L27.6 9.5L26.4 14.5H13.6Z"
           fill={`url(#${silverGrad})`}
-          stroke="#3B0764"
+          stroke={bg2}
           strokeOpacity="0.45"
           strokeWidth="0.55"
           strokeLinejoin="round"
         />
         <circle cx="20" cy="6.4" r="1.2" fill="#FFFFFF" />
-        <circle cx="12.3" cy="8.5" r="0.9" fill="#EDE9FE" />
-        <circle cx="27.7" cy="8.5" r="0.9" fill="#EDE9FE" />
+        <circle cx="12.3" cy="8.5" r="0.9" fill={sil1} />
+        <circle cx="27.7" cy="8.5" r="0.9" fill={sil1} />
 
-        {/* Faceted Amethyst Diamond Gem Core */}
+        {/* Faceted Diamond Gem Core */}
         <polygon points="20,16 13.6,22.8 20,22.8" fill={`url(#${gemTopLeft})`} />
         <polygon points="20,16 26.4,22.8 20,22.8" fill={`url(#${gemTopRight})`} />
-        <polygon points="13.6,22.8 20,31.4 20,22.8" fill="#7C3AED" />
+        <polygon points="13.6,22.8 20,31.4 20,22.8" fill={gemLeftBottom} />
         <polygon points="26.4,22.8 20,31.4 20,22.8" fill={`url(#${gemBottom})`} />
         {/* Inner crown table facet */}
         <polygon
           points="20,18.7 23.1,22.8 20,27.2 16.9,22.8"
-          fill="#EDE9FE"
+          fill={sil1}
           fillOpacity="0.32"
           stroke="#F5F3FF"
           strokeOpacity="0.72"
@@ -395,7 +415,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     );
   }
 
-  // 3. DISTRIBUIDOR (admin) — Royal Crimson + Brushed Gold: Faceted Ruby Heraldic Shield with golden distribution-globe/key seal
+  // 3. DISTRIBUIDOR (admin) — Royal Crimson + Brushed Gold (or Custom Accent / Rainbow): Faceted Heraldic Shield with distribution-globe/key seal
   if (role === 'admin') {
     const shieldLeftGrad = `dsb-admin-left-${uid}`;
     const shieldRightGrad = `dsb-admin-right-${uid}`;
@@ -403,35 +423,52 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     const goldSealGrad = `dsb-admin-goldseal-${uid}`;
     const sheenGrad = `dsb-admin-sheen-${uid}`;
 
+    const sl0 = isRainbow ? '#EC4899' : isCustomHex ? effectiveTheme.bright : '#DC2626';
+    const sl1 = isRainbow ? '#7C3AED' : isCustomHex ? effectiveTheme.mid : '#9B0A20';
+    const sl2 = isRainbow ? '#1E1B4B' : isCustomHex ? mixHexColor(effectiveTheme.primary, '#07050A', 0.55) : '#5C0512';
+
+    const sr0 = isRainbow ? '#2563EB' : isCustomHex ? effectiveTheme.mid : '#A31629';
+    const sr1 = isRainbow ? '#4338CA' : isCustomHex ? effectiveTheme.primary : '#7A0617';
+    const sr2 = isRainbow ? '#0F172A' : isCustomHex ? mixHexColor(effectiveTheme.primary, '#040308', 0.78) : '#3B030B';
+
+    const rim0 = isRainbow ? '#FF5F6D' : isCustomHex ? '#FFFFFF' : '#FFF8DF';
+    const rim1 = isRainbow ? '#F7E06E' : isCustomHex ? effectiveTheme.accentMetallic : '#F5D67B';
+    const rim2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.bright : '#C8962E';
+    const rim3 = isRainbow ? '#E879F9' : isCustomHex ? effectiveTheme.primary : '#7C4F0F';
+
+    const seal1 = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.light : '#FDE68A';
+    const seal2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.accentMetallic : '#CA8A04';
+
     return (
       <svg
         viewBox="0 0 40 40"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={className}
+        className={svgClassName}
+        style={svgStyle}
         aria-hidden="true"
       >
         <defs>
           <linearGradient id={shieldLeftGrad} x1="6" y1="3" x2="20" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#DC2626" />
-            <stop offset="55%" stopColor="#9B0A20" />
-            <stop offset="100%" stopColor="#5C0512" />
+            <stop offset="0%" stopColor={sl0} />
+            <stop offset="55%" stopColor={sl1} />
+            <stop offset="100%" stopColor={sl2} />
           </linearGradient>
           <linearGradient id={shieldRightGrad} x1="20" y1="3" x2="34" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#A31629" />
-            <stop offset="52%" stopColor="#7A0617" />
-            <stop offset="100%" stopColor="#3B030B" />
+            <stop offset="0%" stopColor={sr0} />
+            <stop offset="52%" stopColor={sr1} />
+            <stop offset="100%" stopColor={sr2} />
           </linearGradient>
           <linearGradient id={goldRimGrad} x1="5" y1="3" x2="35" y2="37" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFF8DF" />
-            <stop offset="35%" stopColor="#F5D67B" />
-            <stop offset="72%" stopColor="#C8962E" />
-            <stop offset="100%" stopColor="#7C4F0F" />
+            <stop offset="0%" stopColor={rim0} />
+            <stop offset="35%" stopColor={rim1} />
+            <stop offset="72%" stopColor={rim2} />
+            <stop offset="100%" stopColor={rim3} />
           </linearGradient>
           <linearGradient id={goldSealGrad} x1="12" y1="10" x2="28" y2="32" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFBEB" />
-            <stop offset="46%" stopColor="#FDE68A" />
-            <stop offset="100%" stopColor="#CA8A04" />
+            <stop offset="46%" stopColor={seal1} />
+            <stop offset="100%" stopColor={seal2} />
           </linearGradient>
           <linearGradient id={sheenGrad} x1="7" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
@@ -439,7 +476,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           </linearGradient>
         </defs>
 
-        {/* Faceted Ruby Heraldic Shield — Left bright half + Right deep crimson half */}
+        {/* Faceted Heraldic Shield — Left bright half + Right deep half */}
         <path
           d="M20 2.6L6 8V18.8C6 27.6 11.9 34.5 20 37.5V2.6Z"
           fill={`url(#${shieldLeftGrad})`}
@@ -448,7 +485,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           d="M20 2.6L34 8V18.8C34 27.6 28.1 34.5 20 37.5V2.6Z"
           fill={`url(#${shieldRightGrad})`}
         />
-        {/* Metallic Brushed Gold Shield Rim */}
+        {/* Metallic Shield Rim */}
         <path
           d="M20 2.6L34 8V18.8C34 27.6 28.1 34.5 20 37.5C11.9 34.5 6 27.6 6 18.8V8L20 2.6Z"
           fill="none"
@@ -460,7 +497,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         <path
           d="M20 5.4L31.4 9.8V18.7C31.4 26 26.5 31.8 20 34.4C13.5 31.8 8.6 26 8.6 18.7V9.8L20 5.4Z"
           fill="none"
-          stroke="#FDE68A"
+          stroke={seal1}
           strokeOpacity="0.28"
           strokeWidth="0.75"
         />
@@ -470,12 +507,12 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           fill={`url(#${sheenGrad})`}
         />
 
-        {/* Golden Distribution Globe Seal (Upper Center) */}
+        {/* Distribution Globe Seal (Upper Center) */}
         <circle
           cx="20"
           cy="17"
           r="6.6"
-          fill="#5B0512"
+          fill={sl2}
           fillOpacity="0.45"
           stroke={`url(#${goldSealGrad})`}
           strokeWidth="1.55"
@@ -506,52 +543,66 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         />
         {/* Key collar diamond */}
         <polygon points="20,22.4 22.1,24.2 20,26 17.9,24.2" fill={`url(#${goldSealGrad})`} />
-        {/* Center ruby-gold hub gem */}
+        {/* Center hub gem */}
         <circle cx="20" cy="17" r="1.7" fill="#FFFBEB" />
-        <circle cx="20" cy="17" r="0.85" fill="#9B0A20" />
+        <circle cx="20" cy="17" r="0.85" fill={sl1} />
       </svg>
     );
   }
 
-  // 4. TELEMARKETING — Sapphire Cyan: Sculpted Executive Headset + Radiant Signal Wave Crest in crystalline ocean-cyan
+  // 4. TELEMARKETING — Sapphire Cyan (or Custom Accent / Rainbow): Sculpted Executive Headset + Radiant Signal Wave Crest
   if (role === 'telemarketing') {
     const oceanGrad = `dsb-tmk-ocean-${uid}`;
     const rimGrad = `dsb-tmk-rim-${uid}`;
     const iceGrad = `dsb-tmk-ice-${uid}`;
     const sheenGrad = `dsb-tmk-sheen-${uid}`;
 
+    const oc0 = isRainbow ? '#2563EB' : isCustomHex ? effectiveTheme.bright : '#0EA5C6';
+    const oc1 = isRainbow ? '#6D28D9' : isCustomHex ? effectiveTheme.primary : '#0B4F6C';
+    const oc2 = isRainbow ? '#0F172A' : isCustomHex ? mixHexColor(effectiveTheme.primary, '#040308', 0.76) : '#041F2E';
+
+    const rim0 = isRainbow ? '#FF5F6D' : isCustomHex ? '#FFFFFF' : '#ECFEFF';
+    const rim1 = isRainbow ? '#F7E06E' : isCustomHex ? effectiveTheme.accentMetallic : '#7CC0DB';
+    const rim2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.mid : '#0E7490';
+    const rim3 = isRainbow ? '#E879F9' : isCustomHex ? effectiveTheme.primary : '#06374D';
+
+    const ice1 = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.light : '#CFFAFE';
+    const ice2 = isRainbow ? '#67E8F9' : isCustomHex ? effectiveTheme.accentMetallic : '#67E8F9';
+    const accentInner = isRainbow ? '#7C3AED' : isCustomHex ? effectiveTheme.mid : '#0E7490';
+
     return (
       <svg
         viewBox="0 0 40 40"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={className}
+        className={svgClassName}
+        style={svgStyle}
         aria-hidden="true"
       >
         <defs>
           <radialGradient id={oceanGrad} cx="35%" cy="25%" r="76%">
-            <stop offset="0%" stopColor="#0EA5C6" />
-            <stop offset="54%" stopColor="#0B4F6C" />
-            <stop offset="100%" stopColor="#041F2E" />
+            <stop offset="0%" stopColor={oc0} />
+            <stop offset="54%" stopColor={oc1} />
+            <stop offset="100%" stopColor={oc2} />
           </radialGradient>
           <linearGradient id={rimGrad} x1="4" y1="3" x2="36" y2="37" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#ECFEFF" />
-            <stop offset="38%" stopColor="#7CC0DB" />
-            <stop offset="76%" stopColor="#0E7490" />
-            <stop offset="100%" stopColor="#06374D" />
+            <stop offset="0%" stopColor={rim0} />
+            <stop offset="38%" stopColor={rim1} />
+            <stop offset="76%" stopColor={rim2} />
+            <stop offset="100%" stopColor={rim3} />
           </linearGradient>
           <linearGradient id={iceGrad} x1="10" y1="8" x2="30" y2="32" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="48%" stopColor="#CFFAFE" />
-            <stop offset="100%" stopColor="#67E8F9" />
+            <stop offset="48%" stopColor={ice1} />
+            <stop offset="100%" stopColor={ice2} />
           </linearGradient>
           <linearGradient id={sheenGrad} x1="8" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#67E8F9" stopOpacity="0" />
+            <stop offset="100%" stopColor={ice2} stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Crystalline Ocean-Cyan Circular Medallion */}
+        {/* Crystalline Circular Medallion */}
         <circle
           cx="20"
           cy="20"
@@ -565,7 +616,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           cx="20"
           cy="20"
           r="14.5"
-          stroke="#A5F3FC"
+          stroke={ice2}
           strokeOpacity="0.28"
           strokeWidth="0.75"
           strokeDasharray="3 2.6"
@@ -593,7 +644,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           height="7.6"
           rx="2.1"
           fill={`url(#${iceGrad})`}
-          stroke="#06374D"
+          stroke={oc2}
           strokeOpacity="0.45"
           strokeWidth="0.55"
         />
@@ -604,14 +655,14 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           height="7.6"
           rx="2.1"
           fill={`url(#${iceGrad})`}
-          stroke="#06374D"
+          stroke={oc2}
           strokeOpacity="0.45"
           strokeWidth="0.55"
         />
         {/* Ear-cup inner cushion accent */}
         <path
           d="M10.3 19.6V23.6M29.7 19.6V23.6"
-          stroke="#0E7490"
+          stroke={accentInner}
           strokeWidth="1"
           strokeLinecap="round"
         />
@@ -629,20 +680,20 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
           height="2.7"
           rx="1.35"
           fill="#FFFFFF"
-          stroke="#0E7490"
+          stroke={accentInner}
           strokeWidth="0.5"
         />
 
         {/* Radiant Acoustic Signal Wave Crest */}
-        <rect x="15.1" y="18.2" width="2" height="5.6" rx="1" fill="#A5F3FC" />
+        <rect x="15.1" y="18.2" width="2" height="5.6" rx="1" fill={ice2} />
         <rect x="19" y="14.6" width="2" height="11.2" rx="1" fill="#FFFFFF" />
-        <rect x="22.9" y="18.2" width="2" height="5.6" rx="1" fill="#A5F3FC" />
+        <rect x="22.9" y="18.2" width="2" height="5.6" rx="1" fill={ice2} />
         {/* Pulsing crystal signal aura */}
         <circle
           cx="20"
           cy="20.2"
           r="5.6"
-          stroke="#67E8F9"
+          stroke={ice2}
           strokeOpacity="0.45"
           strokeWidth="0.8"
           className={allowMotion ? 'dsb-pulse-ring' : undefined}
@@ -652,50 +703,67 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
     );
   }
 
-  // 5. VENDEDOR — Forest/Olive Emerald + Brushed Brass: Commercial Vanguard Faceted Compass-Gem / Rising Spearhead with golden laurel accent
+  // 5. VENDEDOR — Forest/Olive Emerald + Brushed Brass (or Custom Accent / Rainbow): Commercial Vanguard Faceted Compass-Gem / Rising Spearhead
   const oliveGrad = `dsb-vnd-olive-${uid}`;
   const brassRimGrad = `dsb-vnd-brassrim-${uid}`;
   const brassBrightGrad = `dsb-vnd-brassbright-${uid}`;
   const brassDeepGrad = `dsb-vnd-brassdeep-${uid}`;
   const sheenGrad = `dsb-vnd-sheen-${uid}`;
 
+  const ov0 = isRainbow ? '#0D9488' : isCustomHex ? effectiveTheme.mid : '#5C773B';
+  const ov1 = isRainbow ? '#4338CA' : isCustomHex ? effectiveTheme.primary : '#344829';
+  const ov2 = isRainbow ? '#0F172A' : isCustomHex ? mixHexColor(effectiveTheme.primary, '#040308', 0.78) : '#162012';
+
+  const br0 = isRainbow ? '#FF5F6D' : isCustomHex ? '#FFFFFF' : '#FFF7D6';
+  const br1 = isRainbow ? '#F7E06E' : isCustomHex ? effectiveTheme.accentMetallic : '#DFC070';
+  const br2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.bright : '#B89342';
+  const br3 = isRainbow ? '#E879F9' : isCustomHex ? effectiveTheme.primary : '#6D541E';
+
+  const bb1 = isRainbow ? '#FDE047' : isCustomHex ? effectiveTheme.light : '#F0D890';
+  const bb2 = isRainbow ? '#38BDF8' : isCustomHex ? effectiveTheme.accentMetallic : '#C8A85B';
+
+  const bd0 = isRainbow ? '#4ADE80' : isCustomHex ? effectiveTheme.bright : '#D6B564';
+  const bd1 = isRainbow ? '#818CF8' : isCustomHex ? effectiveTheme.mid : '#A68538';
+  const bd2 = isRainbow ? '#C026D3' : isCustomHex ? effectiveTheme.primary : '#735920';
+
   return (
     <svg
       viewBox="0 0 40 40"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={svgClassName}
+      style={svgStyle}
       aria-hidden="true"
     >
       <defs>
         <radialGradient id={oliveGrad} cx="35%" cy="22%" r="78%">
-          <stop offset="0%" stopColor="#5C773B" />
-          <stop offset="52%" stopColor="#344829" />
-          <stop offset="100%" stopColor="#162012" />
+          <stop offset="0%" stopColor={ov0} />
+          <stop offset="52%" stopColor={ov1} />
+          <stop offset="100%" stopColor={ov2} />
         </radialGradient>
         <linearGradient id={brassRimGrad} x1="5" y1="3" x2="35" y2="37" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFF7D6" />
-          <stop offset="36%" stopColor="#DFC070" />
-          <stop offset="72%" stopColor="#B89342" />
-          <stop offset="100%" stopColor="#6D541E" />
+          <stop offset="0%" stopColor={br0} />
+          <stop offset="36%" stopColor={br1} />
+          <stop offset="72%" stopColor={br2} />
+          <stop offset="100%" stopColor={br3} />
         </linearGradient>
         <linearGradient id={brassBrightGrad} x1="12" y1="7" x2="22" y2="27" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFBEB" />
-          <stop offset="50%" stopColor="#F0D890" />
-          <stop offset="100%" stopColor="#C8A85B" />
+          <stop offset="50%" stopColor={bb1} />
+          <stop offset="100%" stopColor={bb2} />
         </linearGradient>
         <linearGradient id={brassDeepGrad} x1="20" y1="7" x2="29" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#D6B564" />
-          <stop offset="60%" stopColor="#A68538" />
-          <stop offset="100%" stopColor="#735920" />
+          <stop offset="0%" stopColor={bd0} />
+          <stop offset="60%" stopColor={bd1} />
+          <stop offset="100%" stopColor={bd2} />
         </linearGradient>
         <linearGradient id={sheenGrad} x1="7" y1="4" x2="26" y2="21" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#F5F7EC" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#C8A85B" stopOpacity="0" />
+          <stop offset="100%" stopColor={bb2} stopOpacity="0" />
         </linearGradient>
       </defs>
 
-      {/* Vanguard Hexagonal Emerald-Olive Crest */}
+      {/* Vanguard Hexagonal Crest */}
       <path
         d="M20 2.4L34.2 10.2V26.8L20 37.6L5.8 26.8V10.2L20 2.4Z"
         fill={`url(#${oliveGrad})`}
@@ -707,7 +775,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
       <path
         d="M20 5.3L31.6 11.7V25.3L20 34.4L8.4 25.3V11.7L20 5.3Z"
         fill="none"
-        stroke="#E6EEDB"
+        stroke={bb1}
         strokeOpacity="0.24"
         strokeWidth="0.75"
         strokeLinejoin="round"
@@ -718,7 +786,7 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
         fill={`url(#${sheenGrad})`}
       />
 
-      {/* Twin Golden Laurel Sprigs flanking the Vanguard Spearhead */}
+      {/* Twin Laurel Sprigs flanking the Vanguard Spearhead */}
       <path
         d="M15.4 31.8C11.4 29.4 9.2 25.6 9.4 20.8M11.6 25.4L9.2 23.6M13.2 28.4L10.4 27.1"
         stroke={`url(#${brassBrightGrad})`}
@@ -735,30 +803,26 @@ export const RoleSymbolSvg: React.FC<RoleSymbolSvgProps> = ({
       />
 
       {/* Rising Faceted Vanguard Spearhead / Compass-Gem */}
-      {/* Bright left brass facet */}
       <polygon points="20,7.6 12.6,23 20,20.2" fill={`url(#${brassBrightGrad})`} />
-      {/* Burnished right brass facet */}
       <polygon points="20,7.6 27.4,23 20,20.2" fill={`url(#${brassDeepGrad})`} />
-      {/* Lower compass counter-facets */}
-      <polygon points="12.6,23 20,25.6 20,20.2" fill="#A68538" />
-      <polygon points="27.4,23 20,25.6 20,20.2" fill="#735920" />
-      {/* Crisp highlight rim on spearhead */}
+      <polygon points="12.6,23 20,25.6 20,20.2" fill={bd1} />
+      <polygon points="27.4,23 20,25.6 20,20.2" fill={bd2} />
       <path
         d="M20 7.6L27.4 23L20 25.6L12.6 23L20 7.6Z"
         fill="none"
-        stroke="#FFF7D6"
+        stroke={br0}
         strokeOpacity="0.72"
         strokeWidth="0.6"
         strokeLinejoin="round"
       />
-      {/* Embedded Emerald Compass-Gem Core */}
+      {/* Embedded Compass-Gem Core */}
       <polygon
         points="20,14.8 22.1,18.2 20,21.2 17.9,18.2"
-        fill="#2B3A24"
-        stroke="#FFF7D6"
+        fill={ov1}
+        stroke={br0}
         strokeWidth="0.75"
       />
-      <circle cx="20" cy="18" r="0.95" fill="#F0D890" />
+      <circle cx="20" cy="18" r="0.95" fill={bb1} />
 
       {/* Rising Commercial Momentum Chevron */}
       <path
@@ -855,7 +919,7 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
   isDarkSurface = false,
   className = '',
 }) => {
-  const effectiveAccent = role === 'ai_manager' ? customAccentColor : null;
+  const effectiveAccent = customAccentColor;
   const theme = getEffectiveRoleTheme(role, effectiveAccent);
   const s = SIZE_CLASSES[size];
   const prefersReducedMotion = useReducedMotion();
@@ -863,13 +927,13 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
   const cleanTag = tag?.trim() || null;
   const cleanName = displayName?.trim() || null;
 
-  const isAiRainbow = role === 'ai_manager' && Boolean(theme.isRainbow);
-  const isAiCustomHex = role === 'ai_manager' && Boolean(theme.isCustomAccent && !theme.isRainbow);
+  const isRoleRainbow = Boolean(theme.isRainbow);
+  const isRoleCustomHex = Boolean(theme.isCustomAccent && !theme.isRainbow);
   const isCustomLabelRole = role === 'ai_manager' || role === 'lider';
 
-  const customLabelColorClass = isAiRainbow
+  const customLabelColorClass = isRoleRainbow
     ? 'dsb-ai-rainbow-text'
-    : isAiCustomHex
+    : isRoleCustomHex
       ? ''
       : role === 'ai_manager'
         ? 'text-[#8A5610]'
@@ -878,7 +942,7 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
           : '';
 
   const customTagClass =
-    isAiRainbow || isAiCustomHex
+    isRoleRainbow || isRoleCustomHex
       ? ''
       : role === 'ai_manager'
         ? 'bg-[#C8962E]/15 border-[#C8962E]/40 text-[#8A5610]'
@@ -886,7 +950,7 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
           ? 'bg-[#7C3AED]/14 border-[#7C3AED]/38 text-[#6D28D9]'
           : '';
 
-  const aiCustomLabelStyle: React.CSSProperties | undefined = isAiCustomHex
+  const roleCustomLabelStyle: React.CSSProperties | undefined = isRoleCustomHex
     ? {
         color: isDarkSurface
           ? theme.rankTextColorDark || theme.textAccentDarkColor
@@ -897,8 +961,8 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
       }
     : undefined;
 
-  const aiCustomTagStyle: React.CSSProperties | undefined =
-    isAiCustomHex || isAiRainbow
+  const roleCustomTagStyle: React.CSSProperties | undefined =
+    isRoleCustomHex || isRoleRainbow
       ? {
           backgroundColor: theme.chipBg,
           borderColor: theme.chipBorder,
@@ -952,17 +1016,17 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
         <div className="flex items-center gap-2 flex-wrap">
           <span
             data-dsb-role-label={role}
-            data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+            data-preserve-surface={isRoleCustomHex || isRoleRainbow ? 'true' : undefined}
             className={`${
               cleanName
                 ? `truncate font-bold tracking-tight ${s.label}`
                 : `whitespace-nowrap font-role-fraktur leading-[1.12] ${s.roleLabel}`
             } ${customLabelColorClass}`}
             style={
-              isAiRainbow
+              isRoleRainbow
                 ? undefined
-                : isAiCustomHex
-                  ? aiCustomLabelStyle
+                : isRoleCustomHex
+                  ? roleCustomLabelStyle
                   : isCustomLabelRole
                     ? undefined
                     : { color: theme.primary }
@@ -973,11 +1037,11 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
           {cleanTag && (
             <span
               data-dsb-role-tag={role}
-              data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+              data-preserve-surface={isRoleCustomHex || isRoleRainbow ? 'true' : undefined}
               className={`font-mono font-semibold uppercase tracking-wider rounded-md border ${s.tag} ${customTagClass}`}
               style={
-                isAiCustomHex || isAiRainbow
-                  ? aiCustomTagStyle
+                isRoleCustomHex || isRoleRainbow
+                  ? roleCustomTagStyle
                   : isCustomLabelRole
                     ? undefined
                     : {
@@ -997,9 +1061,9 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
               <>
                 <span
                   data-dsb-role-label={role}
-                  data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                  data-preserve-surface={isRoleCustomHex || isRoleRainbow ? 'true' : undefined}
                   className={`font-role-fraktur ${s.subRole} ${customLabelColorClass}`}
-                  style={isAiCustomHex ? aiCustomLabelStyle : undefined}
+                  style={isRoleCustomHex ? roleCustomLabelStyle : undefined}
                 >
                   {theme.label}
                 </span>
@@ -1009,9 +1073,9 @@ export const RoleEmblemBadge: React.FC<RoleEmblemBadgeProps> = ({
             ) : cleanName ? (
               <span
                 data-dsb-role-label={role}
-                data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                data-preserve-surface={isRoleCustomHex || isRoleRainbow ? 'true' : undefined}
                 className={`font-role-fraktur ${s.subRole} ${customLabelColorClass}`}
-                style={isAiCustomHex ? aiCustomLabelStyle : undefined}
+                style={isRoleCustomHex ? roleCustomLabelStyle : undefined}
               >
                 {theme.label}
               </span>

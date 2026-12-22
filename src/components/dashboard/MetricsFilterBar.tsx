@@ -29,7 +29,7 @@ import { CustomAppointmentCalendar } from './CustomAppointmentCalendar';
 import { DsbDatePicker } from './DsbDatePicker';
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { getTodayYmd } from './appointmentStatus';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 
 export type DatePreset = 'all' | 'today' | '7d' | '30d' | 'month' | 'custom';
 
@@ -78,6 +78,7 @@ interface MetricsFilterBarProps {
   filteredLeadsCount?: number;
   onClearFilters?: () => void;
   userRole?: UserRole;
+  customAccentColor?: string | null;
 }
 
 const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
@@ -183,11 +184,12 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
   filteredLeadsCount,
   onClearFilters,
   userRole = 'admin',
+  customAccentColor = null,
 }) => {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
-  const theme = getRoleTheme(userRole);
+  const theme = getEffectiveRoleTheme(userRole, customAccentColor);
   const prefersReducedMotion = useReducedMotion();
   const isVendedor = userRole === 'vendedor';
   const isAiManager = userRole === 'ai_manager';
@@ -743,6 +745,7 @@ export const MetricsFilterBar: React.FC<MetricsFilterBarProps> = ({
                   <CustomAppointmentCalendar
                     mode="filter"
                     userRole={userRole}
+                    customAccentColor={customAccentColor}
                     selectedDate={selectedAppointmentDates[0] ?? null}
                     onSelectDate={(date) => {
                       if (!onAppointmentDatesFilterChange) {

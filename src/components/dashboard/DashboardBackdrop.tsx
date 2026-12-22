@@ -25,6 +25,7 @@ export interface DashboardBackdropProps {
   role?: UserRole | 'gateway';
   stage?: string;
   surfaceTheme?: DashboardSurfaceTheme;
+  customAccentColor?: string | null;
   aiManagerAccentColor?: string | null;
 }
 
@@ -101,9 +102,12 @@ function resolveCustomAiAccent(
   role: UserRole | 'gateway',
   accentHex?: string | null
 ): AiCustomAccent | null {
-  if (role !== 'ai_manager' || typeof accentHex !== 'string') return null;
+  if (role === 'gateway' || typeof accentHex !== 'string') return null;
   const normalized = accentHex.trim().toUpperCase();
-  if (!HEX_COLOR_RE.test(normalized) || normalized === DEFAULT_AI_MANAGER_ACCENT_HEX) {
+  if (!HEX_COLOR_RE.test(normalized)) {
+    return null;
+  }
+  if (role === 'ai_manager' && normalized === DEFAULT_AI_MANAGER_ACCENT_HEX) {
     return null;
   }
 
@@ -283,7 +287,7 @@ function getEmberPalette(
 ): EmberPalette {
   const isLight = surfaceTheme === 'porcelain';
 
-  if (isRainbowAi && role === 'ai_manager') {
+  if (isRainbowAi && role !== 'gateway') {
     if (surfaceTheme === 'obsidian-marble') {
       return {
         gold: [247, 212, 114],
@@ -346,7 +350,7 @@ function getEmberPalette(
     };
   }
 
-  if (customAiAccent && role === 'ai_manager') {
+  if (customAiAccent && role !== 'gateway') {
     if (surfaceTheme === 'obsidian-marble') {
       return {
         gold: [247, 212, 114],
@@ -1917,6 +1921,7 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
   role = 'gateway',
   stage,
   surfaceTheme = 'porcelain',
+  customAccentColor,
   aiManagerAccentColor = null,
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -1931,11 +1936,12 @@ export const DashboardBackdrop: React.FC<DashboardBackdropProps> = ({
   const isRoyalBlue = surfaceTheme === 'royal-blue';
   const isDarkSurface = isObsidian || isRoyalBlue;
 
-  const isRainbowAi = isAiManager && isRainbowAccent(aiManagerAccentColor);
+  const resolvedAccent = customAccentColor !== undefined ? customAccentColor : aiManagerAccentColor;
+  const isRainbowAi = !isGateway && isRainbowAccent(resolvedAccent);
 
   const customAiAccent = useMemo(
-    () => (isRainbowAi ? null : resolveCustomAiAccent(role, aiManagerAccentColor)),
-    [role, aiManagerAccentColor, isRainbowAi]
+    () => (isRainbowAi ? null : resolveCustomAiAccent(role, resolvedAccent)),
+    [role, resolvedAccent, isRainbowAi]
   );
 
   const theme = isGateway ? null : getRoleTheme(role);

@@ -2530,57 +2530,57 @@ a {
 }
 
 /* Free-floating role emblem & Fraktur rank contrast across luxury dark themes */
-.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-ai-accent-mode="custom"]):not([data-ai-accent-mode="rainbow"])
+.dsb-theme-root[data-dsb-surface="obsidian-marble"]:not([data-ai-accent-mode="custom"]):not([data-ai-accent-mode="rainbow"]):not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
   [data-dsb-role-label="ai_manager"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f7dc88 !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="lider"] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #d8b4fe !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.72),
     0 0 16px rgba(167, 139, 250, 0.42);
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="admin"] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f2c6ce !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="telemarketing"] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #b5e2fa !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="vendedor"] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #dce8be !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="embajador"] {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] [data-dsb-role-label="embajador"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f5d88c !important;
 }
-.dsb-theme-root[data-dsb-surface="obsidian-marble"] .font-role-fraktur:not(.dsb-ai-rainbow-text) {
+.dsb-theme-root[data-dsb-surface="obsidian-marble"] .font-role-fraktur:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.68),
     0 0 14px rgba(226, 194, 117, 0.24);
 }
 
-.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-ai-accent-mode="custom"]):not([data-ai-accent-mode="rainbow"])
+.dsb-theme-root[data-dsb-surface="royal-blue"]:not([data-ai-accent-mode="custom"]):not([data-ai-accent-mode="rainbow"]):not([data-role-accent-mode="custom"]):not([data-role-accent-mode="rainbow"])
   [data-dsb-role-label="ai_manager"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f9e092 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="lider"] {
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="lider"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #ddd6fe !important;
   text-shadow:
     0 2px 10px rgba(3, 10, 32, 0.78),
     0 0 16px rgba(196, 181, 253, 0.44);
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="admin"] {
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="admin"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f5ced5 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="telemarketing"] {
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="telemarketing"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #bae6fd !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="vendedor"] {
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="vendedor"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #e0ecc4 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="embajador"] {
+.dsb-theme-root[data-dsb-surface="royal-blue"] [data-dsb-role-label="embajador"]:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   color: #f7dc88 !important;
 }
-.dsb-theme-root[data-dsb-surface="royal-blue"] .font-role-fraktur:not(.dsb-ai-rainbow-text) {
+.dsb-theme-root[data-dsb-surface="royal-blue"] .font-role-fraktur:not(.dsb-ai-rainbow-text):not([data-preserve-surface]) {
   text-shadow:
     0 2px 10px rgba(3, 10, 32, 0.74),
     0 0 16px rgba(186, 212, 245, 0.28);
@@ -2631,22 +2631,22 @@ a {
     animation: none !important;
   }
 }
-.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="lider"] {
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="lider"]:not([data-preserve-surface]) {
   background-color: rgba(124, 58, 237, 0.22) !important;
   border-color: rgba(196, 181, 253, 0.36) !important;
   color: #ddd6fe !important;
 }
-.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="admin"] {
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="admin"]:not([data-preserve-surface]) {
   background-color: rgba(148, 28, 56, 0.15) !important;
   border-color: rgba(226, 168, 176, 0.24) !important;
   color: #e2a8b0 !important;
 }
-.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="telemarketing"] {
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="telemarketing"]:not([data-preserve-surface]) {
   background-color: rgba(28, 96, 130, 0.15) !important;
   border-color: rgba(156, 199, 224, 0.24) !important;
   color: #9cc7e0 !important;
 }
-.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="vendedor"] {
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-dsb-role-tag="vendedor"]:not([data-preserve-surface]) {
   background-color: rgba(74, 96, 54, 0.17) !important;
   border-color: rgba(200, 168, 91, 0.26) !important;
   color: #c6d1a8 !important;
@@ -2995,4 +2995,275 @@ a {
   color: transparent !important;
   -webkit-text-fill-color: transparent !important;
   text-shadow: none !important;
+}
+
+/* ==========================================================================
+   Universal Role Accent Engine (CSS Custom Properties on .dsb-theme-root)
+   Works for ALL 5 roles across porcelain, obsidian-marble, and royal-blue,
+   and supports Default, Custom HEX (#RRGGBB), and Animated Rainbow modes.
+   ========================================================================== */
+
+.dsb-role-btn-primary {
+  background-image: var(--dsb-accent-gradient, linear-gradient(90deg, #5a3b08 0%, #9e6f16 52%, #c8962e 100%)) !important;
+  background-color: var(--dsb-accent-dark, #9a6b16) !important;
+  border: 1px solid var(--dsb-accent-border, rgba(200, 150, 46, 0.45)) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+  box-shadow:
+    0 10px 24px -10px var(--dsb-accent-glow, rgba(184, 134, 30, 0.45)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+  transition: filter 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.dsb-role-btn-primary:hover {
+  filter: brightness(1.07);
+}
+
+.dsb-role-btn-primary *,
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .dsb-role-btn-primary,
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .dsb-role-btn-primary * {
+  color: #ffffff !important;
+}
+
+.dsb-role-btn-secondary {
+  background-color: var(--dsb-accent-soft, rgba(200, 150, 46, 0.14)) !important;
+  background-image: none !important;
+  border: 1px solid var(--dsb-accent-border, rgba(200, 150, 46, 0.36)) !important;
+  color: var(--dsb-accent-text-light, #8a5610) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.dsb-role-btn-secondary:hover {
+  background-color: var(--dsb-accent-soft-hover, rgba(200, 150, 46, 0.23)) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .dsb-role-btn-secondary {
+  background-color: var(--dsb-accent-soft, rgba(200, 150, 46, 0.18)) !important;
+  border-color: var(--dsb-accent-border, rgba(200, 150, 46, 0.42)) !important;
+  color: var(--dsb-accent-text-dark, #f7dc88) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .dsb-role-btn-secondary:hover {
+  background-color: var(--dsb-accent-soft-hover, rgba(200, 150, 46, 0.28)) !important;
+}
+
+.dsb-role-strip {
+  background-image: var(--dsb-accent-strip, linear-gradient(90deg, #3d2806 0%, #8a5e11 32%, #d4a437 68%, #f7dc88 100%)) !important;
+  background-color: var(--dsb-accent-primary, #c8962e) !important;
+}
+
+.dsb-role-badge-soft {
+  background-color: var(--dsb-accent-soft, rgba(200, 150, 46, 0.14)) !important;
+  border: 1px solid var(--dsb-accent-border, rgba(200, 150, 46, 0.35)) !important;
+  color: var(--dsb-accent-text-light, #8a5610) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) .dsb-role-badge-soft {
+  background-color: var(--dsb-accent-soft, rgba(200, 150, 46, 0.18)) !important;
+  border-color: var(--dsb-accent-border, rgba(200, 150, 46, 0.42)) !important;
+  color: var(--dsb-accent-text-dark, #f7dc88) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+/* Rainbow Mode for Universal Accent Utility Classes (root OR live preview scope) */
+.dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-btn-primary,
+[data-role-accent-preview="rainbow"] .dsb-role-btn-primary {
+  background-image: linear-gradient(
+    115deg,
+    #be123c 0%,
+    #d97706 18%,
+    #0d9488 38%,
+    #2563eb 58%,
+    #7c3aed 78%,
+    #c026d3 92%,
+    #be123c 100%
+  ) !important;
+  background-color: transparent !important;
+  background-size: 260% 260% !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.46) !important;
+  box-shadow:
+    0 6px 22px -4px rgba(139, 92, 246, 0.56),
+    0 0 16px -3px rgba(56, 189, 248, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+  animation: dsbRainbowFlow 7.5s ease-in-out infinite;
+  will-change: background-position;
+}
+
+.dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-btn-secondary,
+[data-role-accent-preview="rainbow"] .dsb-role-btn-secondary {
+  border: 1.5px solid transparent !important;
+  background-color: transparent !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(250, 245, 255, 0.88) 52%,
+      rgba(240, 249, 255, 0.90) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  background-origin: border-box !important;
+  background-clip: padding-box, border-box !important;
+  background-size: 100% 100%, 260% 260% !important;
+  color: #5b21b6 !important;
+  box-shadow:
+    0 4px 14px -6px rgba(139, 92, 246, 0.36),
+    0 0 10px -4px rgba(56, 189, 248, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+  animation: dsbRainbowOutlineFlow 7s ease-in-out infinite;
+  will-change: background-position;
+}
+
+.dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-btn-secondary:hover,
+[data-role-accent-preview="rainbow"] .dsb-role-btn-secondary:hover {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(253, 244, 255, 0.96) 0%,
+      rgba(245, 243, 255, 0.94) 52%,
+      rgba(224, 242, 254, 0.95) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  color: #4c1d95 !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])[data-role-accent-mode="rainbow"] .dsb-role-btn-secondary,
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-role-accent-preview="rainbow"] .dsb-role-btn-secondary {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(22, 16, 40, 0.92) 0%,
+      rgba(14, 22, 46, 0.90) 52%,
+      rgba(28, 16, 44, 0.92) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  color: #f5f3ff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 4px 16px -6px rgba(139, 92, 246, 0.46),
+    0 0 12px -4px rgba(56, 189, 248, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])[data-role-accent-mode="rainbow"] .dsb-role-btn-secondary:hover,
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"]) [data-role-accent-preview="rainbow"] .dsb-role-btn-secondary:hover {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(34, 22, 62, 0.95) 0%,
+      rgba(20, 32, 68, 0.94) 52%,
+      rgba(44, 22, 66, 0.95) 100%
+    ),
+    linear-gradient(
+      115deg,
+      #ff5f6d 0%,
+      #ffc371 16%,
+      #f7e06e 32%,
+      #4ade80 48%,
+      #38bdf8 64%,
+      #818cf8 80%,
+      #e879f9 92%,
+      #ff5f6d 100%
+    ) !important;
+  color: #ffffff !important;
+}
+
+.dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-strip,
+[data-role-accent-preview="rainbow"] .dsb-role-strip {
+  background-image: linear-gradient(
+    90deg,
+    #ff5f6d 0%,
+    #ffc371 16%,
+    #f7e06e 32%,
+    #4ade80 48%,
+    #38bdf8 64%,
+    #818cf8 80%,
+    #e879f9 92%,
+    #ff5f6d 100%
+  ) !important;
+  background-size: 260% 260% !important;
+  animation: dsbRainbowFlow 7s ease-in-out infinite;
+  will-change: background-position;
+}
+
+/* Explicit preview isolation: when root is rainbow, non-rainbow preview cards must stay solid/custom */
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="custom"] .dsb-role-btn-primary,
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="default"] .dsb-role-btn-primary {
+  background-image: var(--dsb-accent-gradient) !important;
+  background-color: var(--dsb-accent-dark) !important;
+  background-size: 100% 100% !important;
+  border-color: var(--dsb-accent-border) !important;
+  box-shadow:
+    0 10px 24px -10px var(--dsb-accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+  animation: none !important;
+}
+
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="custom"] .dsb-role-btn-secondary,
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="default"] .dsb-role-btn-secondary {
+  border: 1px solid var(--dsb-accent-border) !important;
+  background-color: var(--dsb-accent-soft) !important;
+  background-image: none !important;
+  background-clip: border-box !important;
+  color: var(--dsb-accent-text-light) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+  animation: none !important;
+}
+
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])[data-role-accent-mode="rainbow"] [data-role-accent-preview="custom"] .dsb-role-btn-secondary,
+.dsb-theme-root:is([data-dsb-surface="obsidian-marble"], [data-dsb-surface="royal-blue"])[data-role-accent-mode="rainbow"] [data-role-accent-preview="default"] .dsb-role-btn-secondary {
+  color: var(--dsb-accent-text-dark) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="custom"] .dsb-role-strip,
+.dsb-theme-root[data-role-accent-mode="rainbow"] [data-role-accent-preview="default"] .dsb-role-strip {
+  background-image: var(--dsb-accent-strip) !important;
+  background-size: 100% 100% !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-btn-primary,
+  [data-role-accent-preview="rainbow"] .dsb-role-btn-primary,
+  .dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-btn-secondary,
+  [data-role-accent-preview="rainbow"] .dsb-role-btn-secondary,
+  .dsb-theme-root[data-role-accent-mode="rainbow"] .dsb-role-strip,
+  [data-role-accent-preview="rainbow"] .dsb-role-strip {
+    animation: none !important;
+  }
 }

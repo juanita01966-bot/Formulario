@@ -32,6 +32,7 @@ import type {
   ReferralPrizeRule,
   ReferralVisitEvent,
   ReposoHistoryEntry,
+  RoleAccentColorsMap,
   SecurityAlert,
   SecurityAlertCategory,
   SecurityAlertSeverity,
@@ -312,6 +313,7 @@ export const DEFAULT_PROCESS_CONTROLS: ProcessControls = {
   rapidLeadBypassDisabledAccountIds: [],
   googleCalendarLinks: {},
   aiManagerAccentColor: null,
+  roleAccentColors: {},
 };
 
 function normalizeGoogleCalendarOrgLink(
@@ -417,14 +419,47 @@ export function normalizeProcessControls(
       )
     : [];
   const googleCalendarLinks = normalizeGoogleCalendarLinks(src.googleCalendarLinks);
-  const rawAiAccent =
-    typeof src.aiManagerAccentColor === 'string' ? src.aiManagerAccentColor.trim() : '';
-  const aiManagerAccentColor =
-    rawAiAccent.toLowerCase() === 'rainbow'
-      ? 'rainbow'
-      : /^#[0-9A-Fa-f]{6}$/.test(rawAiAccent)
-        ? rawAiAccent.toUpperCase()
-        : null;
+  const validAccentRoles: UserRole[] = [
+    'ai_manager',
+    'lider',
+    'admin',
+    'vendedor',
+    'telemarketing',
+  ];
+  const normalizeAccentColorValue = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.toLowerCase() === 'rainbow') return 'rainbow';
+    if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+    return null;
+  };
+  const roleAccentColors: RoleAccentColorsMap = {};
+  const rawRoleMap =
+    src.roleAccentColors &&
+    typeof src.roleAccentColors === 'object' &&
+    !Array.isArray(src.roleAccentColors)
+      ? (src.roleAccentColors as Record<string, unknown>)
+      : null;
+  if (rawRoleMap) {
+    for (const r of validAccentRoles) {
+      if (Object.prototype.hasOwnProperty.call(rawRoleMap, r)) {
+        const normalizedVal = normalizeAccentColorValue(rawRoleMap[r]);
+        if (normalizedVal !== null) {
+          roleAccentColors[r] = normalizedVal;
+        }
+      }
+    }
+  }
+  const hasExplicitAiInMap = Boolean(
+    rawRoleMap && Object.prototype.hasOwnProperty.call(rawRoleMap, 'ai_manager')
+  );
+  const aiManagerAccentColor = hasExplicitAiInMap
+    ? (roleAccentColors.ai_manager ?? null)
+    : normalizeAccentColorValue(src.aiManagerAccentColor);
+  if (aiManagerAccentColor !== null) {
+    roleAccentColors.ai_manager = aiManagerAccentColor;
+  }
   return {
     publicFormEnabled:
       typeof src.publicFormEnabled === 'boolean'
@@ -454,6 +489,7 @@ export function normalizeProcessControls(
     rapidLeadBypassDisabledAccountIds,
     googleCalendarLinks,
     aiManagerAccentColor,
+    roleAccentColors,
   };
 }
 
@@ -2078,6 +2114,7 @@ export interface EditLeadDetailsPayload {
     goldenTicketArticles?: string[] | null;
     usCreditEstablished?: 'yes' | 'building' | 'no' | null;
     usCreditScore?: number | null;
+    telemarketingRating?: TelemarketingRating | null;
     addressCoords?: { lat: number; lng: number } | null;
     selectedGifts?: SelectedGiftSummary[] | null;
   };

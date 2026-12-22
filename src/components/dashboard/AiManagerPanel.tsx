@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
@@ -85,15 +85,20 @@ import {
 import { setClientGuardEnabled } from '../../utils/clientGuard';
 import { computeEmbajadorMetrics } from '../../utils/partnerMetrics';
 import { AmbassadorAvatar } from '../shared/AmbassadorAvatar';
-import { RoleSymbolSvg } from './RoleEmblem';
+import { RoleEmblemBadge, RoleSymbolSvg } from './RoleEmblem';
 import { DsbSelect } from './DsbSelect';
 import {
   AI_MANAGER_COLOR_SWATCHES,
   AI_MANAGER_RAINBOW_VALUE,
   DEFAULT_AI_MANAGER_ACCENT_HEX,
+  ROLE_THEMES,
   getEffectiveRoleTheme,
+  getRoleAccentCssVars,
+  getRoleAccentMode,
+  hexToRgb,
   isRainbowAccent,
   isValidHexColor,
+  resolveRoleAccentColor,
 } from './roleTheme';
 import type { DashboardSurfaceTheme } from './surfaceTheme';
 
@@ -112,11 +117,85 @@ export interface AiManagerPanelProps {
 
 type AiSubTab =
   | 'public_controls'
+  | 'colors'
   | 'admins_access'
   | 'embajadores_transfer'
   | 'google_calendar'
   | 'monitoring'
   | 'my_account';
+
+const COLOR_EDITOR_ROLES: Array<{
+  role: UserRole;
+  label: string;
+  subtitle: string;
+  defaultHex: string;
+}> = [
+  { role: 'ai_manager', label: 'AI Manager', subtitle: 'Control Supremo', defaultHex: '#C8962E' },
+  { role: 'lider', label: 'Propietario', subtitle: 'Dirección Estratégica', defaultHex: '#7C3AED' },
+  { role: 'admin', label: 'Distribuidor', subtitle: 'Comando Central', defaultHex: '#8B0018' },
+  { role: 'vendedor', label: 'Vendedor', subtitle: 'Vanguardia Comercial', defaultHex: '#2B3A24' },
+  { role: 'telemarketing', label: 'Telemarketing', subtitle: 'Centro de Contacto', defaultHex: '#0B4F6C' },
+];
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const { r, g, b } = hexToRgb(hex);
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+  let h = 0;
+  if (delta !== 0) {
+    if (max === rn) {
+      h = 60 * (((gn - bn) / delta) % 6);
+    } else if (max === gn) {
+      h = 60 * ((bn - rn) / delta + 2);
+    } else {
+      h = 60 * ((rn - gn) / delta + 4);
+    }
+  }
+  if (h < 0) h += 360;
+  const s = max === 0 ? 0 : (delta / max) * 100;
+  const v = max * 100;
+  return { h, s, v };
+}
+
+function hsvToHex(h: number, s: number, v: number): string {
+  const hn = ((h % 360) + 360) % 360;
+  const sn = Math.max(0, Math.min(100, s)) / 100;
+  const vn = Math.max(0, Math.min(100, v)) / 100;
+  const c = vn * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = vn - c;
+  let r1 = 0;
+  let g1 = 0;
+  let b1 = 0;
+  if (hn < 60) {
+    r1 = c;
+    g1 = x;
+  } else if (hn < 120) {
+    r1 = x;
+    g1 = c;
+  } else if (hn < 180) {
+    g1 = c;
+    b1 = x;
+  } else if (hn < 240) {
+    g1 = x;
+    b1 = c;
+  } else if (hn < 300) {
+    r1 = x;
+    b1 = c;
+  } else {
+    r1 = c;
+    b1 = x;
+  }
+  const toHex = (val: number) =>
+    Math.max(0, Math.min(255, Math.round((val + m) * 255)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`.toUpperCase();
+}
 type AccountFilterRole = 'all' | 'lider' | 'admin' | 'vendedor' | 'telemarketing';
 
 interface ControlToggleItem {
@@ -248,15 +327,41 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     [appState.settings.processControls]
   );
 
-  const activeAiTheme = useMemo(
-    () => getEffectiveRoleTheme('ai_manager', currentControls.aiManagerAccentColor),
-    [currentControls.aiManagerAccentColor]
+  const activeAiAccentColor = useMemo(
+    () => resolveRoleAccentColor('ai_manager', currentControls),
+    [currentControls]
   );
 
-  const isRainbowSaved = isRainbowAccent(currentControls.aiManagerAccentColor);
-  const savedAccentHex = isValidHexColor(currentControls.aiManagerAccentColor)
-    ? currentControls.aiManagerAccentColor.toUpperCase()
-    : DEFAULT_AI_MANAGER_ACCENT_HEX;
+  const activeAiTheme = useMemo(
+    () => getEffectiveRoleTheme('ai_manager', activeAiAccentColor),
+    [activeAiAccentColor]
+  );
+
+  // Per-role Color Studio state (Colores sub-tab)
+  const [selectedColorRole, setSelectedColorRole] = useState<UserRole>('ai_manager');
+  const selectedRoleMeta = useMemo(
+    () => COLOR_EDITOR_ROLES.find((r) => r.role === selectedColorRole) ?? COLOR_EDITOR_ROLES[0],
+    [selectedColorRole]
+  );
+  const savedSelectedRoleAccent = useMemo(
+    () => resolveRoleAccentColor(selectedColorRole, currentControls),
+    [selectedColorRole, currentControls]
+  );
+  const [draftRoleAccent, setDraftRoleAccent] = useState<string | null>(
+    () => resolveRoleAccentColor('ai_manager', currentControls)
+  );
+  const [pickerHsv, setPickerHsv] = useState<{ h: number; s: number; v: number }>(() => {
+    const initial = resolveRoleAccentColor('ai_manager', currentControls);
+    const hex = isValidHexColor(initial) ? initial : DEFAULT_AI_MANAGER_ACCENT_HEX;
+    return hexToHsv(hex);
+  });
+  const [hexInputText, setHexInputText] = useState<string>(() => {
+    const initial = resolveRoleAccentColor('ai_manager', currentControls);
+    return isValidHexColor(initial) ? initial : DEFAULT_AI_MANAGER_ACCENT_HEX;
+  });
+  const [savingAccentColor, setSavingAccentColor] = useState(false);
+  const colorPadRef = useRef<HTMLDivElement | null>(null);
+  const hueBarRef = useRef<HTMLDivElement | null>(null);
 
   const [savingControlKey, setSavingControlKey] = useState<string | null>(null);
   const [pauseTitle, setPauseTitle] = useState(currentControls.publicFormDisabledTitle);
@@ -272,10 +377,6 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
   );
   const [savingBrandSettings, setSavingBrandSettings] = useState(false);
   const [savedBrandSettings, setSavedBrandSettings] = useState(false);
-
-  // Exclusive AI Manager Dashboard Color Customizer
-  const [customAccentDraft, setCustomAccentDraft] = useState(savedAccentHex);
-  const [savingAccentColor, setSavingAccentColor] = useState(false);
 
   useEffect(() => {
     setPauseTitle(currentControls.publicFormDisabledTitle);
@@ -297,11 +398,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     savingBrandSettings,
   ]);
 
+  // Sync draft editor whenever switching role or saving
   useEffect(() => {
-    if (!savingAccentColor) {
-      setCustomAccentDraft(savedAccentHex);
-    }
-  }, [savedAccentHex, savingAccentColor]);
+    if (savingAccentColor) return;
+    setDraftRoleAccent(savedSelectedRoleAccent);
+    const effectiveHex = isValidHexColor(savedSelectedRoleAccent)
+      ? savedSelectedRoleAccent.toUpperCase()
+      : selectedRoleMeta.defaultHex;
+    setPickerHsv(hexToHsv(effectiveHex));
+    setHexInputText(effectiveHex);
+  }, [selectedColorRole, savedSelectedRoleAccent, selectedRoleMeta.defaultHex, savingAccentColor]);
 
   // Accounts & Leaders state
   const [accountSearch, setAccountSearch] = useState('');
@@ -1116,7 +1222,51 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     }
   };
 
-  const handleApplyAccentColor = async (nextValue: string | null) => {
+  const updateDraftFromHsv = useCallback((nextH: number, nextS: number, nextV: number) => {
+    const clampedH = ((nextH % 360) + 360) % 360;
+    const clampedS = Math.max(0, Math.min(100, nextS));
+    const clampedV = Math.max(0, Math.min(100, nextV));
+    const nextHex = hsvToHex(clampedH, clampedS, clampedV);
+    setPickerHsv({ h: clampedH, s: clampedS, v: clampedV });
+    setHexInputText(nextHex);
+    setDraftRoleAccent(nextHex);
+  }, []);
+
+  const updateDraftFromHex = useCallback((rawHex: string) => {
+    const clean = rawHex.trim().toUpperCase();
+    setHexInputText(clean);
+    if (isValidHexColor(clean)) {
+      setPickerHsv(hexToHsv(clean));
+      setDraftRoleAccent(clean);
+    }
+  }, []);
+
+  const handlePadPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = colorPadRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const xRatio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const yRatio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      updateDraftFromHsv(pickerHsv.h, xRatio * 100, (1 - yRatio) * 100);
+    },
+    [pickerHsv.h, updateDraftFromHsv]
+  );
+
+  const handleHuePointer = useCallback(
+    (clientX: number) => {
+      const el = hueBarRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const xRatio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      updateDraftFromHsv(xRatio * 360, pickerHsv.s, pickerHsv.v);
+    },
+    [pickerHsv.s, pickerHsv.v, updateDraftFromHsv]
+  );
+
+  const handleApplyRoleAccentColor = async (targetRole: UserRole, nextValue: string | null) => {
     if (savingAccentColor) return;
     const normalized =
       nextValue === null
@@ -1130,10 +1280,16 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
       showToast('error', 'Selecciona un color hexadecimal válido (#RRGGBB) o el modo Rainbow.');
       return;
     }
+    const roleLabel = ROLE_THEMES[targetRole]?.label || targetRole;
     setSavingAccentColor(true);
     try {
+      const nextRoleAccentColors = {
+        ...(currentControls.roleAccentColors ?? {}),
+        [targetRole]: normalized,
+      };
       const updates: Partial<ProcessControls> = {
-        aiManagerAccentColor: normalized,
+        roleAccentColors: nextRoleAccentColors,
+        ...(targetRole === 'ai_manager' ? { aiManagerAccentColor: normalized } : {}),
       };
       if (onUpdateProcessControls) {
         await onUpdateProcessControls(updates);
@@ -1141,21 +1297,29 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
         const res = await updateProcessControlsRemote(updates);
         onStateUpdated(res.state);
       }
-      if (normalized !== AI_MANAGER_RAINBOW_VALUE) {
-        setCustomAccentDraft(normalized ?? DEFAULT_AI_MANAGER_ACCENT_HEX);
+      setDraftRoleAccent(normalized);
+      if (normalized && isValidHexColor(normalized)) {
+        setHexInputText(normalized);
+        setPickerHsv(hexToHsv(normalized));
+      } else if (normalized === null) {
+        const fallbackHex =
+          COLOR_EDITOR_ROLES.find((r) => r.role === targetRole)?.defaultHex ??
+          DEFAULT_AI_MANAGER_ACCENT_HEX;
+        setHexInputText(fallbackHex);
+        setPickerHsv(hexToHsv(fallbackHex));
       }
       showToast(
         'success',
         normalized === AI_MANAGER_RAINBOW_VALUE
-          ? 'Modo Rainbow activado exclusivamente para el panel AI Manager.'
+          ? `Modo Rainbow · Espectro Vivo aplicado a ${roleLabel}.`
           : normalized
-            ? `Color exclusivo del panel AI Manager actualizado a ${normalized}.`
-            : 'Color del panel AI Manager restablecido a Oro Imperial (#C8962E).'
+            ? `Color de ${roleLabel} actualizado a ${normalized}.`
+            : `Color de ${roleLabel} restablecido a su paleta original.`
       );
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error ? err.message : 'No se pudo actualizar el color exclusivo del panel.'
+        err instanceof Error ? err.message : `No se pudo actualizar el color de ${roleLabel}.`
       );
     } finally {
       setSavingAccentColor(false);
@@ -1775,6 +1939,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     badge?: string | number;
   }> = [
     { id: 'public_controls', label: 'Control y Ajustes', icon: Sliders },
+    { id: 'colors', label: 'Colores', icon: Palette },
     {
       id: 'admins_access',
       label: 'Propietarios y Accesos',
@@ -1803,75 +1968,44 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
     ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
     : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor;
 
-  const aiPrimaryBtnClass = isAiRainbow
-    ? 'dsb-ai-rainbow-bg border border-white/45 text-white'
-    : isAiCustomHex
-      ? 'border text-white'
-      : 'bg-gradient-to-r from-[#5A3B08] via-[#9E6F16] to-[#C8962E] text-white border border-[#F5D67B]/55 shadow-[0_6px_18px_-4px_rgba(184,134,30,0.55)]';
-  const aiPrimaryBtnStyle: React.CSSProperties | undefined = isAiRainbow
-    ? {
-        borderColor: activeAiTheme.activePillBorder,
-        boxShadow: activeAiTheme.activePillShadow,
-      }
-    : isAiCustomHex
-      ? {
-          background: activeAiTheme.activePillBg,
-          borderColor: activeAiTheme.activePillBorder,
-          boxShadow: activeAiTheme.activePillShadow,
-        }
-      : undefined;
+  // Universal CSS-variable powered button & chip classes (zero gold leftovers on ANY hex or Rainbow!)
+  const aiPrimaryBtnClass = 'dsb-role-btn-primary text-white';
+  const aiPrimaryBtnStyle: React.CSSProperties | undefined = undefined;
+  const aiSecondaryBtnClass = 'dsb-role-btn-secondary';
+  const aiSecondaryBtnStyle: React.CSSProperties | undefined = undefined;
+  const aiAccentChipClass = 'dsb-role-badge-soft';
+  const aiAccentChipStyle: React.CSSProperties | undefined = undefined;
 
-  const aiSecondaryBtnClass = isAiRainbow
-    ? 'dsb-ai-rainbow-outline-btn'
-    : isAiCustomHex
-      ? 'border hover:brightness-105'
-      : 'border border-[#C8962E]/35 bg-[#C8962E]/14 text-[#8A5610] hover:bg-[#C8962E]/22';
-  const aiSecondaryBtnStyle: React.CSSProperties | undefined = isAiCustomHex
-    ? {
-        backgroundColor: activeAiTheme.chipBg,
-        borderColor: activeAiTheme.chipBorder,
-        color: aiAccentTextColor,
-      }
-    : undefined;
-
-  const aiAccentChipClass = isAiRainbow
-    ? 'border border-fuchsia-400/42 bg-violet-500/14 text-[#6D28D9]'
-    : isAiCustomHex
-      ? 'border'
-      : 'border border-[#C8962E]/35 bg-[#C8962E]/12 text-[#8A5610]';
-  const aiAccentChipStyle: React.CSSProperties | undefined =
-    isAiRainbow || isAiCustomHex
-      ? {
-          backgroundColor: activeAiTheme.chipBg,
-          borderColor: activeAiTheme.chipBorder,
-          color: aiAccentTextColor,
-        }
-      : undefined;
+  const previewCssVars = useMemo(
+    () => getRoleAccentCssVars(selectedColorRole, draftRoleAccent) as React.CSSProperties,
+    [selectedColorRole, draftRoleAccent]
+  );
+  const previewMode = useMemo(
+    () => getRoleAccentMode(selectedColorRole, draftRoleAccent),
+    [selectedColorRole, draftRoleAccent]
+  );
+  const isDraftRainbow = isRainbowAccent(draftRoleAccent);
+  const draftDisplayHex = isValidHexColor(draftRoleAccent)
+    ? draftRoleAccent.toUpperCase()
+    : selectedRoleMeta.defaultHex;
+  const isDraftSameAsSaved =
+    (draftRoleAccent ?? null) === (savedSelectedRoleAccent ?? null);
 
   return (
     <div className="space-y-4">
-      {/* Compact AI Manager Header Strip & 6 Sleek Sub-Tabs */}
+      {/* Compact AI Manager Header Strip & 7 Sleek Sub-Tabs */}
       <section
         className="dsb-glass relative overflow-hidden rounded-[22px] sm:rounded-[26px] border"
         style={{ borderColor: activeAiTheme.borderTint }}
       >
-        <div
-          className={`h-1.5 w-full ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
-          style={
-            isAiRainbow
-              ? undefined
-              : {
-                  background: activeAiTheme.headerStrip,
-                }
-          }
-        />
+        <div className="h-1.5 w-full dsb-role-strip" />
         <div className="p-3.5 sm:p-4 flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="shrink-0">
                 <RoleSymbolSvg
                   role="ai_manager"
-                  customAccentColor={currentControls.aiManagerAccentColor}
+                  customAccentColor={activeAiAccentColor}
                   className="w-11 h-11 sm:w-12 sm:h-12 drop-shadow-[0_3px_10px_rgba(200,150,46,0.34)]"
                 />
               </div>
@@ -1881,23 +2015,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                     Centro AI · Control Supremo
                   </h2>
                   <span
-                    data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#C8962E]/40 bg-[#C8962E]/14 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#8A5610]"
-                    style={
-                      isAiRainbow || isAiCustomHex
-                        ? {
-                            backgroundColor: activeAiTheme.chipBg,
-                            borderColor: activeAiTheme.chipBorder,
-                            color: isDark
-                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
-                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
-                          }
-                        : undefined
-                    }
+                    data-preserve-surface="true"
+                    className="dsb-role-badge-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em]"
                   >
                     <Crown className="h-3 w-3" />
                     <span className={isAiRainbow ? 'dsb-ai-rainbow-text' : undefined}>
-                      {isAiRainbow ? 'Rainbow Vivo' : '24K Imperial'}
+                      {isAiRainbow ? 'Rainbow Vivo' : isAiCustomHex ? 'Color Exclusivo' : '24K Imperial'}
                     </span>
                   </span>
                 </div>
@@ -1925,12 +2048,12 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
             </div>
           </div>
 
-          {/* 6 Sub-Tabs Navigation Bar */}
+          {/* 7 Sub-Tabs Navigation Bar */}
           <div
             role="tablist"
             aria-label="Secciones Centro AI"
             style={{ borderColor: activeAiTheme.borderTint }}
-            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-1.5 rounded-2xl border border-[#C8962E]/25 bg-black/[0.04] p-1"
+            className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-1.5 rounded-2xl border bg-black/[0.04] p-1"
           >
             {subTabs.map((tab) => {
               const Icon = tab.icon;
@@ -2179,20 +2302,19 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
           <form
             onSubmit={handleSaveBrandSettings}
             autoComplete="off"
-            className="lg:col-span-6 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5"
+            className="lg:col-span-12 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5"
           >
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
-              style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
+              className="pointer-events-none absolute inset-x-0 top-0 h-1 dsb-role-strip"
             />
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div className="min-w-0 flex-1">
                 <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
                   <Settings
-                    data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
-                    className={`h-4 w-4 shrink-0 ${isAiRainbow || isAiCustomHex ? '' : 'text-[#8A5610]'}`}
-                    style={isAiRainbow || isAiCustomHex ? { color: aiAccentTextColor } : undefined}
+                    data-preserve-surface="true"
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: aiAccentTextColor }}
                   />
                   <span>Personalización de Marca, Títulos y Ticket</span>
                 </h3>
@@ -2202,12 +2324,7 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               </div>
               <span
                 data-preserve-surface="true"
-                className="rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shrink-0"
-                style={{
-                  backgroundColor: activeAiTheme.chipBg,
-                  borderColor: activeAiTheme.chipBorder,
-                  color: isDark ? activeAiTheme.textAccentDarkColor : activeAiTheme.textAccentColor,
-                }}
+                className="dsb-role-badge-soft rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shrink-0"
               >
                 0 Claves
               </span>
@@ -2242,30 +2359,32 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="ai-brand-host-title" className="block text-xs font-bold text-[#594133]">
-                Título destacado del formulario público
-              </label>
-              <input
-                id="ai-brand-host-title"
-                type="text"
-                value={brandHostTitle}
-                onChange={(e) => setBrandHostTitle(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
-              />
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="ai-brand-host-title" className="block text-xs font-bold text-[#594133]">
+                  Título destacado del formulario público
+                </label>
+                <input
+                  id="ai-brand-host-title"
+                  type="text"
+                  value={brandHostTitle}
+                  onChange={(e) => setBrandHostTitle(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+                />
+              </div>
 
-            <div className="space-y-1">
-              <label htmlFor="ai-brand-subtitle" className="block text-xs font-bold text-[#594133]">
-                Subtítulo de marca
-              </label>
-              <input
-                id="ai-brand-subtitle"
-                type="text"
-                value={brandSubtitleInput}
-                onChange={(e) => setBrandSubtitleInput(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
-              />
+              <div className="space-y-1">
+                <label htmlFor="ai-brand-subtitle" className="block text-xs font-bold text-[#594133]">
+                  Subtítulo de marca
+                </label>
+                <input
+                  id="ai-brand-subtitle"
+                  type="text"
+                  value={brandSubtitleInput}
+                  onChange={(e) => setBrandSubtitleInput(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-2 text-base sm:text-sm text-[#22150E] focus:border-[#C8962E] focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
@@ -2276,7 +2395,6 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                 type="submit"
                 disabled={savingBrandSettings}
                 data-preserve-surface="true"
-                style={aiPrimaryBtnStyle}
                 className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-full px-5 py-2 text-xs font-bold hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60 ${aiPrimaryBtnClass}`}
               >
                 {savedBrandSettings ? (
@@ -2294,173 +2412,95 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
 
-          {/* Exclusive AI Manager Dashboard Color Customizer */}
-          <div className="lg:col-span-6 dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-3.5">
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 h-1 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
-              style={isAiRainbow ? undefined : { background: activeAiTheme.headerStrip }}
-            />
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div className="min-w-0 flex-1">
+      {/* SUB-TAB: COLORES Y TEMAS POR RANGO (ALL 5 ROLES) */}
+      {activeSubTab === 'colors' && (
+        <div className="space-y-4">
+          {/* Role Selector Header Bar */}
+          <div className="dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-4">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 dsb-role-strip" />
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
                 <h3 className="font-serif text-base sm:text-lg font-bold text-[#22150E] flex items-center gap-2">
                   <Palette
-                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
-                    className={`h-4 w-4 shrink-0 ${
-                      isAiCustomHex || isAiRainbow ? '' : 'text-[#8A5610]'
-                    }`}
-                    style={
-                      isAiCustomHex || isAiRainbow
-                        ? {
-                            color: isDark
-                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
-                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
-                          }
-                        : undefined
-                    }
+                    data-preserve-surface="true"
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: aiAccentTextColor }}
                   />
-                  <span>Color Exclusivo del Panel AI Manager</span>
+                  <span>Estudio de Colores por Rango</span>
                 </h3>
                 <p className="text-[11px] text-[#6B5447] mt-0.5 leading-snug">
-                  Personaliza la insignia{' '}
-                  <span
-                    data-dsb-role-label="ai_manager"
-                    data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
-                    className={`font-role-fraktur text-sm leading-none ${isAiRainbow ? 'dsb-ai-rainbow-text' : ''}`}
-                    style={
-                      isAiCustomHex
-                        ? {
-                            color: isDark
-                              ? activeAiTheme.rankTextColorDark || activeAiTheme.textAccentDarkColor
-                              : activeAiTheme.rankTextColor || activeAiTheme.textAccentColor,
-                          }
-                        : undefined
-                    }
-                  >
-                    AI Manager
-                  </span>
-                  , el emblema, las pestañas activas y la atmósfera del fondo exclusivamente para tu cuenta AI Manager. No afecta a otros roles.
+                  Elige cualquier rango y selecciona el tono exacto con la paleta interactiva o el modo Rainbow. Cada cambio transforma insignias, botones, pestañas y atmósfera de ese rango.
                 </p>
               </div>
               <span
                 data-preserve-surface="true"
-                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shrink-0"
-                style={{
-                  backgroundColor: activeAiTheme.chipBg,
-                  borderColor: activeAiTheme.chipBorder,
-                  color: isDark ? activeAiTheme.textAccentDarkColor : activeAiTheme.textAccentColor,
-                }}
+                className="dsb-role-badge-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider shrink-0 self-start sm:self-center"
               >
-                <Crown className="h-3 w-3 shrink-0" />
-                Solo AI Manager
+                <Sparkles className="h-3 w-3" />
+                5 Rangos Independientes
               </span>
             </div>
 
-            {/* 8 Curated Luxury Swatches + Dedicated Rainbow Mode */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {AI_MANAGER_COLOR_SWATCHES.map((swatch) => {
-                const isSelected = !isRainbowSaved && savedAccentHex === swatch.hex.toUpperCase();
+            {/* 5 Role Selector Pills */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              {COLOR_EDITOR_ROLES.map((item) => {
+                const roleAccent = resolveRoleAccentColor(item.role, currentControls);
+                const roleIsRainbow = isRainbowAccent(roleAccent);
+                const roleDotColor = isValidHexColor(roleAccent) ? roleAccent : item.defaultHex;
+                const isActiveRole = selectedColorRole === item.role;
                 return (
                   <button
-                    key={swatch.id}
+                    key={item.role}
                     type="button"
-                    disabled={savingAccentColor}
-                    onClick={() =>
-                      void handleApplyAccentColor(
-                        swatch.hex.toUpperCase() === DEFAULT_AI_MANAGER_ACCENT_HEX
-                          ? null
-                          : swatch.hex
-                      )
-                    }
-                    className="dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
-                    style={{
-                      borderColor: isSelected ? swatch.hex : undefined,
-                      boxShadow: isSelected ? `0 0 0 1.5px ${swatch.hex}` : undefined,
-                    }}
+                    onClick={() => setSelectedColorRole(item.role)}
+                    data-preserve-surface={isActiveRole ? 'true' : undefined}
+                    className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer min-w-0 ${
+                      isActiveRole
+                        ? 'dsb-role-btn-primary text-white shadow-md scale-[1.01]'
+                        : 'dsb-glass-subtle hover:brightness-105 text-[#22150E]'
+                    }`}
                   >
                     <span
                       data-preserve-surface="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/40 shadow-sm"
-                      style={{ backgroundColor: swatch.hex }}
-                    >
-                      {isSelected && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
-                    </span>
+                      className={`h-5 w-5 shrink-0 rounded-full border border-white/60 shadow-sm ${
+                        roleIsRainbow ? 'dsb-ai-rainbow-strip' : ''
+                      }`}
+                      style={roleIsRainbow ? undefined : { backgroundColor: roleDotColor }}
+                    />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-bold text-[#22150E] truncate leading-tight">
-                        {swatch.name}
+                      <span className="block text-xs font-bold truncate leading-tight">
+                        {item.label}
                       </span>
-                      <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
-                        {swatch.hex}
+                      <span
+                        className={`block text-[10px] font-mono truncate ${
+                          isActiveRole ? 'text-white/80' : 'text-[#6B5447]'
+                        }`}
+                      >
+                        {roleIsRainbow ? 'RAINBOW' : roleAccent ? roleAccent : 'Original'}
                       </span>
                     </span>
                   </button>
                 );
               })}
-
-              {/* Dedicated Rainbow Mode Swatch */}
-              <button
-                type="button"
-                disabled={savingAccentColor}
-                aria-pressed={isRainbowSaved}
-                onClick={() => void handleApplyAccentColor(AI_MANAGER_RAINBOW_VALUE)}
-                className="col-span-2 sm:col-span-1 dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
-                style={{
-                  borderColor: isRainbowSaved ? '#E879F9' : undefined,
-                  boxShadow: isRainbowSaved
-                    ? '0 0 0 1.5px #E879F9, 0 6px 18px -6px rgba(168, 85, 247, 0.55)'
-                    : undefined,
-                }}
-              >
-                <span
-                  data-preserve-surface="true"
-                  className="dsb-ai-rainbow-strip flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/55 shadow-sm"
-                  style={{
-                    background:
-                      'linear-gradient(135deg, #FF5F6D, #FFC371, #4ADE80, #38BDF8, #A855F7, #EC4899)',
-                  }}
-                >
-                  {isRainbowSaved ? (
-                    <Check className="h-3.5 w-3.5 text-white drop-shadow" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-white drop-shadow" />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="dsb-ai-rainbow-text block text-[11px] font-extrabold truncate leading-tight">
-                    Rainbow
-                  </span>
-                  <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
-                    Espectro Vivo
-                  </span>
-                </span>
-              </button>
             </div>
+          </div>
 
-            {/* Custom Color Picker + Live Hex Pill + Reset */}
-            <div className="dsb-glass-subtle rounded-2xl border border-[#C8962E]/22 p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="ai-custom-color-picker"
-                  className="text-xs font-bold text-[#594133] flex items-center gap-2 cursor-pointer"
-                >
-                  <span
-                    data-preserve-surface="true"
-                    className="relative inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl border border-white/35 shadow-sm"
-                    style={{ backgroundColor: customAccentDraft }}
-                  >
-                    <input
-                      id="ai-custom-color-picker"
-                      type="color"
-                      value={customAccentDraft}
-                      onChange={(e) => setCustomAccentDraft(e.target.value.toUpperCase())}
-                      aria-label="Selector de color personalizado AI Manager"
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    />
-                  </span>
-                  <span>Selector libre</span>
-                </label>
-
+          {/* Interactive Palette + Live Preview Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left: Interactive 2D Color Pad + Hue Slider + HEX + Swatches */}
+            <div className="lg:col-span-7 dsb-glass rounded-[22px] p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h4 className="font-serif text-sm sm:text-base font-bold text-[#22150E]">
+                    Paleta Interactiva Exacta · {selectedRoleMeta.label}
+                  </h4>
+                  <p className="text-[11px] text-[#6B5447]">
+                    Arrastra en el lienzo o en la barra de matiz para elegir el tono exacto.
+                  </p>
+                </div>
                 <span
                   data-preserve-surface="true"
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
@@ -2470,36 +2510,314 @@ export const AiManagerPanel: React.FC<AiManagerPanelProps> = ({
                   }`}
                 >
                   <span
-                    className={`h-2.5 w-2.5 rounded-full border border-white/40 ${isRainbowSaved ? 'dsb-ai-rainbow-strip' : ''}`}
-                    style={isRainbowSaved ? undefined : { backgroundColor: customAccentDraft }}
+                    className={`h-2.5 w-2.5 rounded-full border border-white/50 ${
+                      isDraftRainbow ? 'dsb-ai-rainbow-strip' : ''
+                    }`}
+                    style={isDraftRainbow ? undefined : { backgroundColor: draftDisplayHex }}
                   />
-                  {isRainbowSaved ? 'RAINBOW' : customAccentDraft}
+                  {isDraftRainbow ? 'RAINBOW' : draftDisplayHex}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* 2D Saturation / Value Gradient Pad */}
+              <div
+                ref={colorPadRef}
+                role="slider"
+                aria-label={`Saturación y brillo para ${selectedRoleMeta.label}`}
+                aria-valuetext={isDraftRainbow ? 'Rainbow' : draftDisplayHex}
+                tabIndex={0}
+                data-preserve-surface="true"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  handlePadPointer(e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 1 || e.pointerType === 'touch') {
+                    handlePadPointer(e.clientX, e.clientY);
+                  }
+                }}
+                className="relative h-48 sm:h-52 w-full rounded-2xl overflow-hidden cursor-crosshair select-none touch-none border border-white/25 shadow-inner"
+                style={{
+                  backgroundColor: `hsl(${Math.round(pickerHsv.h)}, 100%, 50%)`,
+                  backgroundImage:
+                    'linear-gradient(to top, #000000 0%, transparent 100%), linear-gradient(to right, #ffffff 0%, transparent 100%)',
+                }}
+              >
+                <div
+                  className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1.5px_rgba(0,0,0,0.65),0_4px_12px_rgba(0,0,0,0.45)]"
+                  style={{
+                    left: `${pickerHsv.s}%`,
+                    top: `${100 - pickerHsv.v}%`,
+                    backgroundColor: hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v),
+                  }}
+                />
+              </div>
+
+              {/* Hue Rainbow Slider */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[#6B5447]">
+                  <span>Matiz (Hue)</span>
+                  <span className="font-mono tabular-nums">{Math.round(pickerHsv.h)}°</span>
+                </div>
+                <div
+                  ref={hueBarRef}
+                  role="slider"
+                  aria-label="Selector de matiz"
+                  aria-valuemin={0}
+                  aria-valuemax={360}
+                  aria-valuenow={Math.round(pickerHsv.h)}
+                  tabIndex={0}
+                  data-preserve-surface="true"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    handleHuePointer(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (e.buttons === 1 || e.pointerType === 'touch') {
+                      handleHuePointer(e.clientX);
+                    }
+                  }}
+                  className="relative h-4 w-full rounded-full cursor-pointer select-none touch-none border border-white/30 shadow-inner"
+                  style={{
+                    background:
+                      'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
+                  }}
+                >
+                  <div
+                    className="pointer-events-none absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1.5px_rgba(0,0,0,0.55),0_3px_8px_rgba(0,0,0,0.4)]"
+                    style={{
+                      left: `${(pickerHsv.h / 360) * 100}%`,
+                      backgroundColor: `hsl(${Math.round(pickerHsv.h)}, 100%, 50%)`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Synced HEX Input + Native Color Picker */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label
+                  htmlFor="role-native-color-picker"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/[0.04] px-3 py-2 text-xs font-bold text-[#594133] cursor-pointer hover:brightness-105 transition-all"
+                >
+                  <span
+                    data-preserve-surface="true"
+                    className="relative inline-flex h-6 w-6 items-center justify-center overflow-hidden rounded-lg border border-white/40 shadow-sm"
+                    style={{ backgroundColor: draftDisplayHex }}
+                  >
+                    <input
+                      id="role-native-color-picker"
+                      type="color"
+                      value={draftDisplayHex}
+                      onChange={(e) => updateDraftFromHex(e.target.value)}
+                      aria-label={`Selector nativo de color para ${selectedRoleMeta.label}`}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </span>
+                  <span>Gotero nativo</span>
+                </label>
+
+                <div className="flex items-center gap-2 flex-1 min-w-[160px]">
+                  <label htmlFor="role-hex-input" className="text-xs font-bold text-[#6B5447] shrink-0">
+                    HEX
+                  </label>
+                  <input
+                    id="role-hex-input"
+                    type="text"
+                    maxLength={7}
+                    value={hexInputText}
+                    onChange={(e) => {
+                      const raw = e.target.value.toUpperCase();
+                      const formatted = raw.startsWith('#') ? raw : `#${raw}`;
+                      updateDraftFromHex(formatted);
+                    }}
+                    placeholder="#C8962E"
+                    className="w-full min-h-[40px] rounded-xl border border-[#C8962E]/30 bg-white/80 px-3 py-1.5 font-mono text-sm font-bold uppercase text-[#22150E] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* 8 Curated Luxury Swatches + Rainbow Mode */}
+              <div className="space-y-2 pt-1">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#6B5447]">
+                  Paleta Curada Royal & Espectro Vivo
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {AI_MANAGER_COLOR_SWATCHES.map((swatch) => {
+                    const isSelected = !isDraftRainbow && draftDisplayHex === swatch.hex.toUpperCase();
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        disabled={savingAccentColor}
+                        onClick={() => updateDraftFromHex(swatch.hex)}
+                        className="dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
+                        style={{
+                          borderColor: isSelected ? swatch.hex : undefined,
+                          boxShadow: isSelected ? `0 0 0 1.5px ${swatch.hex}` : undefined,
+                        }}
+                      >
+                        <span
+                          data-preserve-surface="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/40 shadow-sm"
+                          style={{ backgroundColor: swatch.hex }}
+                        >
+                          {isSelected && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[11px] font-bold text-[#22150E] truncate leading-tight">
+                            {swatch.name}
+                          </span>
+                          <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
+                            {swatch.hex}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {/* Rainbow · Espectro Vivo Button */}
+                  <button
+                    type="button"
+                    disabled={savingAccentColor}
+                    aria-pressed={isDraftRainbow}
+                    onClick={() => setDraftRoleAccent(AI_MANAGER_RAINBOW_VALUE)}
+                    className="col-span-2 sm:col-span-1 dsb-glass-subtle flex items-center gap-2 rounded-xl border p-2 text-left transition-all hover:scale-[1.01] active:scale-[0.985] cursor-pointer disabled:opacity-60 min-w-0"
+                    style={{
+                      borderColor: isDraftRainbow ? '#E879F9' : undefined,
+                      boxShadow: isDraftRainbow
+                        ? '0 0 0 1.5px #E879F9, 0 6px 18px -6px rgba(168, 85, 247, 0.55)'
+                        : undefined,
+                    }}
+                  >
+                    <span
+                      data-preserve-surface="true"
+                      className="dsb-ai-rainbow-strip flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/55 shadow-sm"
+                    >
+                      {isDraftRainbow ? (
+                        <Check className="h-3.5 w-3.5 text-white drop-shadow" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5 text-white drop-shadow" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="dsb-ai-rainbow-text block text-[11px] font-extrabold truncate leading-tight">
+                        Rainbow
+                      </span>
+                      <span className="block font-mono text-[9.5px] text-[#6B5447] truncate">
+                        Espectro Vivo
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Live Preview Card + Save / Reset Actions */}
+            <div className="lg:col-span-5 space-y-4">
+              <div
+                data-role-accent-preview={previewMode}
+                style={previewCssVars}
+                className="dsb-glass relative overflow-hidden rounded-[22px] p-4 sm:p-5 space-y-4"
+              >
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1.5 dsb-role-strip" />
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#6B5447]">
+                    Vista Previa en Vivo
+                  </span>
+                  <span
+                    data-preserve-surface="true"
+                    className="dsb-role-badge-soft rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                  >
+                    {previewMode === 'rainbow'
+                      ? 'Rainbow Vivo'
+                      : previewMode === 'custom'
+                        ? draftDisplayHex
+                        : 'Color Original'}
+                  </span>
+                </div>
+
+                {/* Live RoleEmblemBadge in Fraktur */}
+                <div className="dsb-glass-subtle rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                  <RoleEmblemBadge
+                    role={selectedColorRole}
+                    customAccentColor={draftRoleAccent}
+                    isDarkSurface={isDark}
+                    size="lg"
+                    showCodename
+                  />
+                </div>
+
+                {/* Live Sample Controls */}
+                <div className="space-y-2.5">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#6B5447]">
+                    Botones y Pestaña Activa
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-preserve-surface="true"
+                      className="dsb-role-btn-primary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold"
+                    >
+                      <Crown className="h-3.5 w-3.5" />
+                      Pestaña Activa
+                    </span>
+                    <span
+                      data-preserve-surface="true"
+                      className="dsb-role-badge-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                    >
+                      Insignia Suave
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-preserve-surface="true"
+                      className="dsb-role-btn-primary min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold pointer-events-none"
+                    >
+                      Botón Principal
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-preserve-surface="true"
+                      className="dsb-role-btn-secondary min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold pointer-events-none"
+                    >
+                      Botón Secundario
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Save / Reset Controls */}
+              <div className="dsb-glass rounded-[22px] p-4 space-y-2.5">
                 <button
                   type="button"
-                  disabled={savingAccentColor || (!isRainbowSaved && customAccentDraft === savedAccentHex)}
-                  onClick={() => void handleApplyAccentColor(customAccentDraft)}
+                  disabled={savingAccentColor || isDraftSameAsSaved}
+                  onClick={() => void handleApplyRoleAccentColor(selectedColorRole, draftRoleAccent)}
                   data-preserve-surface="true"
-                  style={aiPrimaryBtnStyle}
-                  className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold hover:brightness-105 transition-all cursor-pointer disabled:opacity-50 ${aiPrimaryBtnClass}`}
+                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-50 ${aiPrimaryBtnClass}`}
                 >
-                  <Palette className="h-3.5 w-3.5 shrink-0" />
-                  <span>{savingAccentColor ? 'Aplicando...' : 'Aplicar color elegido'}</span>
+                  <Palette className="h-4 w-4 shrink-0" />
+                  <span>
+                    {savingAccentColor
+                      ? 'Aplicando color...'
+                      : `Aplicar color a ${selectedRoleMeta.label}`}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  disabled={savingAccentColor || !currentControls.aiManagerAccentColor}
-                  onClick={() => void handleApplyAccentColor(null)}
-                  data-preserve-surface={isAiRainbow || isAiCustomHex ? 'true' : undefined}
-                  style={aiSecondaryBtnStyle}
-                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 ${aiSecondaryBtnClass}`}
+                  disabled={savingAccentColor || !savedSelectedRoleAccent}
+                  onClick={() => void handleApplyRoleAccentColor(selectedColorRole, null)}
+                  data-preserve-surface="true"
+                  className={`inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-45 ${aiSecondaryBtnClass}`}
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                  <span>Restablecer dorado</span>
+                  <span>Restablecer color original</span>
                 </button>
+                <p className="text-[11px] text-center text-[#6B5447] leading-snug">
+                  El color guardado se aplica de inmediato a todos los usuarios con el rango{' '}
+                  <strong className="font-semibold">{selectedRoleMeta.label}</strong>.
+                </p>
               </div>
             </div>
           </div>

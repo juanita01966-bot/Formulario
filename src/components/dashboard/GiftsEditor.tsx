@@ -37,7 +37,7 @@ import {
 import type { UpsertGiftPayload } from '../../services/storeClient';
 import { GiftLightboxModal } from './InteractiveGiftShowcasePicker';
 import { SecretKeyModal } from './SecretKeyModal';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 
 const CATALOG_ORDER_STORAGE_KEY = 'cipriano_gifts_catalog_order_v1';
 
@@ -178,6 +178,7 @@ export interface GiftsEditorProps {
   showcaseStyle?: ShowcaseStyleId;
   randomizeGifts?: boolean;
   userRole?: UserRole;
+  customAccentColor?: string | null;
   onUpdateGiftTheme?: (
     giftTheme: GiftThemeId,
     customBoxColor: string | undefined,
@@ -466,7 +467,8 @@ const GiftCatalogCard: React.FC<GiftCatalogCardProps> = ({
         <button
           type="button"
           onClick={() => onPreview(gift)}
-          className="inline-flex min-h-[38px] sm:min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E6C99E] bg-[#FAF0E0] px-2.5 py-1.5 text-xs font-semibold text-[#8C4A19] hover:bg-[#F3DFC0] transition-colors cursor-pointer"
+          data-preserve-surface="true"
+          className="dsb-role-btn-secondary inline-flex min-h-[38px] sm:min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
           title="Ampliar presentación"
         >
           <Maximize2 className="h-3.5 w-3.5 shrink-0" />
@@ -523,6 +525,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
   showcaseStyle: _showcaseStyle,
   randomizeGifts = true,
   userRole = 'admin',
+  customAccentColor = null,
   onUpdateGiftTheme: _onUpdateGiftTheme,
   onUpdateTheme,
   onUpdateShowcaseSettings,
@@ -535,7 +538,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
 }) => {
   const isAiManager = userRole === 'ai_manager';
   const orgRoleLabel = userRole === 'lider' ? 'Propietario' : 'Distribuidor';
-  const adminTheme = getRoleTheme(userRole);
+  const adminTheme = getEffectiveRoleTheme(userRole, customAccentColor);
 
   const [activeSubTab, setActiveSubTab] = useState<'catalog' | 'distribution'>('catalog');
   const [modalOpen, setModalOpen] = useState(false);
@@ -926,8 +929,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
       <div className="relative overflow-hidden dsb-glass rounded-[22px] sm:rounded-[26px] p-3.5 sm:p-5">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-1"
-          style={{ background: adminTheme.headerStrip }}
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 dsb-role-strip"
         />
 
         {/* Compact Header Bar */}
@@ -989,8 +991,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
               type="button"
               onClick={openCreateModal}
               data-preserve-surface="true"
-              style={{ background: adminTheme.heroGradient }}
-              className="inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
+              className="dsb-role-btn-primary inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold text-white shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span>Agregar regalo</span>
@@ -1000,7 +1001,8 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
               type="button"
               disabled={orderedGifts.length === 0}
               onClick={() => openLightboxForGift()}
-              className="inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full border border-[#E6C99E] bg-[#FAF0E0] px-3.5 py-1.5 text-xs font-semibold text-[#8C4A19] hover:bg-[#F3DFC0] transition-colors cursor-pointer disabled:opacity-50"
+              data-preserve-surface="true"
+              className="dsb-role-btn-secondary inline-flex min-h-[40px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
             >
               <Maximize2 className="h-3.5 w-3.5 shrink-0" />
               <span>Previsualizar en grande</span>
@@ -1083,9 +1085,10 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                data-preserve-surface={active ? 'true' : undefined}
                 onClick={() => setActiveSubTab(tab.id)}
                 className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-3 sm:px-4 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  active ? adminTheme.activePillClass : 'text-[#594133] hover:bg-white/70'
+                  active ? 'dsb-role-btn-primary border text-white' : 'text-[#594133] hover:bg-white/70'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -1130,8 +1133,7 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                   type="button"
                   onClick={openCreateModal}
                   data-preserve-surface="true"
-                  style={{ background: adminTheme.heroGradient }}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow cursor-pointer"
+                  className="dsb-role-btn-primary inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold text-white shadow cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Agregar primer regalo</span>
@@ -1254,7 +1256,8 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                     type="button"
                     disabled={activeCount === 0}
                     onClick={handleEqualizeProbabilities}
-                    className="inline-flex min-h-[38px] sm:min-h-[34px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#E6C99E] bg-[#FAF0E0] px-3 py-1.5 text-xs font-bold text-[#8C4A19] hover:bg-[#F3DFC0] transition-colors cursor-pointer disabled:opacity-50"
+                    data-preserve-surface="true"
+                    className="dsb-role-btn-secondary inline-flex min-h-[38px] sm:min-h-[34px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <Scale className="h-3.5 w-3.5 shrink-0" />
                     <span>Equilibrar en partes iguales</span>
@@ -1472,11 +1475,10 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                     onClick={handleSaveAllProbabilities}
                     data-preserve-surface={hasUnsavedProbs ? 'true' : undefined}
                     data-dsb-disabled-control={!hasUnsavedProbs ? 'true' : undefined}
-                    style={hasUnsavedProbs ? { background: adminTheme.heroGradient } : undefined}
-                    className={`inline-flex min-h-[40px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                    className={`inline-flex min-h-[40px] sm:min-h-[36px] flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
                       hasUnsavedProbs
-                        ? 'text-white shadow-md hover:brightness-110'
-                        : 'border border-[#E6D5BF] bg-stone-100 text-stone-500 opacity-70'
+                        ? 'dsb-role-btn-primary text-white shadow-md hover:brightness-110'
+                        : 'border-[#E6D5BF] bg-stone-100 text-stone-500 opacity-70'
                     }`}
                   >
                     <Check className="h-3.5 w-3.5 shrink-0" />
@@ -1956,7 +1958,8 @@ export const GiftsEditor: React.FC<GiftsEditorProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] w-full sm:w-auto rounded-full border border-[#C88A2B]/45 bg-[#22150E] px-5 py-2.5 text-xs font-semibold text-[#FAF3E8] hover:bg-[#3A2418] cursor-pointer"
+                  data-preserve-surface="true"
+                  className="dsb-role-btn-primary min-h-[44px] w-full sm:w-auto rounded-full border px-5 py-2.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
                 >
                   {editingGiftId ? 'Guardar cambios' : 'Agregar regalo'}
                 </button>

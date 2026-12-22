@@ -52,6 +52,7 @@ export interface DashboardHeaderProps {
   leads?: Lead[];
   activeTab?: DashboardTab;
   userRole?: UserRole;
+  customAccentColor?: string | null;
   aiManagerAccentColor?: string | null;
   currentUser?: DashboardSessionUser | null;
   avatarUrl?: string | null;
@@ -237,6 +238,7 @@ function formatAlertActorTag(alert: SecurityAlert): string {
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   activeTab,
   userRole = 'admin',
+  customAccentColor,
   aiManagerAccentColor = null,
   currentUser,
   avatarUrl,
@@ -255,8 +257,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const bellContainerRef = useRef<HTMLDivElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  const effectiveAiAccent = userRole === 'ai_manager' ? aiManagerAccentColor : null;
-  const theme = getEffectiveRoleTheme(userRole, effectiveAiAccent);
+  const resolvedAccent = customAccentColor !== undefined ? customAccentColor : aiManagerAccentColor;
+  const theme = getEffectiveRoleTheme(userRole, resolvedAccent);
   const isDarkSurface = surfaceTheme !== 'porcelain';
   const greetingName = (currentUser?.displayName || currentUser?.username || '').trim();
   const effectiveAvatarUrl = (avatarUrl !== undefined ? avatarUrl : currentUser?.avatarUrl) ?? null;
@@ -329,15 +331,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const nextMobileSurfaceTheme: DashboardSurfaceTheme =
     surfaceTheme === 'porcelain' ? 'obsidian-marble' : 'porcelain';
 
-  const isAiRainbow = userRole === 'ai_manager' && Boolean(theme.isRainbow);
-  const isAiCustomHex = userRole === 'ai_manager' && Boolean(theme.isCustomAccent && !theme.isRainbow);
-  const mobileRoleLightColor =
-    userRole === 'ai_manager'
-      ? isAiCustomHex
-        ? isDarkSurface
-          ? theme.rankTextColorDark || theme.textAccentDarkColor
-          : theme.rankTextColor || theme.textAccentColor
-        : '#8A5610'
+  const isRoleRainbow = Boolean(theme.isRainbow);
+  const isRoleCustomHex = Boolean(theme.isCustomAccent && !theme.isRainbow);
+  const mobileRoleLightColor = isRoleCustomHex
+    ? isDarkSurface
+      ? theme.rankTextColorDark || theme.textAccentDarkColor
+      : theme.rankTextColor || theme.textAccentColor
+    : userRole === 'ai_manager'
+      ? '#8A5610'
       : userRole === 'lider'
         ? '#6D28D9'
         : theme.primary;
@@ -383,8 +384,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
     >
       {/* Role signature top accent hairline */}
       <div
-        className={`h-[2px] sm:h-[2.5px] w-full opacity-95 ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
-        style={isAiRainbow ? undefined : { background: theme.headerStrip }}
+        className={`h-[2px] sm:h-[2.5px] w-full opacity-95 dsb-role-strip ${isRoleRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+        style={isRoleRainbow ? undefined : { background: theme.headerStrip }}
       />
 
       <div className="mx-auto max-w-6xl pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:px-5 lg:px-6 py-1.5 sm:py-3.5">
@@ -401,9 +402,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 onClick={() => setIsAvatarModalOpen(true)}
                 title="Cambiar foto de perfil o avatar"
                 aria-label="Cambiar foto de perfil o avatar"
-                className={`group relative flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+                className={`group relative flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C275] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${isRoleRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
                 style={{
-                  background: isAiRainbow ? undefined : theme.headerStrip,
+                  background: isRoleRainbow ? undefined : theme.headerStrip,
                   boxShadow: isDarkSurface
                     ? '0 6px 16px -6px rgba(0,0,0,0.65)'
                     : `0 6px 16px -6px ${theme.glowRgba}`,
@@ -429,9 +430,9 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               </motion.button>
             ) : (
               <div
-                className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none ${isAiRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
+                className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full p-[2px] shadow-md select-none ${isRoleRainbow ? 'dsb-ai-rainbow-strip' : ''}`}
                 style={{
-                  background: isAiRainbow ? undefined : theme.headerStrip,
+                  background: isRoleRainbow ? undefined : theme.headerStrip,
                   boxShadow: isDarkSurface
                     ? '0 6px 16px -6px rgba(0,0,0,0.65)'
                     : `0 6px 16px -6px ${theme.glowRgba}`,
@@ -452,17 +453,17 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 {/* Mobile (< 640px): Inline Fraktur Role Signature right beside title */}
                 <span
                   data-dsb-role-label={userRole}
-                  data-preserve-surface={isAiCustomHex || isAiRainbow ? 'true' : undefined}
+                  data-preserve-surface={isRoleCustomHex || isRoleRainbow ? 'true' : undefined}
                   className={`sm:hidden font-role-fraktur text-base min-[390px]:text-[17px] leading-none truncate min-w-0 pr-0.5 ${
-                    isAiRainbow ? 'dsb-ai-rainbow-text' : ''
+                    isRoleRainbow ? 'dsb-ai-rainbow-text' : ''
                   }`}
                   style={
-                    isAiRainbow
+                    isRoleRainbow
                       ? undefined
                       : {
                           color: mobileRoleLightColor,
                           textShadow:
-                            isAiCustomHex && isDarkSurface
+                            isRoleCustomHex && isDarkSurface
                               ? `0 2px 10px rgba(0, 0, 0, 0.74), 0 0 16px ${theme.rankGlowColor || theme.glowRgba}`
                               : undefined,
                         }
@@ -472,7 +473,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 </span>
                 <RoleEmblemBadge
                   role={userRole}
-                  customAccentColor={effectiveAiAccent}
+                  customAccentColor={resolvedAccent}
                   isDarkSurface={isDarkSurface}
                   size="md"
                   className="hidden md:inline-flex shrink-0 pr-1 [&_[data-dsb-role-label]]:md:text-[19px] [&_[data-dsb-role-label]]:lg:text-[21px] [&_[data-dsb-role-label]]:xl:text-[22px]"
@@ -499,7 +500,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           <div className="hidden sm:flex md:hidden sm:col-start-1 sm:row-start-2 items-center min-w-0">
             <RoleEmblemBadge
               role={userRole}
-              customAccentColor={effectiveAiAccent}
+              customAccentColor={resolvedAccent}
               isDarkSurface={isDarkSurface}
               size="sm"
               className="inline-flex min-w-0 max-w-full pr-1 [&_[data-dsb-role-label]]:sm:text-[19px]"
@@ -853,7 +854,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               activeTab={activeTab}
               onTabChange={onTabChange}
               userRole={userRole}
-              aiManagerAccentColor={effectiveAiAccent}
+              customAccentColor={resolvedAccent}
+              aiManagerAccentColor={resolvedAccent}
               surfaceTheme={surfaceTheme}
               securityAlerts={securityAlerts}
             />

@@ -323,6 +323,8 @@ export interface ReferralVisitEvent {
   visitedAt: string;
 }
 
+export type RoleAccentColorsMap = Partial<Record<UserRole, string | null>>;
+
 export interface ProcessControls {
   publicFormEnabled: boolean;
   publicFormDisabledTitle: string;
@@ -337,8 +339,10 @@ export interface ProcessControls {
   rapidLeadBypassAccountIds?: string[];
   rapidLeadBypassDisabledAccountIds?: string[];
   googleCalendarLinks?: Record<string, GoogleCalendarOrgLink>;
-  /** Exclusive AI Manager accent color: '#RRGGBB', 'rainbow', or null (default Imperial Gold). */
+  /** Exclusive AI Manager accent color (legacy/synced with roleAccentColors.ai_manager): '#RRGGBB', 'rainbow', or null. */
   aiManagerAccentColor?: string | null;
+  /** Per-role custom accent colors map: '#RRGGBB', 'rainbow', or null (default role palette). */
+  roleAccentColors?: RoleAccentColorsMap;
 }
 
 export interface BackupCounts {

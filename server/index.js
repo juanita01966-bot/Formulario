@@ -225,6 +225,7 @@ const BUNDLED_DEFAULT_STORE = {
       rapidLeadBypassDisabledAccountIds: [],
       googleCalendarLinks: {},
       aiManagerAccentColor: null,
+      roleAccentColors: {},
       seededExtendedGiftsV1: false,
     },
   },
@@ -299,6 +300,8 @@ const IS_TESTING = process.env.NODE_ENV === 'test' || process.execArgv.includes(
 const USE_SUPABASE = !IS_TESTING && Boolean(SUPABASE_URL && SUPABASE_SECRET_KEY);
 
 const VALID_ROLES = new Set(['ai_manager', 'lider', 'admin', 'telemarketing', 'vendedor']);
+const VALID_ACCENT_ROLES = ['ai_manager', 'lider', 'admin', 'vendedor', 'telemarketing'];
+const VALID_ACCENT_ROLE_SET = new Set(VALID_ACCENT_ROLES);
 const AUTO_LIDER_USERNAMES = new Set(['adminciprian', 'kevinykaren']);
 const DEFAULT_PROCESS_CONTROLS = {
   publicFormEnabled: true,
@@ -316,6 +319,7 @@ const DEFAULT_PROCESS_CONTROLS = {
   rapidLeadBypassDisabledAccountIds: [],
   googleCalendarLinks: {},
   aiManagerAccentColor: null,
+  roleAccentColors: {},
   seededExtendedGiftsV1: false,
 };
 const AI_MANAGER_ACCENT_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -2041,6 +2045,35 @@ function normalizeAiManagerAccentColor(raw) {
   };
 }
 
+function validateRoleAccentColorsUpdate(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      ok: false,
+      error:
+        'roleAccentColors debe ser un objeto válido con claves de rol (ai_manager, lider, admin, vendedor, telemarketing).',
+    };
+  }
+  const normalized = {};
+  for (const [roleKey, colorVal] of Object.entries(raw)) {
+    if (!VALID_ACCENT_ROLE_SET.has(roleKey)) {
+      return {
+        ok: false,
+        error: `Rol no válido en roleAccentColors: "${roleKey}". Roles permitidos: ${VALID_ACCENT_ROLES.join(', ')}.`,
+      };
+    }
+    if (colorVal === undefined) continue;
+    const colorCheck = normalizeAiManagerAccentColor(colorVal);
+    if (!colorCheck.ok) {
+      return {
+        ok: false,
+        error: `Color inválido para el rol "${roleKey}": ${colorCheck.error}`,
+      };
+    }
+    normalized[roleKey] = colorCheck.value;
+  }
+  return { ok: true, value: normalized };
+}
+
 function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
   const base =
     fallback && typeof fallback === 'object' && !Array.isArray(fallback)
@@ -2096,6 +2129,32 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     base.aiManagerAccentColor !== undefined ? base.aiManagerAccentColor : null
   );
   let aiManagerAccentColor = baseAccentCheck.ok ? baseAccentCheck.value : null;
+
+  const roleAccentColors = {};
+  if (
+    base.roleAccentColors &&
+    typeof base.roleAccentColors === 'object' &&
+    !Array.isArray(base.roleAccentColors)
+  ) {
+    const cleanBaseRoleColors = stripDangerousKeys(base.roleAccentColors);
+    for (const roleKey of VALID_ACCENT_ROLES) {
+      if (
+        Object.prototype.hasOwnProperty.call(cleanBaseRoleColors, roleKey) &&
+        cleanBaseRoleColors[roleKey] !== undefined
+      ) {
+        const check = normalizeAiManagerAccentColor(cleanBaseRoleColors[roleKey]);
+        if (check.ok && check.value !== null) {
+          roleAccentColors[roleKey] = check.value;
+        }
+      }
+    }
+  }
+  if (aiManagerAccentColor !== null && !roleAccentColors.ai_manager) {
+    roleAccentColors.ai_manager = aiManagerAccentColor;
+  } else if (aiManagerAccentColor === null && roleAccentColors.ai_manager) {
+    aiManagerAccentColor = roleAccentColors.ai_manager;
+  }
+
   if (
     Object.prototype.hasOwnProperty.call(input, 'aiManagerAccentColor') &&
     input.aiManagerAccentColor !== undefined
@@ -2103,6 +2162,38 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     const inputAccentCheck = normalizeAiManagerAccentColor(input.aiManagerAccentColor);
     if (inputAccentCheck.ok) {
       aiManagerAccentColor = inputAccentCheck.value;
+      if (inputAccentCheck.value === null) {
+        delete roleAccentColors.ai_manager;
+      } else {
+        roleAccentColors.ai_manager = inputAccentCheck.value;
+      }
+    }
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(input, 'roleAccentColors') &&
+    input.roleAccentColors &&
+    typeof input.roleAccentColors === 'object' &&
+    !Array.isArray(input.roleAccentColors)
+  ) {
+    const cleanInputRoleColors = stripDangerousKeys(input.roleAccentColors);
+    for (const roleKey of VALID_ACCENT_ROLES) {
+      if (
+        Object.prototype.hasOwnProperty.call(cleanInputRoleColors, roleKey) &&
+        cleanInputRoleColors[roleKey] !== undefined
+      ) {
+        const check = normalizeAiManagerAccentColor(cleanInputRoleColors[roleKey]);
+        if (check.ok) {
+          if (check.value === null) {
+            delete roleAccentColors[roleKey];
+          } else {
+            roleAccentColors[roleKey] = check.value;
+          }
+          if (roleKey === 'ai_manager') {
+            aiManagerAccentColor = check.value;
+          }
+        }
+      }
     }
   }
   syncMemoryDemotedFromLiderIds(demotedFromLiderIds);
@@ -2122,12 +2213,19 @@ function sanitizeProcessControls(raw, fallback = DEFAULT_PROCESS_CONTROLS) {
     rapidLeadBypassDisabledAccountIds,
     googleCalendarLinks,
     aiManagerAccentColor,
+    roleAccentColors,
     seededExtendedGiftsV1: pickBool('seededExtendedGiftsV1'),
   };
 }
 
-function sanitizeProcessControlsForRole(processControls, session) {
-  if (session?.role === 'ai_manager') {
+function sanitizeProcessControlsForRole(processControls, sessionOrRole) {
+  const session =
+    sessionOrRole && typeof sessionOrRole === 'object' ? sessionOrRole : null;
+  const rawRole =
+    typeof sessionOrRole === 'string' ? sessionOrRole : session?.role || null;
+  const role = rawRole ? normalizeUserRole(rawRole) : null;
+
+  if (role === 'ai_manager') {
     return processControls;
   }
   const basePublic = {
@@ -2139,7 +2237,20 @@ function sanitizeProcessControlsForRole(processControls, session) {
     giftRevealEnabled: processControls.giftRevealEnabled,
     clientGuardEnabled: processControls.clientGuardEnabled,
   };
-  if (session && isOrgLeaderRole(session.role) && session.userId) {
+  const isScopedRole = Boolean(role && VALID_ACCENT_ROLE_SET.has(role));
+  const ownRoleColor =
+    isScopedRole &&
+    processControls?.roleAccentColors &&
+    typeof processControls.roleAccentColors === 'object' &&
+    typeof processControls.roleAccentColors[role] === 'string' &&
+    processControls.roleAccentColors[role]
+      ? processControls.roleAccentColors[role]
+      : null;
+  const roleAccentProjection = isScopedRole
+    ? { roleAccentColors: ownRoleColor ? { [role]: ownRoleColor } : {} }
+    : {};
+
+  if (session && isOrgLeaderRole(role) && session.userId) {
     const uid = String(session.userId);
     return {
       ...basePublic,
@@ -2155,6 +2266,7 @@ function sanitizeProcessControlsForRole(processControls, session) {
       rapidLeadBypassAccountIds: [],
       rapidLeadBypassDisabledAccountIds: [],
       googleCalendarLinks: {},
+      ...roleAccentProjection,
     };
   }
   return {
@@ -2165,6 +2277,7 @@ function sanitizeProcessControlsForRole(processControls, session) {
     rapidLeadBypassAccountIds: [],
     rapidLeadBypassDisabledAccountIds: [],
     googleCalendarLinks: {},
+    ...roleAccentProjection,
   };
 }
 
@@ -12370,9 +12483,26 @@ app.post('/api/leads', async (req, res) => {
           delete baseQualification.reposoHistory;
         }
       }
+      const initialRating = isAuthed
+        ? sanitizeTelemarketingRating(
+            req.body?.telemarketingRating !== undefined
+              ? req.body.telemarketingRating
+              : baseQualification?.telemarketingRating
+          )
+        : null;
+      const initialRatedBy = initialRating !== null ? hotActorName : null;
+      const initialRatedAt = initialRating !== null ? nowIso : null;
+
       const finalQualification = {
         ...(baseQualification || {}),
         captureChannel: resolvedCaptureChannel,
+        ...(initialRating !== null
+          ? {
+              telemarketingRating: initialRating,
+              telemarketingRatedBy: initialRatedBy,
+              telemarketingRatedAt: initialRatedAt,
+            }
+          : {}),
         ...(resolvedSelectedGifts && resolvedSelectedGifts.length > 0
           ? { selectedGifts: resolvedSelectedGifts }
           : hasExplicitMultiGift
@@ -12438,9 +12568,9 @@ app.post('/api/leads', async (req, res) => {
         reposoReason: null,
         reposoHistory: [],
         priorityLevel: null,
-        telemarketingRating: null,
-        telemarketingRatedBy: null,
-        telemarketingRatedAt: null,
+        telemarketingRating: initialRating,
+        telemarketingRatedBy: initialRatedBy,
+        telemarketingRatedAt: initialRatedAt,
         telemarketingNote: null,
         telemarketingNoteBy: null,
         telemarketingNoteAt: null,
@@ -17151,13 +17281,27 @@ async function handleUpdateSettings(req, res) {
     req.dsbSession.role === 'ai_manager' &&
     updates.processControls &&
     typeof updates.processControls === 'object' &&
-    !Array.isArray(updates.processControls) &&
-    Object.prototype.hasOwnProperty.call(updates.processControls, 'aiManagerAccentColor') &&
-    updates.processControls.aiManagerAccentColor !== undefined
+    !Array.isArray(updates.processControls)
   ) {
-    const colorCheck = normalizeAiManagerAccentColor(updates.processControls.aiManagerAccentColor);
-    if (!colorCheck.ok) {
-      return res.status(400).json({ error: colorCheck.error });
+    if (
+      Object.prototype.hasOwnProperty.call(updates.processControls, 'aiManagerAccentColor') &&
+      updates.processControls.aiManagerAccentColor !== undefined
+    ) {
+      const colorCheck = normalizeAiManagerAccentColor(updates.processControls.aiManagerAccentColor);
+      if (!colorCheck.ok) {
+        return res.status(400).json({ error: colorCheck.error });
+      }
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(updates.processControls, 'roleAccentColors') &&
+      updates.processControls.roleAccentColors !== undefined
+    ) {
+      const roleColorsCheck = validateRoleAccentColorsUpdate(
+        updates.processControls.roleAccentColors
+      );
+      if (!roleColorsCheck.ok) {
+        return res.status(400).json({ error: roleColorsCheck.error });
+      }
     }
   }
   return withStoreMutationLock(async () => {
@@ -20769,6 +20913,15 @@ async function handlePatchProcessControls(req, res) {
       return res.status(400).json({ error: colorCheck.error });
     }
   }
+  if (
+    Object.prototype.hasOwnProperty.call(updates, 'roleAccentColors') &&
+    updates.roleAccentColors !== undefined
+  ) {
+    const roleColorsCheck = validateRoleAccentColorsUpdate(updates.roleAccentColors);
+    if (!roleColorsCheck.ok) {
+      return res.status(400).json({ error: roleColorsCheck.error });
+    }
+  }
 
   return withStoreMutationLock(async () => {
     try {
@@ -20801,6 +20954,7 @@ async function handlePatchProcessControls(req, res) {
           giftRevealEnabled: nextControls.giftRevealEnabled,
           clientGuardEnabled: nextControls.clientGuardEnabled,
           aiManagerAccentColor: nextControls.aiManagerAccentColor,
+          roleAccentColors: nextControls.roleAccentColors,
         },
       };
 
@@ -24849,7 +25003,9 @@ export {
   sanitizeTelemarketingRating,
   sanitizeCaptureChannel,
   sanitizeGoogleCalendarLinks,
+  VALID_ACCENT_ROLES,
   normalizeAiManagerAccentColor,
+  validateRoleAccentColorsUpdate,
   sanitizeProcessControlsForRole,
   getColombiaDateKey,
   buildSystemBackupSnapshot,

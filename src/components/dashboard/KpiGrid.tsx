@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { Lead, UserRole } from '../../types/app';
 import { getTodayYmd } from './appointmentStatus';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 
 export type KpiFilterKey =
   | 'all'
@@ -49,6 +49,7 @@ interface KpiGridProps {
   resetSuccessMessage?: string | null;
   title?: string;
   userRole?: UserRole;
+  customAccentColor?: string | null;
 }
 
 const SPANISH_MONTHS_LONG = [
@@ -170,8 +171,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   resetSuccessMessage,
   title = 'Scoreboard de Métricas',
   userRole = 'admin',
+  customAccentColor = null,
 }) => {
-  const theme = getRoleTheme(userRole);
+  const theme = getEffectiveRoleTheme(userRole, customAccentColor);
   const prefersReducedMotion = useReducedMotion();
   const [monthlyOpen, setMonthlyOpen] = useState(false);
 
@@ -411,8 +413,13 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           <button
             type="button"
             onClick={onOpenMasterReset}
-            className={`inline-flex min-h-[32px] sm:min-h-[40px] items-center justify-center gap-1.5 sm:gap-2 rounded-full dsb-glass-subtle border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold shadow-sm hover:bg-white/85 transition-all cursor-pointer shrink-0 ${theme.textAccent}`}
-            style={{ borderColor: theme.borderTint }}
+            data-preserve-surface={theme.isCustomAccent || theme.isRainbow ? 'true' : undefined}
+            className={`inline-flex min-h-[32px] sm:min-h-[40px] items-center justify-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0 ${
+              theme.isCustomAccent || theme.isRainbow
+                ? 'dsb-role-btn-secondary'
+                : `dsb-glass-subtle hover:bg-white/85 ${theme.textAccent}`
+            }`}
+            style={theme.isCustomAccent || theme.isRainbow ? undefined : { borderColor: theme.borderTint }}
             title="Restablecer clientes a 0"
           >
             <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
@@ -487,6 +494,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
                   </div>
                   {isSelected ? (
                     <span
+                      data-preserve-surface={theme.isCustomAccent || theme.isRainbow ? 'true' : undefined}
                       className={`sm:hidden shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${theme.badgeClass}`}
                     >
                       Activo
@@ -506,6 +514,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
                     <AnimatedNumber value={card.count} />
                   </div>
                   <span
+                    data-preserve-surface={theme.isCustomAccent || theme.isRainbow ? 'true' : undefined}
                     className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold tabular-nums border ${theme.badgeClass}`}
                   >
                     <TrendingUp className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
@@ -547,7 +556,12 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           className="lg:col-span-7 relative overflow-hidden flex flex-col justify-between gap-2 sm:gap-2.5 rounded-[16px] sm:rounded-[22px] p-3 sm:px-4 sm:py-3.5 text-[#F5F2EB] border min-w-0"
           style={{
             background: theme.heroGradient,
-            borderColor: isVendedor ? 'rgba(200, 168, 91, 0.42)' : 'rgba(226, 194, 117, 0.28)',
+            borderColor:
+              theme.isCustomAccent || theme.isRainbow
+                ? theme.activePillBorder
+                : isVendedor
+                  ? 'rgba(200, 168, 91, 0.42)'
+                  : 'rgba(226, 194, 117, 0.28)',
             boxShadow: `0 18px 38px -16px ${theme.glowRgba}, inset 0 1px 0 rgba(233, 206, 138, 0.24)`,
           }}
         >

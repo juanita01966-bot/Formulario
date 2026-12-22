@@ -44,6 +44,7 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Star,
   StickyNote,
   Sun,
   Sunrise,
@@ -122,7 +123,7 @@ import {
   getTodayYmd,
   isAppointmentExpiredForVendedor,
 } from './appointmentStatus';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 
 function normalizeCode(value?: string | null): string {
   return (value || '').trim().toUpperCase();
@@ -244,6 +245,7 @@ interface ProspectsManagerProps {
   allAccounts?: UserAccount[];
   selectedLeaderFilter?: string;
   userRole?: UserRole;
+  customAccentColor?: string | null;
   canTransferCrossDistribuidores?: boolean;
   currentUser?: {
     userId?: string;
@@ -459,6 +461,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   allAccounts,
   selectedLeaderFilter = 'all',
   userRole = 'admin',
+  customAccentColor = null,
   canTransferCrossDistribuidores = false,
   currentUser = null,
   hideOriginFilter = false,
@@ -493,7 +496,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (!isLeader) return false;
     return isLeadInNullState(lead);
   };
-  const roleTheme = getRoleTheme(userRole);
+  const roleTheme = getEffectiveRoleTheme(userRole, customAccentColor);
   const authRankLabel = isLiderRank
     ? 'Propietario'
     : isDistribuidor
@@ -586,6 +589,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [manualGoldenMaxHint, setManualGoldenMaxHint] = useState(false);
   const [manualUsCredit, setManualUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
   const [manualUsCreditScore, setManualUsCreditScore] = useState('');
+  const [manualRating, setManualRating] = useState<TelemarketingRating | null>(null);
   const [manualNotes, setManualNotes] = useState('');
   const [manualScheduleNow, setManualScheduleNow] = useState(false);
   const [manualApptDate, setManualApptDate] = useState<string | null>(null);
@@ -681,6 +685,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const [editGoldenMaxHint, setEditGoldenMaxHint] = useState(false);
   const [editUsCredit, setEditUsCredit] = useState<'yes' | 'building' | 'no' | null>(null);
   const [editUsCreditScore, setEditUsCreditScore] = useState('');
+  const [editRating, setEditRating] = useState<TelemarketingRating | null>(null);
   const [editNotes, setEditNotes] = useState('');
   const [editQualExpanded, setEditQualExpanded] = useState(true);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -1754,6 +1759,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     if (editPreferredSlot) count += 1;
     if (editUsesGoldenTicket !== null) count += 1;
     if (editUsCredit || editUsCreditScore.trim()) count += 1;
+    if (editRating !== null) count += 1;
     return count;
   }, [
     editWhoCooks,
@@ -1763,6 +1769,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     editUsesGoldenTicket,
     editUsCredit,
     editUsCreditScore,
+    editRating,
   ]);
 
   const handleToggleEditGoldenArticle = (articleValue: string) => {
@@ -1829,6 +1836,15 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         : '';
     setEditUsCredit(initialEditCredit);
     setEditUsCreditScore(initialEditScore);
+    const rawInitialRating = lead.telemarketingRating ?? q?.telemarketingRating ?? null;
+    setEditRating(
+      typeof rawInitialRating === 'number' &&
+        Number.isInteger(rawInitialRating) &&
+        rawInitialRating >= 1 &&
+        rawInitialRating <= 5
+        ? (rawInitialRating as TelemarketingRating)
+        : null
+    );
     setEditNotes(lead.notes || '');
     setEditQualExpanded(true);
     setEditError(null);
@@ -1910,6 +1926,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             : null,
         usCreditEstablished: effectiveEditUsCredit,
         usCreditScore: parsedEditCreditScore,
+        telemarketingRating: editRating,
         addressCoords: trimmedAddress ? editAddressCoords : null,
       },
     };
@@ -2818,6 +2835,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
     setManualGoldenMaxHint(false);
     setManualUsCredit(null);
     setManualUsCreditScore('');
+    setManualRating(null);
     setManualNotes('');
     setManualScheduleNow(false);
     setManualApptDate(null);
@@ -2956,6 +2974,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       resolvedGoldenArticles.length > 0 ||
       effectiveManualUsCredit !== null ||
       parsedManualCreditScore !== null ||
+      manualRating !== null ||
       manualAddressCoords !== null;
 
     const qualificationPayload: Partial<LeadQualification> | null = hasAnyQualField
@@ -2971,6 +2990,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
             ? { usCreditEstablished: effectiveManualUsCredit, usCreditLabel: manualUsCreditLabel }
             : {}),
           ...(parsedManualCreditScore !== null ? { usCreditScore: parsedManualCreditScore } : {}),
+          ...(manualRating !== null ? { telemarketingRating: manualRating } : {}),
           ...(manualAddressCoords ? { addressCoords: manualAddressCoords } : {}),
         }
       : null;
@@ -3097,8 +3117,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       <section className="relative overflow-hidden dsb-glass rounded-[18px] sm:rounded-[26px] p-2.5 sm:p-6">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-1"
-          style={{ background: roleTheme.headerStrip }}
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 dsb-role-strip"
         />
 
         {/* Toolbar */}
@@ -3181,8 +3200,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   resetManualForm();
                   setManualOpen(true);
                 }}
-                style={{ background: roleTheme.heroGradient }}
-                className="inline-flex min-h-[36px] sm:min-h-[40px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
+                className="dsb-role-btn-primary inline-flex min-h-[36px] sm:min-h-[40px] flex-1 sm:flex-none min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border px-2.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap shadow-md hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span className="sm:hidden">Prospecto</span>
@@ -6009,6 +6027,52 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   </div>
                 </div>
 
+                {/* Calificar prospecto (Opcional · 1★ a 5★) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                      <Star className="h-3.5 w-3.5 shrink-0 text-amber-500 fill-amber-400" />
+                      <span>Calificar prospecto (opcional)</span>
+                    </span>
+                    {manualRating !== null && (
+                      <button
+                        type="button"
+                        onClick={() => setManualRating(null)}
+                        className="text-[11px] font-semibold text-[#8A5610] hover:underline cursor-pointer"
+                      >
+                        Sin calificar
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([1, 2, 3, 4, 5] as const).map((starVal) => {
+                      const active = manualRating !== null && starVal <= manualRating;
+                      return (
+                        <button
+                          key={starVal}
+                          type="button"
+                          aria-label={`Calificar con ${starVal} ${starVal === 1 ? 'estrella' : 'estrellas'}`}
+                          aria-pressed={manualRating === starVal}
+                          onClick={() => setManualRating(manualRating === starVal ? null : starVal)}
+                          data-preserve-surface={active ? 'true' : undefined}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-all cursor-pointer touch-manipulation ${
+                            active
+                              ? 'border-amber-400 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-xs'
+                              : 'border-[#DFCBB3] bg-white text-amber-600 hover:bg-amber-100'
+                          }`}
+                        >
+                          <Star className={`h-4 w-4 ${active ? 'fill-white' : ''}`} />
+                        </button>
+                      );
+                    })}
+                    {manualRating !== null && (
+                      <span className="text-xs font-bold text-[#8A5610] ml-1">
+                        {TELEMARKETING_RATING_CSV_LABELS[manualRating]}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 {/* Horario de disponibilidad */}
                 <div className="space-y-1.5">
                   <span className="block text-[11px] font-semibold text-[#594133]">
@@ -6347,6 +6411,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                         <CustomAppointmentCalendar
                           mode="schedule"
                           userRole={userRole}
+                          customAccentColor={customAccentColor}
                           selectedDate={manualApptDate}
                           onSelectDate={(d) => {
                             setManualApptDate(d);
@@ -6458,8 +6523,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                 >
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5"
-                    style={{ background: roleTheme.headerStrip }}
+                    className="pointer-events-none -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 mb-1 h-1.5 dsb-role-strip"
                   />
 
                   <div className="flex items-start justify-between gap-2.5 sm:gap-3">
@@ -6526,6 +6590,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                   <CustomAppointmentCalendar
                     mode="schedule"
                     userRole={userRole}
+                    customAccentColor={customAccentColor}
                     selectedDate={citaModalDate}
                     onSelectDate={(d) => {
                       setCitaModalDate(d);
@@ -7626,6 +7691,56 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
                                     placeholder="Puntaje opcional (300 - 850)"
                                     className="w-full sm:max-w-[230px] rounded-xl border border-[#DFCBB3] bg-white px-3 py-1.5 text-xs font-medium text-[#22150E] placeholder:text-[#9A816E] focus:border-[#C88A2B] focus:outline-none disabled:opacity-60"
                                   />
+                                </div>
+                              </div>
+
+                              {/* Calificar prospecto (Opcional · 1★ a 5★) */}
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#594133] leading-snug">
+                                    <Star className="h-3.5 w-3.5 shrink-0 text-amber-500 fill-amber-400" />
+                                    <span>Calificar prospecto (opcional)</span>
+                                  </span>
+                                  {editRating !== null && (
+                                    <button
+                                      type="button"
+                                      disabled={editSubmitting}
+                                      onClick={() => setEditRating(null)}
+                                      className="text-[11px] font-semibold text-[#8A5610] hover:underline cursor-pointer disabled:opacity-60"
+                                    >
+                                      Sin calificar
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {([1, 2, 3, 4, 5] as const).map((starVal) => {
+                                    const active = editRating !== null && starVal <= editRating;
+                                    return (
+                                      <button
+                                        key={starVal}
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        aria-label={`Calificar con ${starVal} ${starVal === 1 ? 'estrella' : 'estrellas'}`}
+                                        aria-pressed={editRating === starVal}
+                                        onClick={() =>
+                                          setEditRating(editRating === starVal ? null : starVal)
+                                        }
+                                        data-preserve-surface={active ? 'true' : undefined}
+                                        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-all cursor-pointer touch-manipulation disabled:opacity-60 ${
+                                          active
+                                            ? 'border-amber-400 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-xs'
+                                            : 'border-[#DFCBB3] bg-white text-amber-600 hover:bg-amber-100'
+                                        }`}
+                                      >
+                                        <Star className={`h-4 w-4 ${active ? 'fill-white' : ''}`} />
+                                      </button>
+                                    );
+                                  })}
+                                  {editRating !== null && (
+                                    <span className="text-xs font-bold text-[#8A5610] ml-1">
+                                      {TELEMARKETING_RATING_CSV_LABELS[editRating]}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 

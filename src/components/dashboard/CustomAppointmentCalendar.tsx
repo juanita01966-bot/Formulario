@@ -25,11 +25,12 @@ import {
 import { DsbSelect, type DsbSelectOption } from './DsbSelect';
 import { GlassSpotlightCard } from './GlassSpotlightCard';
 import { getTodayYmd } from './appointmentStatus';
-import { getRoleTheme } from './roleTheme';
+import { getEffectiveRoleTheme } from './roleTheme';
 
 export interface CustomAppointmentCalendarProps {
   mode: 'schedule' | 'filter';
   userRole?: UserRole;
+  customAccentColor?: string | null;
   selectedDate: string | null; // 'YYYY-MM-DD'
   onSelectDate: (date: string | null) => void;
   selectedDates?: string[];
@@ -276,6 +277,7 @@ const SLOT_VISUALS: Record<TimeSlot, SlotVisualSpec> = {
 export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps> = ({
   mode,
   userRole = 'admin',
+  customAccentColor = null,
   selectedDate,
   onSelectDate,
   selectedDates,
@@ -290,7 +292,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
   compact = false,
   title,
 }) => {
-  const theme = getRoleTheme(userRole);
+  const theme = getEffectiveRoleTheme(userRole, customAccentColor);
   const prefersReducedMotion = useReducedMotion();
   const todayKey = useMemo(() => getTodayYmd(), []);
   const tomorrowKey = useMemo(() => addDaysToDateKey(todayKey, 1), [todayKey]);
@@ -643,8 +645,7 @@ export const CustomAppointmentCalendar: React.FC<CustomAppointmentCalendarProps>
           compact
             ? '-mx-2.5 -mt-2.5 sm:-mx-4 sm:-mt-4 mb-2.5 sm:mb-3'
             : '-mx-3 -mt-3 sm:-mx-5 sm:-mt-5 mb-3 sm:mb-4'
-        } h-1`}
-        style={{ background: theme.headerStrip }}
+        } h-1 dsb-role-strip`}
       />
 
       {/* Calendar Title & Quick Controls */}

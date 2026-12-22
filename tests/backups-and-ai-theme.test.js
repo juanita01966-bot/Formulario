@@ -910,4 +910,255 @@ describe('Automated Daily Backups, AI Manager Backups API & Exclusive AI Accent 
       assert.strictEqual((await resetNullRes.json()).processControls.aiManagerAccentColor, null);
     });
   });
+
+  describe('5. Multi-Role Accent Colors (roleAccentColors) & Role-Scoped Projection', () => {
+    test('Rejects unknown role keys, invalid color values, non-object payloads (400) and non-ai_manager mutations (403)', async () => {
+      for (const endpoint of ['/api/ai-manager/process-controls', '/api/settings/process-controls']) {
+        // Unknown role key -> 400
+        const badRoleRes = await fetch(`${baseUrl}${endpoint}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${aiManagerToken}`,
+          },
+          body: JSON.stringify({ roleAccentColors: { superadmin: '#BE185D' } }),
+        });
+        assert.strictEqual(badRoleRes.status, 400, `Expected 400 for unknown role on ${endpoint}`);
+
+        // Invalid color value -> 400
+        for (const badColor of ['#FFF', 'purple', '#12345G', 42]) {
+          const badColorRes = await fetch(`${baseUrl}${endpoint}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${aiManagerToken}`,
+            },
+            body: JSON.stringify({ roleAccentColors: { lider: badColor } }),
+          });
+          assert.strictEqual(
+            badColorRes.status,
+            400,
+            `Expected 400 for invalid color ${badColor} on ${endpoint}`
+          );
+        }
+
+        // Non-object roleAccentColors -> 400
+        for (const badPayload of [null, ['#BE185D'], '#BE185D', 123]) {
+          const badTypeRes = await fetch(`${baseUrl}${endpoint}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${aiManagerToken}`,
+            },
+            body: JSON.stringify({ roleAccentColors: badPayload }),
+          });
+          assert.strictEqual(badTypeRes.status, 400, `Expected 400 for non-object payload on ${endpoint}`);
+        }
+
+        // Non-ai_manager -> 403
+        for (const [roleName, token] of [
+          ['lider', liderToken],
+          ['admin', adminToken],
+          ['vendedor', vendedorToken],
+          ['telemarketing', telemarketingToken],
+        ]) {
+          const deniedRes = await fetch(`${baseUrl}${endpoint}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ roleAccentColors: { [roleName]: '#7C3AED' } }),
+          });
+          assert.strictEqual(
+            deniedRes.status,
+            403,
+            `Expected 403 for ${roleName} on ${endpoint}`
+          );
+        }
+      }
+    });
+
+    test('Persists all 5 roleAccentColors, syncs aiManagerAccentColor, scopes GET /api/state per role, preserves on general settings update, and resets cleanly', async () => {
+      const fiveRolePalette = {
+        ai_manager: '#be185d',
+        lider: '#7c3aed',
+        admin: '#dc2626',
+        vendedor: '#15803d',
+        telemarketing: 'RAINBOW',
+      };
+      const expectedNormalized = {
+        ai_manager: '#BE185D',
+        lider: '#7C3AED',
+        admin: '#DC2626',
+        vendedor: '#15803D',
+        telemarketing: 'rainbow',
+      };
+
+      const setAllRes = await fetch(`${baseUrl}/api/ai-manager/process-controls`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiManagerToken}`,
+        },
+        body: JSON.stringify({ roleAccentColors: fiveRolePalette }),
+      });
+      assert.strictEqual(setAllRes.status, 200);
+      const setAllBody = await setAllRes.json();
+      assert.strictEqual(setAllBody.ok, true);
+      assert.deepStrictEqual(setAllBody.processControls.roleAccentColors, expectedNormalized);
+      assert.strictEqual(setAllBody.processControls.aiManagerAccentColor, '#BE185D');
+
+      // AI Manager sees all 5 roles + aiManagerAccentColor in GET /api/state
+      const aiStateRes = await fetch(`${baseUrl}/api/state`, {
+        headers: { Authorization: `Bearer ${aiManagerToken}` },
+      });
+      assert.strictEqual(aiStateRes.status, 200);
+      const aiState = await aiStateRes.json();
+      assert.deepStrictEqual(aiState.settings.processControls.roleAccentColors, expectedNormalized);
+      assert.strictEqual(aiState.settings.processControls.aiManagerAccentColor, '#BE185D');
+
+      // Public / unauthenticated receives NEITHER aiManagerAccentColor NOR roleAccentColors
+      const pubStateRes = await fetch(`${baseUrl}/api/state`);
+      assert.strictEqual(pubStateRes.status, 200);
+      const pubState = await pubStateRes.json();
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(pubState.settings.processControls, 'aiManagerAccentColor'),
+        false
+      );
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(pubState.settings.processControls, 'roleAccentColors'),
+        false
+      );
+
+      // Each non-ai_manager role sees ONLY its own role's color and NEVER aiManagerAccentColor or other roles
+      for (const [roleName, token, expectedColor] of [
+        ['lider', liderToken, '#7C3AED'],
+        ['admin', adminToken, '#DC2626'],
+        ['vendedor', vendedorToken, '#15803D'],
+        ['telemarketing', telemarketingToken, 'rainbow'],
+      ]) {
+        const roleStateRes = await fetch(`${baseUrl}/api/state`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.strictEqual(roleStateRes.status, 200);
+        const roleState = await roleStateRes.json();
+        const pc = roleState.settings.processControls;
+        assert.strictEqual(
+          Object.prototype.hasOwnProperty.call(pc, 'aiManagerAccentColor'),
+          false,
+          `aiManagerAccentColor leaked to ${roleName}`
+        );
+        assert.deepStrictEqual(
+          pc.roleAccentColors,
+          { [roleName]: expectedColor },
+          `Expected ${roleName} to receive ONLY its own color`
+        );
+      }
+
+      // Lider updating general settings via PUT /api/settings preserves roleAccentColors & aiManagerAccentColor untouched
+      const liderPutRes = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${liderToken}`,
+        },
+        body: JSON.stringify({
+          hostTitle: 'QR Caliente Lider Safe',
+          adminPassword: ADMIN_CIPRIAN_PASS,
+          processControls: {
+            roleAccentColors: { lider: '#000000', admin: '#111111' },
+            aiManagerAccentColor: '#222222',
+          },
+        }),
+      });
+      assert.strictEqual(liderPutRes.status, 200);
+      const liderPutBody = await liderPutRes.json();
+      assert.deepStrictEqual(liderPutBody.settings.processControls.roleAccentColors, {
+        lider: '#7C3AED',
+      });
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(
+          liderPutBody.settings.processControls,
+          'aiManagerAccentColor'
+        ),
+        false
+      );
+
+      // Verify all 5 remain intact for ai_manager
+      const aiAfterLiderPut = await (
+        await fetch(`${baseUrl}/api/state`, {
+          headers: { Authorization: `Bearer ${aiManagerToken}` },
+        })
+      ).json();
+      assert.deepStrictEqual(
+        aiAfterLiderPut.settings.processControls.roleAccentColors,
+        expectedNormalized
+      );
+      assert.strictEqual(aiAfterLiderPut.settings.processControls.aiManagerAccentColor, '#BE185D');
+
+      // Reset a single role (vendedor) to null without affecting other roles
+      const resetVendRes = await fetch(`${baseUrl}/api/settings/process-controls`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiManagerToken}`,
+        },
+        body: JSON.stringify({ roleAccentColors: { vendedor: null } }),
+      });
+      assert.strictEqual(resetVendRes.status, 200);
+      const resetVendBody = await resetVendRes.json();
+      assert.deepStrictEqual(resetVendBody.processControls.roleAccentColors, {
+        ai_manager: '#BE185D',
+        lider: '#7C3AED',
+        admin: '#DC2626',
+        telemarketing: 'rainbow',
+      });
+      assert.strictEqual(resetVendBody.processControls.aiManagerAccentColor, '#BE185D');
+
+      // Vendedor now receives {} for roleAccentColors
+      const vendAfterReset = await (
+        await fetch(`${baseUrl}/api/state`, {
+          headers: { Authorization: `Bearer ${vendedorToken}` },
+        })
+      ).json();
+      assert.deepStrictEqual(vendAfterReset.settings.processControls.roleAccentColors, {});
+
+      // Legacy aiManagerAccentColor update syncs BOTH aiManagerAccentColor and roleAccentColors.ai_manager
+      const legacySyncRes = await fetch(`${baseUrl}/api/ai-manager/process-controls`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiManagerToken}`,
+        },
+        body: JSON.stringify({ aiManagerAccentColor: '#0EA5E9' }),
+      });
+      assert.strictEqual(legacySyncRes.status, 200);
+      const legacySyncBody = await legacySyncRes.json();
+      assert.strictEqual(legacySyncBody.processControls.aiManagerAccentColor, '#0EA5E9');
+      assert.strictEqual(legacySyncBody.processControls.roleAccentColors.ai_manager, '#0EA5E9');
+      assert.strictEqual(legacySyncBody.processControls.roleAccentColors.lider, '#7C3AED');
+
+      // Resetting roleAccentColors.ai_manager to null syncs aiManagerAccentColor to null
+      const resetAiRoleRes = await fetch(`${baseUrl}/api/ai-manager/process-controls`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiManagerToken}`,
+        },
+        body: JSON.stringify({ roleAccentColors: { ai_manager: null } }),
+      });
+      assert.strictEqual(resetAiRoleRes.status, 200);
+      const resetAiRoleBody = await resetAiRoleRes.json();
+      assert.strictEqual(resetAiRoleBody.processControls.aiManagerAccentColor, null);
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(
+          resetAiRoleBody.processControls.roleAccentColors,
+          'ai_manager'
+        ),
+        false
+      );
+      assert.strictEqual(resetAiRoleBody.processControls.roleAccentColors.lider, '#7C3AED');
+    });
+  });
 });

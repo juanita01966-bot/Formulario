@@ -23,6 +23,7 @@ interface DashboardNavDockProps {
   activeTab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
   userRole?: UserRole;
+  customAccentColor?: string | null;
   aiManagerAccentColor?: string | null;
   surfaceTheme?: DashboardSurfaceTheme;
   securityAlerts?: SecurityAlert[];
@@ -98,6 +99,7 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
   activeTab,
   onTabChange,
   userRole = 'admin',
+  customAccentColor,
   aiManagerAccentColor = null,
   surfaceTheme = DEFAULT_SURFACE_THEME,
   securityAlerts = [],
@@ -128,11 +130,12 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
 
   const isVendedor = userRole === 'vendedor';
   const tabs = isVendedor ? VENDEDOR_TABS : isAiManager ? AI_MANAGER_TABS : ADMIN_TABS;
-  const theme = getEffectiveRoleTheme(userRole, isAiManager ? aiManagerAccentColor : null);
+  const resolvedAccent = customAccentColor !== undefined ? customAccentColor : aiManagerAccentColor;
+  const theme = getEffectiveRoleTheme(userRole, resolvedAccent);
   const isDarkSurface = surfaceTheme !== 'porcelain';
 
   const dockBorderColor =
-    isAiManager && theme.isCustomAccent
+    theme.isCustomAccent || theme.isRainbow
       ? isDarkSurface
         ? theme.spotlightBorderRgba
         : theme.borderTint
@@ -244,14 +247,14 @@ export const DashboardNavDock: React.FC<DashboardNavDockProps> = ({
                   transition={pillTransition}
                   data-preserve-surface="true"
                   className={
-                    isAiManager && theme.isRainbow
-                      ? 'absolute inset-0 rounded-xl border text-white dsb-ai-rainbow-bg'
+                    theme.isRainbow
+                      ? 'absolute inset-0 rounded-xl border text-white dsb-role-btn-primary dsb-ai-rainbow-bg'
                       : theme.isCustomAccent
-                        ? 'absolute inset-0 rounded-xl border text-white'
+                        ? 'absolute inset-0 rounded-xl border text-white dsb-role-btn-primary'
                         : `absolute inset-0 rounded-xl ${theme.activePillClass}`
                   }
                   style={
-                    isAiManager && theme.isRainbow
+                    theme.isRainbow
                       ? {
                           borderColor: theme.activePillBorder,
                           boxShadow: theme.activePillShadow,

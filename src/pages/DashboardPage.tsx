@@ -85,7 +85,12 @@ import {
 } from '../services/storeClient';
 import { DashboardBackdrop } from '../components/dashboard/DashboardBackdrop';
 import { RoleEmblemBadge, RoleSymbolSvg } from '../components/dashboard/RoleEmblem';
-import { getEffectiveRoleTheme } from '../components/dashboard/roleTheme';
+import {
+  getEffectiveRoleTheme,
+  getRoleAccentCssVars,
+  getRoleAccentMode,
+  resolveRoleAccentColor,
+} from '../components/dashboard/roleTheme';
 import {
   readSavedSurfaceTheme,
   saveSurfaceTheme,
@@ -2150,30 +2155,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     );
   }
 
-  const aiManagerAccentColor =
-    userRole === 'ai_manager'
-      ? appState.settings.processControls?.aiManagerAccentColor ?? null
-      : null;
-  const activeRoleTheme = getEffectiveRoleTheme(userRole, aiManagerAccentColor);
-  const isAiRainbowMode = userRole === 'ai_manager' && Boolean(activeRoleTheme.isRainbow);
+  const effectiveAccentColor = resolveRoleAccentColor(
+    userRole,
+    appState.settings.processControls
+  );
+  const activeRoleTheme = getEffectiveRoleTheme(userRole, effectiveAccentColor);
+  const roleAccentMode = getRoleAccentMode(userRole, effectiveAccentColor);
+  const isRoleRainbowMode = roleAccentMode === 'rainbow';
   const aiAccentMode: 'rainbow' | 'custom' | undefined =
     userRole === 'ai_manager'
-      ? activeRoleTheme.isRainbow
+      ? roleAccentMode === 'rainbow'
         ? 'rainbow'
-        : activeRoleTheme.isCustomAccent
+        : roleAccentMode === 'custom'
           ? 'custom'
           : undefined
       : undefined;
-  const rootAiAccentStyle: React.CSSProperties | undefined =
-    userRole === 'ai_manager' && (activeRoleTheme.isCustomAccent || activeRoleTheme.isRainbow)
+  const rootRoleAccentStyle: React.CSSProperties = {
+    ...(getRoleAccentCssVars(userRole, effectiveAccentColor) as React.CSSProperties),
+    ...(activeRoleTheme.isCustomAccent || activeRoleTheme.isRainbow
       ? ({
           '--ai-rank-color': activeRoleTheme.rankTextColor || activeRoleTheme.textAccentColor,
           '--ai-rank-color-light':
             activeRoleTheme.rankTextColorDark || activeRoleTheme.textAccentDarkColor,
           '--ai-rank-glow': activeRoleTheme.rankGlowColor || activeRoleTheme.glowRgba,
         } as React.CSSProperties)
-      : undefined;
-  const customActivePillStyle: React.CSSProperties | undefined = isAiRainbowMode
+      : {}),
+  };
+  const customActivePillStyle: React.CSSProperties | undefined = isRoleRainbowMode
     ? {
         borderColor: activeRoleTheme.activePillBorder,
         boxShadow: activeRoleTheme.activePillShadow,
@@ -2229,14 +2237,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     <div
       className="relative min-h-[100dvh] sm:pb-16 overflow-x-clip dsb-theme-root"
       data-dsb-surface={surfaceTheme}
+      data-role-accent-mode={roleAccentMode}
       data-ai-accent-mode={aiAccentMode}
-      style={rootAiAccentStyle}
+      style={rootRoleAccentStyle}
     >
       <DashboardBackdrop
         role={userRole}
         stage={securityStage}
         surfaceTheme={surfaceTheme}
-        aiManagerAccentColor={aiManagerAccentColor}
+        customAccentColor={effectiveAccentColor}
+        aiManagerAccentColor={effectiveAccentColor}
       />
 
       <div className="relative z-10">
@@ -2244,7 +2254,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           leads={appState.leads}
           activeTab={activeTab}
           userRole={userRole}
-          aiManagerAccentColor={aiManagerAccentColor}
+          customAccentColor={effectiveAccentColor}
+          aiManagerAccentColor={effectiveAccentColor}
           currentUser={headerUser}
           avatarUrl={headerUser?.avatarUrl ?? currentUser?.avatarUrl ?? null}
           onUpdateAvatar={isElevated ? handleUpdateMyAvatar : undefined}
@@ -2304,20 +2315,38 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </Suspense>
                 ) : (
                   <div className="space-y-2.5 sm:space-y-4">
-                  {/* Personal Vendedor / Embajador QR & Tag Card — Verde Militar + Brushed Brass */}
+                  {/* Personal Vendedor / Embajador QR & Tag Card */}
                   <motion.section
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                    className="relative overflow-hidden rounded-[22px] sm:rounded-[28px] bg-gradient-to-br from-[#1E2919]/88 via-[#2B3A24]/84 to-[#1A2416]/90 backdrop-blur-2xl border border-[#C8A85B]/50 p-3.5 sm:p-6 text-[#F5F7F2] shadow-[0_20px_44px_-16px_rgba(30,41,25,0.52),inset_0_1px_0_rgba(243,226,179,0.28)]"
+                    data-preserve-surface={activeRoleTheme.isCustomAccent || isRoleRainbowMode ? 'true' : undefined}
+                    className={`relative overflow-hidden rounded-[22px] sm:rounded-[28px] backdrop-blur-2xl border p-3.5 sm:p-6 text-[#F5F7F2] ${
+                      activeRoleTheme.isCustomAccent || isRoleRainbowMode
+                        ? 'shadow-[0_20px_44px_-16px_rgba(0,0,0,0.45)]'
+                        : 'bg-gradient-to-br from-[#1E2919]/88 via-[#2B3A24]/84 to-[#1A2416]/90 border-[#C8A85B]/50 shadow-[0_20px_44px_-16px_rgba(30,41,25,0.52),inset_0_1px_0_rgba(243,226,179,0.28)]'
+                    }`}
+                    style={
+                      activeRoleTheme.isCustomAccent || isRoleRainbowMode
+                        ? {
+                            background: activeRoleTheme.heroGradient,
+                            borderColor: activeRoleTheme.activePillBorder,
+                            boxShadow: `0 20px 44px -16px ${activeRoleTheme.glowRgba}`,
+                          }
+                        : undefined
+                    }
                   >
-                    {/* Top military brass foil bar */}
+                    {/* Top accent foil bar */}
                     <div
-                      className="pointer-events-none absolute inset-x-0 top-0 h-1"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, #2B3A24 0%, #556B2F 38%, #C8A85B 72%, #F3E2B3 100%)',
-                      }}
+                      className="pointer-events-none absolute inset-x-0 top-0 h-1 dsb-role-strip"
+                      style={
+                        activeRoleTheme.isCustomAccent || isRoleRainbowMode
+                          ? undefined
+                          : {
+                              background:
+                                'linear-gradient(90deg, #2B3A24 0%, #556B2F 38%, #C8A85B 72%, #F3E2B3 100%)',
+                            }
+                      }
                     />
                     {/* Subtle tactical olive & brass radial glow */}
                     <div
@@ -2341,14 +2370,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             className="absolute -bottom-1 -right-1 rounded-full bg-[#1E2919] p-0.5 ring-1 ring-[#C8A85B]/70 shadow-md"
                             aria-hidden="true"
                           >
-                            <RoleSymbolSvg role="vendedor" className="h-4 w-4 sm:h-5 sm:w-5" animated={false} />
+                            <RoleSymbolSvg
+                              role="vendedor"
+                              customAccentColor={effectiveAccentColor}
+                              className="h-4 w-4 sm:h-5 sm:w-5"
+                              animated={false}
+                            />
                           </span>
                         </div>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                             <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold tracking-[0.06em] text-[#E5CF92]">
-                              <RoleSymbolSvg role="vendedor" className="h-3.5 w-3.5 shrink-0" animated={false} />
+                              <RoleSymbolSvg
+                                role="vendedor"
+                                customAccentColor={effectiveAccentColor}
+                                className="h-3.5 w-3.5 shrink-0"
+                                animated={false}
+                              />
                               Vanguardia Comercial ·{' '}
                               <span className="font-role-fraktur text-sm font-normal">Vendedor</span>
                             </span>
@@ -2370,6 +2409,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <div className="w-full md:w-auto grid grid-cols-1 min-[350px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                         <RoleEmblemBadge
                           role="vendedor"
+                          customAccentColor={effectiveAccentColor}
+                          isDarkSurface
                           tag={vendedorTag || undefined}
                           size="sm"
                           showCodename
@@ -2399,7 +2440,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               disabled={vendedorDownloadingQr}
                               onClick={handleDownloadVendedorQr}
                               data-preserve-surface="true"
-                              className="inline-flex min-h-[44px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full bg-gradient-to-r from-[#B59245] via-[#E2C87E] to-[#C8A85B] px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#1B2516] shadow-[0_8px_20px_-6px_rgba(200,168,91,0.55)] hover:brightness-105 transition-all cursor-pointer disabled:opacity-50"
+                              className={`inline-flex min-h-[44px] sm:min-h-[42px] min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                                activeRoleTheme.isCustomAccent || isRoleRainbowMode
+                                  ? 'dsb-role-btn-primary text-white hover:brightness-110'
+                                  : 'bg-gradient-to-r from-[#B59245] via-[#E2C87E] to-[#C8A85B] text-[#1B2516] shadow-[0_8px_20px_-6px_rgba(200,168,91,0.55)] hover:brightness-105'
+                              }`}
                             >
                               <Download className="h-3.5 w-3.5 shrink-0" />
                               <span className="truncate">
@@ -2493,6 +2538,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     filteredLeadsCount={filteredLeads.length}
                     onClearFilters={handleClearGlobalFilters}
                     userRole={userRole}
+                    customAccentColor={effectiveAccentColor}
                   />
 
                   <KpiGrid
@@ -2502,6 +2548,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     activeFilter={kpiFilter}
                     onSelectFilter={setKpiFilter}
                     userRole={userRole}
+                    customAccentColor={effectiveAccentColor}
                   />
 
                   <ReposoProspectsSection
@@ -2518,6 +2565,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       events={appState.events ?? []}
                       referrers={appState.referrers ?? []}
                       userRole="vendedor"
+                      customAccentColor={effectiveAccentColor}
                       currentUser={currentUser}
                       hideOriginFilter
                       defaultTicketAmount={appState.settings.defaultTicketAmount}
@@ -2593,6 +2641,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     filteredLeadsCount={filteredLeads.length}
                     onClearFilters={handleClearGlobalFilters}
                     userRole={userRole}
+                    customAccentColor={effectiveAccentColor}
                   />
 
                   <KpiGrid
@@ -2603,6 +2652,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onOpenMasterReset={() => setMasterResetOpen(true)}
                     resetSuccessMessage={resetSuccessMessage}
                     userRole={userRole}
+                    customAccentColor={effectiveAccentColor}
                   />
 
                   <ReposoProspectsSection
@@ -2670,6 +2720,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       allAccounts={accounts}
                       selectedLeaderFilter={leaderFilter}
                       userRole={userRole}
+                      customAccentColor={effectiveAccentColor}
                       currentUser={currentUser}
                       canTransferCrossDistribuidores={currentAccountCanTransferCrossDist}
                       hideOriginFilter
@@ -2703,13 +2754,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('studio')}
-                        data-preserve-surface={referralsSubTab === 'studio' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
-                        style={referralsSubTab === 'studio' ? customActivePillStyle : undefined}
+                        data-preserve-surface={referralsSubTab === 'studio' ? 'true' : undefined}
+                        style={referralsSubTab === 'studio' && !isRoleRainbowMode ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'studio'
-                            ? activeRoleTheme.isCustomAccent
-                              ? 'border text-white'
-                              : activeRoleTheme.activePillClass
+                            ? isRoleRainbowMode
+                              ? 'dsb-role-btn-primary dsb-ai-rainbow-bg border text-white'
+                              : activeRoleTheme.isCustomAccent
+                                ? 'dsb-role-btn-primary border text-white'
+                                : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2719,13 +2772,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('embajadores')}
-                        data-preserve-surface={referralsSubTab === 'embajadores' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
-                        style={referralsSubTab === 'embajadores' ? customActivePillStyle : undefined}
+                        data-preserve-surface={referralsSubTab === 'embajadores' ? 'true' : undefined}
+                        style={referralsSubTab === 'embajadores' && !isRoleRainbowMode ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'embajadores'
-                            ? activeRoleTheme.isCustomAccent
-                              ? 'border text-white'
-                              : activeRoleTheme.activePillClass
+                            ? isRoleRainbowMode
+                              ? 'dsb-role-btn-primary dsb-ai-rainbow-bg border text-white'
+                              : activeRoleTheme.isCustomAccent
+                                ? 'dsb-role-btn-primary border text-white'
+                                : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2735,13 +2790,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setReferralsSubTab('ranking')}
-                        data-preserve-surface={referralsSubTab === 'ranking' && activeRoleTheme.isCustomAccent ? 'true' : undefined}
-                        style={referralsSubTab === 'ranking' ? customActivePillStyle : undefined}
+                        data-preserve-surface={referralsSubTab === 'ranking' ? 'true' : undefined}
+                        style={referralsSubTab === 'ranking' && !isRoleRainbowMode ? customActivePillStyle : undefined}
                         className={`inline-flex min-h-[42px] sm:min-h-[40px] min-w-0 items-center justify-center gap-1 sm:gap-2 rounded-xl px-1.5 sm:px-4 py-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                           referralsSubTab === 'ranking'
-                            ? activeRoleTheme.isCustomAccent
-                              ? 'border text-white'
-                              : activeRoleTheme.activePillClass
+                            ? isRoleRainbowMode
+                              ? 'dsb-role-btn-primary dsb-ai-rainbow-bg border text-white'
+                              : activeRoleTheme.isCustomAccent
+                                ? 'dsb-role-btn-primary border text-white'
+                                : activeRoleTheme.activePillClass
                             : 'text-[#4B2E2B] hover:text-[#8B0018]'
                         }`}
                       >
@@ -2842,6 +2899,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       showcaseStyle={appState.settings.showcaseStyle}
                       randomizeGifts={appState.settings.randomizeGifts ?? true}
                       userRole={userRole}
+                      customAccentColor={effectiveAccentColor}
                       onUpdateGiftTheme={handleUpdateGiftTheme}
                       onUpdateShowcaseSettings={handleSaveSettings}
                       onCreateGift={handleCreateGift}
@@ -2858,7 +2916,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <Suspense fallback={<TabPanelSkeleton />}>
                     <BackupsPanel
                       surfaceTheme={surfaceTheme}
-                      aiManagerAccentColor={aiManagerAccentColor}
+                      customAccentColor={effectiveAccentColor}
+                      aiManagerAccentColor={effectiveAccentColor}
                     />
                   </Suspense>
                 )}
@@ -2910,8 +2969,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           }`}
         >
           <div
-            className={`h-[1.5px] w-full opacity-85 ${isAiRainbowMode ? 'dsb-ai-rainbow-strip' : ''}`}
-            style={isAiRainbowMode ? undefined : { background: activeRoleTheme.headerStrip }}
+            className={`h-[1.5px] w-full opacity-85 dsb-role-strip ${isRoleRainbowMode ? 'dsb-ai-rainbow-strip' : ''}`}
+            style={isRoleRainbowMode ? undefined : { background: activeRoleTheme.headerStrip }}
           />
           <div className="px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <div
@@ -2941,10 +3000,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         : 'snap-start shrink-0 min-w-[64px] flex-1'
                     } ${
                       isActive
-                        ? isAiRainbowMode
-                          ? 'border text-white dsb-ai-rainbow-bg'
+                        ? isRoleRainbowMode
+                          ? 'border text-white dsb-role-btn-primary dsb-ai-rainbow-bg'
                           : activeRoleTheme.isCustomAccent
-                            ? 'border text-white'
+                            ? 'border text-white dsb-role-btn-primary'
                             : activeRoleTheme.activePillClass
                         : isDarkSurface
                           ? surfaceTheme === 'royal-blue'

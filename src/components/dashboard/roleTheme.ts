@@ -1,4 +1,4 @@
-import type { UserRole } from '../../types/app';
+import type { ProcessControls, UserRole } from '../../types/app';
 
 export interface RoleThemeConfig {
   role: UserRole;
@@ -138,6 +138,8 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     gradient: 'linear-gradient(90deg, #3B0764 0%, #5B21B6 50%, #7C3AED 100%)',
     activePillClass:
       'bg-gradient-to-r from-[#3B0764] via-[#5B21B6] to-[#7C3AED] text-white shadow-[0_6px_20px_-4px_rgba(109,40,217,0.52),inset_0_1px_0_rgba(237,233,254,0.38)] border border-[#C4B5FD]/45',
+    primaryBtnClass:
+      'bg-gradient-to-r from-[#3B0764] via-[#5B21B6] to-[#7C3AED] text-white shadow-[0_6px_20px_-4px_rgba(109,40,217,0.52),inset_0_1px_0_rgba(237,233,254,0.38)] border border-[#C4B5FD]/45',
     activePillBg: 'linear-gradient(90deg, #3B0764 0%, #5B21B6 50%, #7C3AED 100%)',
     activePillBorder: 'rgba(196, 181, 253, 0.45)',
     activePillShadow:
@@ -179,6 +181,8 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     progressGradient: 'linear-gradient(90deg, #6E0A19 0%, #9E1B2E 62%, #C8A24A 100%)',
     gradient: 'linear-gradient(90deg, #6E0A19 0%, #8B0D20 50%, #A1182C 100%)',
     activePillClass:
+      'bg-gradient-to-r from-[#6E0A19] via-[#8B0D20] to-[#A1182C] text-white shadow-[0_6px_18px_-4px_rgba(110,10,25,0.48),inset_0_1px_0_rgba(255,255,255,0.22)] border border-[#E2C275]/30',
+    primaryBtnClass:
       'bg-gradient-to-r from-[#6E0A19] via-[#8B0D20] to-[#A1182C] text-white shadow-[0_6px_18px_-4px_rgba(110,10,25,0.48),inset_0_1px_0_rgba(255,255,255,0.22)] border border-[#E2C275]/30',
     activePillBg: 'linear-gradient(90deg, #6E0A19 0%, #8B0D20 50%, #A1182C 100%)',
     activePillBorder: 'rgba(226, 194, 117, 0.30)',
@@ -222,6 +226,8 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     gradient: 'linear-gradient(90deg, #083B52 0%, #0B5675 50%, #0E7490 100%)',
     activePillClass:
       'bg-gradient-to-r from-[#083B52] via-[#0B5675] to-[#0E7490] text-white shadow-[0_6px_18px_-4px_rgba(11,79,108,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] border border-[#9CC7E0]/35',
+    primaryBtnClass:
+      'bg-gradient-to-r from-[#083B52] via-[#0B5675] to-[#0E7490] text-white shadow-[0_6px_18px_-4px_rgba(11,79,108,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] border border-[#9CC7E0]/35',
     activePillBg: 'linear-gradient(90deg, #083B52 0%, #0B5675 50%, #0E7490 100%)',
     activePillBorder: 'rgba(156, 199, 224, 0.35)',
     activePillShadow:
@@ -264,6 +270,8 @@ export const ROLE_THEMES: Record<UserRole, RoleThemeConfig> = {
     progressGradient: 'linear-gradient(90deg, #2B3A24 0%, #4A5F36 66%, #C8A85B 100%)',
     gradient: 'linear-gradient(90deg, #23301D 0%, #34472A 50%, #465C34 100%)',
     activePillClass:
+      'bg-gradient-to-r from-[#23301D] via-[#34472A] to-[#465C34] text-white shadow-[0_6px_18px_-4px_rgba(35,48,29,0.48),inset_0_1px_0_rgba(243,226,179,0.22)] border border-[#C8A85B]/40',
+    primaryBtnClass:
       'bg-gradient-to-r from-[#23301D] via-[#34472A] to-[#465C34] text-white shadow-[0_6px_18px_-4px_rgba(35,48,29,0.48),inset_0_1px_0_rgba(243,226,179,0.22)] border border-[#C8A85B]/40',
     activePillBg: 'linear-gradient(90deg, #23301D 0%, #34472A 50%, #465C34 100%)',
     activePillBorder: 'rgba(200, 168, 91, 0.40)',
@@ -413,23 +421,58 @@ export function getRoleTheme(role?: UserRole | null): RoleThemeConfig {
 }
 
 /**
- * Computes the effective dashboard role theme.
- * - For any role !== 'ai_manager', or empty/invalid accent, returns getRoleTheme(role) unchanged.
- * - For role === 'ai_manager' with 'rainbow', returns a cohesive iridescent Rainbow theme.
- * - For role === 'ai_manager' with a valid custom #RRGGBB hex, derives a cohesive,
- *   high-contrast luxury palette via HSL + WCAG luminance calibration so every tint, glow,
- *   rank tag, pill gradient, and text accent stays legible across porcelain, obsidian-marble, and royal-blue.
+ * Resolves the active custom accent color ('#RRGGBB' | 'rainbow' | null) for ANY role.
+ * Checks `processControls.roleAccentColors[role]` first; for `ai_manager` falls back
+ * to `processControls.aiManagerAccentColor` for full backward compatibility.
+ */
+export function resolveRoleAccentColor(
+  role?: UserRole | null,
+  processControls?: ProcessControls | null
+): string | null {
+  if (!role || !processControls) return null;
+  const map = processControls.roleAccentColors;
+  const candidate =
+    map && Object.prototype.hasOwnProperty.call(map, role)
+      ? map[role]
+      : role === 'ai_manager'
+        ? (processControls.aiManagerAccentColor ?? null)
+        : null;
+  if (!candidate || typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  if (!trimmed) return null;
+  if (isRainbowAccent(trimmed)) return AI_MANAGER_RAINBOW_VALUE;
+  if (isValidHexColor(trimmed)) return trimmed.toUpperCase();
+  return null;
+}
+
+export type RoleAccentMode = 'default' | 'custom' | 'rainbow';
+
+export function getRoleAccentMode(
+  role?: UserRole | null,
+  customAccentColor?: string | null
+): RoleAccentMode {
+  const theme = getEffectiveRoleTheme(role, customAccentColor);
+  if (theme.isRainbow) return 'rainbow';
+  if (theme.isCustomAccent) return 'custom';
+  return 'default';
+}
+
+/**
+ * Computes the effective dashboard role theme for ALL 5 ROLES
+ * (`ai_manager`, `lider`, `admin`, `vendedor`, `telemarketing`).
+ * - When `customAccentColor` is empty/invalid, returns `getRoleTheme(role)` unchanged.
+ * - When `customAccentColor` is `'rainbow'`, returns a cohesive iridescent Rainbow theme
+ *   wired to `.dsb-role-btn-primary` / `.dsb-role-badge-soft` CSS variable classes.
+ * - When `customAccentColor` is a valid `#RRGGBB` hex, derives a cohesive, WCAG-calibrated
+ *   luxury palette for every tint, glow, rank tag, button/pill gradient, and text accent.
  */
 export function getEffectiveRoleTheme(
   role?: UserRole | null,
-  aiManagerAccentColor?: string | null
+  customAccentColor?: string | null
 ): RoleTheme {
   const base = getRoleTheme(role);
-  if (role !== 'ai_manager') {
-    return base;
-  }
 
-  if (isRainbowAccent(aiManagerAccentColor)) {
+  if (isRainbowAccent(customAccentColor)) {
     return {
       ...base,
       primary: '#7C3AED',
@@ -446,17 +489,14 @@ export function getEffectiveRoleTheme(
         'linear-gradient(90deg, #FF5F6D 0%, #F7E06E 30%, #4ADE80 55%, #38BDF8 78%, #E879F9 100%)',
       gradient:
         'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
-      activePillClass:
-        'dsb-ai-rainbow-bg text-white border border-white/45 shadow-[0_6px_22px_-4px_rgba(139,92,246,0.52),0_0_16px_-3px_rgba(56,189,248,0.32),inset_0_1px_0_rgba(255,255,255,0.42)]',
-      primaryBtnClass:
-        'dsb-ai-rainbow-bg text-white border border-white/45 shadow-[0_6px_22px_-4px_rgba(139,92,246,0.52),0_0_16px_-3px_rgba(56,189,248,0.32),inset_0_1px_0_rgba(255,255,255,0.42)]',
+      activePillClass: 'dsb-role-btn-primary text-white',
+      primaryBtnClass: 'dsb-role-btn-primary text-white',
       activePillBg:
         'linear-gradient(115deg, #BE123C 0%, #D97706 20%, #0D9488 42%, #2563EB 64%, #7C3AED 82%, #C026D3 100%)',
       activePillBorder: 'rgba(255, 255, 255, 0.45)',
       activePillShadow:
         '0 6px 22px -4px rgba(139, 92, 246, 0.52), 0 0 16px -3px rgba(56, 189, 248, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42)',
-      badgeClass:
-        'bg-violet-500/14 text-[#6D28D9] border border-fuchsia-400/42 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]',
+      badgeClass: 'dsb-role-badge-soft',
       badgeBg: 'rgba(139, 92, 246, 0.14)',
       chipBg: 'rgba(139, 92, 246, 0.14)',
       chipBorder: 'rgba(232, 121, 249, 0.42)',
@@ -486,12 +526,12 @@ export function getEffectiveRoleTheme(
     };
   }
 
-  if (!isValidHexColor(aiManagerAccentColor)) {
+  if (!isValidHexColor(customAccentColor)) {
     return base;
   }
 
-  const normalizedHex = aiManagerAccentColor.trim().toUpperCase();
-  if (normalizedHex === DEFAULT_AI_MANAGER_ACCENT_HEX) {
+  const normalizedHex = customAccentColor.trim().toUpperCase();
+  if (role === 'ai_manager' && normalizedHex === DEFAULT_AI_MANAGER_ACCENT_HEX) {
     return base;
   }
 
@@ -555,9 +595,12 @@ export function getEffectiveRoleTheme(
     heroGradient,
     progressGradient,
     gradient: activePillBg,
+    activePillClass: 'dsb-role-btn-primary text-white',
+    primaryBtnClass: 'dsb-role-btn-primary text-white',
     activePillBg,
     activePillBorder,
     activePillShadow,
+    badgeClass: 'dsb-role-badge-soft',
     badgeBg: rgbaStr(midRgb, 0.14),
     chipBg: rgbaStr(midRgb, 0.14),
     chipBorder: rgbaStr(midRgb, 0.36),
@@ -579,5 +622,36 @@ export function getEffectiveRoleTheme(
     isCustomAccent: true,
     isRainbow: false,
     customHex: normalizedHex,
+  };
+}
+
+/**
+ * Returns the complete set of CSS custom properties to bind onto `.dsb-theme-root`
+ * (or any preview container) so `.dsb-role-btn-primary`, `.dsb-role-btn-secondary`,
+ * `.dsb-role-strip`, and `.dsb-role-badge-soft` reflect the exact active role color
+ * across porcelain, obsidian-marble, and royal-blue surfaces.
+ */
+export function getRoleAccentCssVars(
+  role?: UserRole | null,
+  customAccentColor?: string | null
+): Record<string, string> {
+  const theme = getEffectiveRoleTheme(role, customAccentColor);
+  const midRgb = hexToRgb(theme.mid);
+  const softHover = theme.isRainbow
+    ? 'rgba(139, 92, 246, 0.22)'
+    : rgbaStr(midRgb, 0.23);
+
+  return {
+    '--dsb-accent-primary': theme.mid,
+    '--dsb-accent-dark': theme.primary,
+    '--dsb-accent-bright': theme.bright,
+    '--dsb-accent-soft': theme.chipBg,
+    '--dsb-accent-soft-hover': softHover,
+    '--dsb-accent-border': theme.chipBorder,
+    '--dsb-accent-glow': theme.rankGlowColor || theme.glowRgba,
+    '--dsb-accent-gradient': theme.activePillBg || theme.gradient,
+    '--dsb-accent-strip': theme.headerStrip,
+    '--dsb-accent-text-light': theme.rankTextColor || theme.textAccentColor,
+    '--dsb-accent-text-dark': theme.rankTextColorDark || theme.textAccentDarkColor,
   };
 }

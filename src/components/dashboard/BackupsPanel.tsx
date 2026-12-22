@@ -39,6 +39,7 @@ import type { DashboardSurfaceTheme } from './surfaceTheme';
 
 export interface BackupsPanelProps {
   surfaceTheme?: DashboardSurfaceTheme;
+  customAccentColor?: string | null;
   aiManagerAccentColor?: string | null;
 }
 
@@ -144,10 +145,12 @@ function triggerFileDownload(content: string, mimeType: string, fileName: string
 
 export const BackupsPanel: React.FC<BackupsPanelProps> = ({
   surfaceTheme = 'obsidian-marble',
+  customAccentColor,
   aiManagerAccentColor = null,
 }) => {
   const isDark = surfaceTheme !== 'porcelain';
-  const theme = getEffectiveRoleTheme('ai_manager', aiManagerAccentColor);
+  const resolvedAccent = customAccentColor !== undefined ? customAccentColor : aiManagerAccentColor;
+  const theme = getEffectiveRoleTheme('ai_manager', resolvedAccent);
 
   const [listData, setListData] = useState<BackupsListResponse | null>(null);
   const [loadingList, setLoadingList] = useState(true);
@@ -420,12 +423,6 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
     );
   }, [inspectorEvents, q]);
 
-  const primaryButtonStyle: React.CSSProperties = {
-    background: theme.activePillBg,
-    borderColor: theme.activePillBorder,
-    boxShadow: theme.activePillShadow,
-  };
-
   const surfaceChipClass = isDark
     ? 'border-white/12 bg-white/[0.06] text-[#F5F2EB]'
     : 'border-[#22150E]/12 bg-black/[0.04] text-[#22150E]';
@@ -437,14 +434,13 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
         className="dsb-glass relative overflow-hidden rounded-[22px] sm:rounded-[26px] border"
         style={{ borderColor: theme.borderTint }}
       >
-        <div className="h-1.5 w-full" style={{ background: theme.headerStrip }} />
+        <div className="h-1.5 w-full dsb-role-strip" />
         <div className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
               <div
                 data-preserve-surface="true"
-                className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border text-white shadow-md"
-                style={primaryButtonStyle}
+                className="dsb-role-btn-primary flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border text-white shadow-md"
               >
                 <DatabaseBackup className="h-5 w-5 sm:h-6 sm:w-6" />
               </div>
@@ -502,7 +498,8 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                 type="button"
                 disabled={loadingList}
                 onClick={() => void loadBackups()}
-                className="inline-flex min-h-[42px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full border border-[#C8962E]/30 bg-black/[0.04] px-3.5 py-2 text-xs font-bold text-[#594133] hover:bg-black/[0.08] transition-colors cursor-pointer disabled:opacity-50"
+                data-preserve-surface="true"
+                className="dsb-role-btn-secondary inline-flex min-h-[42px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loadingList ? 'animate-spin' : ''}`} />
                 <span>Actualizar</span>
@@ -512,8 +509,7 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                 disabled={creatingBackup}
                 onClick={() => void handleCreateBackupNow()}
                 data-preserve-surface="true"
-                style={primaryButtonStyle}
-                className="inline-flex min-h-[42px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
+                className="dsb-role-btn-primary inline-flex min-h-[42px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold text-white hover:brightness-110 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
               >
                 {creatingBackup ? (
                   <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -748,12 +744,11 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleInspectBackup(backup)}
-                        data-preserve-surface={isSelected ? 'true' : undefined}
-                        style={isSelected ? primaryButtonStyle : undefined}
+                        data-preserve-surface="true"
                         className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                           isSelected
-                            ? 'text-white'
-                            : 'border-[#C8962E]/35 bg-[#C8962E]/10 text-[#8A5610] hover:bg-[#C8962E]/18'
+                            ? 'dsb-role-btn-primary text-white'
+                            : 'dsb-role-btn-secondary'
                         }`}
                       >
                         <Eye className="h-3.5 w-3.5 shrink-0" />
@@ -764,7 +759,8 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                         type="button"
                         disabled={isDownloading}
                         onClick={() => void handleDownloadBackupJson(backup)}
-                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/30 bg-black/[0.04] px-3 py-1.5 text-xs font-bold text-[#594133] hover:bg-black/[0.08] transition-colors cursor-pointer disabled:opacity-50"
+                        data-preserve-surface="true"
+                        className="dsb-role-btn-secondary inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Download className="h-3.5 w-3.5 shrink-0" />
                         <span>{isDownloading ? 'Descargando...' : 'Descargar JSON'}</span>
@@ -824,7 +820,7 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
             className="dsb-glass relative overflow-hidden rounded-[22px] sm:rounded-[26px] border"
             style={{ borderColor: theme.spotlightBorderRgba }}
           >
-            <div className="h-1 w-full" style={{ background: theme.headerStrip }} />
+            <div className="h-1 w-full dsb-role-strip" />
             <div className="p-4 sm:p-5 space-y-4">
               {/* Inspector Header */}
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
@@ -832,12 +828,7 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
                       data-preserve-surface="true"
-                      className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em]"
-                      style={{
-                        backgroundColor: theme.chipBg,
-                        borderColor: theme.chipBorder,
-                        color: isDark ? theme.textAccentDarkColor : theme.textAccentColor,
-                      }}
+                      className="dsb-role-badge-soft inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em]"
                     >
                       <ShieldCheck className="h-3 w-3 shrink-0" />
                       Inspector de Copia
@@ -859,7 +850,8 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDownloadBackupJson(detailData.backup)}
-                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C8962E]/35 bg-[#C8962E]/10 px-3 py-1.5 text-xs font-bold text-[#8A5610] hover:bg-[#C8962E]/18 cursor-pointer"
+                        data-preserve-surface="true"
+                        className="dsb-role-btn-secondary inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 shrink-0" />
                         <span>Descargar JSON completo</span>
@@ -1078,15 +1070,15 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
                             aria-selected={active}
                             onClick={() => setInspectorTab(tab.id)}
                             data-preserve-surface={active ? 'true' : undefined}
-                            style={active ? primaryButtonStyle : undefined}
                             className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                              active ? 'border text-white' : 'text-[#594133] hover:bg-white/40'
+                              active ? 'dsb-role-btn-primary border text-white' : 'text-[#594133] hover:bg-white/40'
                             }`}
                           >
                             <span className="truncate">{tab.label}</span>
                             <span
+                              data-preserve-surface="true"
                               className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                                active ? 'bg-black/25 text-white' : 'bg-[#C8962E]/15 text-[#8A5610]'
+                                active ? 'bg-black/25 text-white' : 'dsb-role-badge-soft border'
                               }`}
                             >
                               {tab.count}
