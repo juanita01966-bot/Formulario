@@ -198,12 +198,17 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       (l.callOutcome ?? (l.called ? 'scheduled' : 'pending')) === 'pending' &&
       l.category === 'none'
   ).length;
-  const priority1Leads = activePipelineLeads.filter(
-    (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 1
-  ).length;
-  const priority2Leads = activePipelineLeads.filter(
-    (l) => (l.priorityLevel ?? l.qualification?.priorityLevel ?? null) === 2
-  ).length;
+  const getEffectivePriority = (l: Lead): 1 | 2 | null => {
+    const hasDemo = Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas';
+    const hasOrder = Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas';
+    if (hasDemo || hasOrder) return null;
+    const raw = l.priorityLevel ?? l.qualification?.priorityLevel ?? null;
+    if (raw === 1 || String(raw) === '1') return 1;
+    if (raw === 2 || String(raw) === '2') return 2;
+    return null;
+  };
+  const priority1Leads = activePipelineLeads.filter((l) => getEffectivePriority(l) === 1).length;
+  const priority2Leads = activePipelineLeads.filter((l) => getEffectivePriority(l) === 2).length;
   const citasCount = activePipelineLeads.filter((l) => {
     const hasDemo = Boolean(l.hasDemo) || l.category === 'demo' || l.category === 'ambas';
     const hasOrder = Boolean(l.hasOrder) || l.category === 'orden' || l.category === 'ambas';

@@ -1041,13 +1041,21 @@ function normalizeLead(lead: Lead): Lead {
       by: typeof entry.by === 'string' && entry.by.trim() ? entry.by.trim() : 'Sistema',
       at: typeof entry.at === 'string' && entry.at.trim() ? entry.at.trim() : new Date().toISOString(),
     }));
-  const rawPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+  const hasDefinedOutcome = hasDemo || hasOrder;
+  const rawPriority = hasDefinedOutcome
+    ? null
+    : (lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null);
   const priorityLevel: LeadPriorityLevel | null =
     rawPriority === 1 || String(rawPriority) === '1'
       ? 1
       : rawPriority === 2 || String(rawPriority) === '2'
         ? 2
         : null;
+  let normalizedQualification = lead.qualification;
+  if (hasDefinedOutcome && normalizedQualification && 'priorityLevel' in normalizedQualification) {
+    const { priorityLevel: _strippedPriority, ...restQualification } = normalizedQualification;
+    normalizedQualification = restQualification;
+  }
   const rawTmRating: unknown = lead.telemarketingRating ?? lead.qualification?.telemarketingRating ?? null;
   const parsedTmRating =
     typeof rawTmRating === 'number'
@@ -1086,6 +1094,9 @@ function normalizeLead(lead: Lead): Lead {
 
   return {
     ...lead,
+    ...(normalizedQualification !== lead.qualification
+      ? { qualification: normalizedQualification }
+      : {}),
     selectedGifts,
     called,
     calledAt: called ? lead.calledAt ?? null : null,

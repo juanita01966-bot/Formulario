@@ -333,7 +333,13 @@ export const BackupsPanel: React.FC<BackupsPanelProps> = ({
         lead.appointmentDate || '',
         lead.appointmentSlot || '',
         lead.appointmentTime || '',
-        lead.priorityLevel ?? '',
+        lead.hasDemo ||
+        lead.hasOrder ||
+        lead.category === 'demo' ||
+        lead.category === 'orden' ||
+        lead.category === 'ambas'
+          ? ''
+          : (lead.priorityLevel ?? ''),
         lead.telemarketingNote || '',
         lead.notes || '',
         lead.createdAt || '',

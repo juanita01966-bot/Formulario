@@ -508,7 +508,14 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                 <PauseCircle className="h-3 w-3 shrink-0" />
                                 En Reposo · Ya se llamó
                               </span>
-                              {(lead.priorityLevel ?? lead.qualification?.priorityLevel) === 1 && (
+                              {!(
+                                Boolean(lead.hasDemo) ||
+                                Boolean(lead.hasOrder) ||
+                                lead.category === 'demo' ||
+                                lead.category === 'orden' ||
+                                lead.category === 'ambas'
+                              ) &&
+                                (lead.priorityLevel ?? lead.qualification?.priorityLevel) === 1 && (
                                 <span
                                   data-preserve-surface="true"
                                   className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#8B0018] via-[#C2410C] to-[#D97706] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
@@ -517,7 +524,14 @@ export const ReposoProspectsSection: React.FC<ReposoProspectsSectionProps> = ({
                                   Nivel 1 · Alta
                                 </span>
                               )}
-                              {(lead.priorityLevel ?? lead.qualification?.priorityLevel) === 2 && (
+                              {!(
+                                Boolean(lead.hasDemo) ||
+                                Boolean(lead.hasOrder) ||
+                                lead.category === 'demo' ||
+                                lead.category === 'orden' ||
+                                lead.category === 'ambas'
+                              ) &&
+                                (lead.priorityLevel ?? lead.qualification?.priorityLevel) === 2 && (
                                 <span
                                   data-preserve-surface="true"
                                   className="inline-flex items-center gap-1 rounded-full border border-sky-300/75 bg-gradient-to-r from-[#0369A1] via-[#0891B2] to-[#0D9488] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"

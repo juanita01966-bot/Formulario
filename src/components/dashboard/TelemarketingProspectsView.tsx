@@ -938,7 +938,15 @@ export const TelemarketingProspectsView: React.FC<TelemarketingProspectsViewProp
     setSelectedDate(lead.appointmentDate ?? null);
     setSelectedSlot(lead.appointmentSlot ?? lead.qualification?.preferredTimeSlot ?? null);
     setSelectedTime(lead.appointmentTime ?? lead.qualification?.appointmentTime ?? null);
-    const existingPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+    const hasDefinedOutcome =
+      Boolean(lead.hasDemo) ||
+      Boolean(lead.hasOrder) ||
+      lead.category === 'demo' ||
+      lead.category === 'orden' ||
+      lead.category === 'ambas';
+    const existingPriority = hasDefinedOutcome
+      ? null
+      : (lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null);
     setSelectedPriority(existingPriority === 1 || existingPriority === 2 ? existingPriority : null);
     setScheduleTmNote((lead.telemarketingNote || lead.qualification?.telemarketingNote || '').trim());
     setScheduleRating(resolveLeadTmRating(lead));

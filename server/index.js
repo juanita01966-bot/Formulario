@@ -2719,6 +2719,21 @@ function resolveSelectedGiftsFromPayload(
   return [];
 }
 
+function clearLeadPriorityLevel(lead) {
+  if (!lead || typeof lead !== 'object') return;
+  lead.priorityLevel = null;
+  if (
+    lead.qualification &&
+    typeof lead.qualification === 'object' &&
+    !Array.isArray(lead.qualification) &&
+    Object.prototype.hasOwnProperty.call(lead.qualification, 'priorityLevel')
+  ) {
+    const nextQual = { ...lead.qualification };
+    delete nextQual.priorityLevel;
+    lead.qualification = nextQual;
+  }
+}
+
 function applyLeadMetaToQualification(next, meta = {}) {
   const keys = [
     'priorityLevel',
@@ -2746,7 +2761,11 @@ function applyLeadMetaToQualification(next, meta = {}) {
   for (const key of keys) {
     if (!Object.prototype.hasOwnProperty.call(meta, key)) continue;
     next[key] = meta[key];
-    baseQual[key] = meta[key];
+    if (key === 'priorityLevel' && meta[key] === null) {
+      delete baseQual.priorityLevel;
+    } else {
+      baseQual[key] = meta[key];
+    }
   }
   next.qualification = baseQual;
 }
@@ -3081,9 +3100,12 @@ function normalizeLeadRecord(lead) {
         ? qualification.reposoHistory
         : []
   );
-  const priorityLevel = sanitizePriorityLevel(
-    lead.priorityLevel ?? lead.priority_level ?? qualification?.priorityLevel
-  );
+  const priorityLevel =
+    hasDemo || hasOrder
+      ? null
+      : sanitizePriorityLevel(
+          lead.priorityLevel ?? lead.priority_level ?? qualification?.priorityLevel
+        );
   const telemarketingRating = sanitizeTelemarketingRating(
     lead.telemarketingRating ?? lead.telemarketing_rating ?? qualification?.telemarketingRating
   );
@@ -3180,6 +3202,15 @@ function normalizeLeadRecord(lead) {
       ...(notInterestedAt ? { notInterestedAt } : {}),
       ...(notInterestedBy ? { notInterestedBy } : {}),
     };
+  }
+  if (
+    (hasDemo || hasOrder) &&
+    normalizedQualification &&
+    typeof normalizedQualification === 'object' &&
+    Object.prototype.hasOwnProperty.call(normalizedQualification, 'priorityLevel')
+  ) {
+    normalizedQualification = { ...normalizedQualification };
+    delete normalizedQualification.priorityLevel;
   }
 
   return {
@@ -6027,9 +6058,24 @@ function mapLeadRow(row) {
           ? qualification.reposoHistory
           : []
   );
-  const priorityLevel = sanitizePriorityLevel(
-    row.priority_level ?? row.priorityLevel ?? qualification?.priorityLevel
-  );
+  const hasDemo =
+    typeof row.has_demo === 'boolean'
+      ? row.has_demo
+      : typeof memWorkflow?.hasDemo === 'boolean'
+        ? memWorkflow.hasDemo
+        : category === 'demo' || category === 'ambas';
+  const hasOrder =
+    typeof row.has_order === 'boolean'
+      ? row.has_order
+      : typeof memWorkflow?.hasOrder === 'boolean'
+        ? memWorkflow.hasOrder
+        : category === 'orden' || category === 'ambas';
+  const priorityLevel =
+    hasDemo || hasOrder
+      ? null
+      : sanitizePriorityLevel(
+          row.priority_level ?? row.priorityLevel ?? qualification?.priorityLevel
+        );
   const telemarketingRating = sanitizeTelemarketingRating(
     row.telemarketing_rating ?? row.telemarketingRating ?? qualification?.telemarketingRating
   );
@@ -6136,6 +6182,15 @@ function mapLeadRow(row) {
       ...(notInterestedBy ? { notInterestedBy } : {}),
     };
   }
+  if (
+    (hasDemo || hasOrder) &&
+    normalizedQualification &&
+    typeof normalizedQualification === 'object' &&
+    Object.prototype.hasOwnProperty.call(normalizedQualification, 'priorityLevel')
+  ) {
+    normalizedQualification = { ...normalizedQualification };
+    delete normalizedQualification.priorityLevel;
+  }
 
   return {
     id: row.id,
@@ -6202,18 +6257,8 @@ function mapLeadRow(row) {
         : null,
     appointmentTime,
     scheduledInHot,
-    hasDemo:
-      typeof row.has_demo === 'boolean'
-        ? row.has_demo
-        : typeof memWorkflow?.hasDemo === 'boolean'
-          ? memWorkflow.hasDemo
-          : category === 'demo' || category === 'ambas',
-    hasOrder:
-      typeof row.has_order === 'boolean'
-        ? row.has_order
-        : typeof memWorkflow?.hasOrder === 'boolean'
-          ? memWorkflow.hasOrder
-          : category === 'orden' || category === 'ambas',
+    hasDemo,
+    hasOrder,
     orderVerificationStatus: VALID_ORDER_VERIFICATION_STATUSES.has(row.order_verification_status)
       ? row.order_verification_status
       : VALID_ORDER_VERIFICATION_STATUSES.has(memWorkflow?.orderVerificationStatus)
@@ -14413,6 +14458,23 @@ app.patch('/api/leads/:id', async (req, res) => {
                 error: 'El Nivel de prioridad debe ser 1 o 2.',
               });
             }
+            const effectiveTargetHasDemo =
+              targetHasDemo ||
+              (isAiManager &&
+                (updates.hasDemo === true ||
+                  (!hasFlagUpdate && (updates.category === 'demo' || updates.category === 'ambas'))));
+            const effectiveTargetHasOrder =
+              targetHasOrder ||
+              (isAiManager &&
+                (updates.hasOrder === true ||
+                  (!hasFlagUpdate && (updates.category === 'orden' || updates.category === 'ambas'))));
+            if (effectiveTargetHasDemo || effectiveTargetHasOrder) {
+              return res.status(400).json({
+                error:
+                  'No se puede asignar Nivel de prioridad a un prospecto que ya tiene Demo u Orden.',
+                code: 'PRIORITY_NOT_ALLOWED_FOR_DEMO_OR_ORDER',
+              });
+            }
             applyLeadMetaToQualification(next, { priorityLevel: parsedPrio });
           }
         }
@@ -15277,6 +15339,20 @@ app.patch('/api/leads/:id', async (req, res) => {
               }
             }
             if (
+              'priorityLevel' in rq &&
+              rq.priorityLevel !== undefined &&
+              updates.priorityLevel === undefined
+            ) {
+              const parsedQualPrio = sanitizePriorityLevel(rq.priorityLevel);
+              if (parsedQualPrio !== null && (next.hasDemo || next.hasOrder)) {
+                return res.status(400).json({
+                  error:
+                    'No se puede asignar Nivel de prioridad a un prospecto que ya tiene Demo u Orden.',
+                  code: 'PRIORITY_NOT_ALLOWED_FOR_DEMO_OR_ORDER',
+                });
+              }
+            }
+            if (
               'telemarketingRating' in rq &&
               rq.telemarketingRating !== undefined &&
               updates.telemarketingRating === undefined
@@ -15490,6 +15566,11 @@ app.patch('/api/leads/:id', async (req, res) => {
         }
       }
 
+      // Priority 1/2 only applies to leads not yet defined (neither Demo nor Order).
+      if (next.hasDemo || next.hasOrder) {
+        clearLeadPriorityLevel(next);
+      }
+
       // Best-effort Google Calendar sync when scheduled/updated or cancelled (reposo/pending)
       const gcalRelevantChange =
         (next.callOutcome === 'scheduled' && Boolean(next.appointmentDate)) ||
@@ -15632,6 +15713,7 @@ app.patch('/api/leads/:id', async (req, res) => {
           appointment_slot: next.appointmentSlot ?? null,
           has_demo: Boolean(next.hasDemo),
           has_order: Boolean(next.hasOrder),
+          priority_level: next.priorityLevel ?? null,
           order_verification_status: next.orderVerificationStatus || 'none',
           order_verified_at: next.orderVerifiedAt ?? null,
           order_verified_by: next.orderVerifiedBy ?? null,
@@ -15662,6 +15744,7 @@ app.patch('/api/leads/:id', async (req, res) => {
             'appointment_slot',
             'has_demo',
             'has_order',
+            'priority_level',
             'order_verification_status',
             'order_verified_at',
             'order_verified_by',
@@ -16179,7 +16262,9 @@ app.patch('/api/leads/:id/details', requireAdminRole, async (req, res) => {
         }
 
         // Preserve protected operational metadata inside qualification (never drop on /details edit)
-        if (current.priorityLevel !== null && current.priorityLevel !== undefined) {
+        if (current.hasDemo || current.hasOrder) {
+          delete mergedQual.priorityLevel;
+        } else if (current.priorityLevel !== null && current.priorityLevel !== undefined) {
           mergedQual.priorityLevel = current.priorityLevel;
         }
         if (
@@ -16656,6 +16741,7 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
             appointment_slot: null,
             has_demo: false,
             has_order: false,
+            priority_level: null,
             order_verification_status: 'none',
             order_verified_at: null,
             order_verified_by: null,
@@ -16673,6 +16759,7 @@ app.post('/api/ai-manager/leads/:id/reset', requireAiManagerRole, async (req, re
             'appointment_slot',
             'has_demo',
             'has_order',
+            'priority_level',
             'order_verification_status',
             'order_verified_at',
             'order_verified_by',

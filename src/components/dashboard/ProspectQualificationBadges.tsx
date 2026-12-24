@@ -165,6 +165,9 @@ function resolveTelemarketingRating(lead: Lead): TelemarketingRating | null {
 }
 
 function resolvePriorityLevel(lead: Lead): LeadPriorityLevel | null {
+  const hasDemo = Boolean(lead.hasDemo) || lead.category === 'demo' || lead.category === 'ambas';
+  const hasOrder = Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
+  if (hasDemo || hasOrder) return null;
   const raw = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
   if (raw === 1 || String(raw) === '1') return 1;
   if (raw === 2 || String(raw) === '2') return 2;

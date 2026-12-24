@@ -307,6 +307,14 @@ function leadHasOrder(lead: Lead): boolean {
   return Boolean(lead.hasOrder) || lead.category === 'orden' || lead.category === 'ambas';
 }
 
+function getEffectiveLeadPriority(lead: Lead): 1 | 2 | null {
+  if (leadHasDemo(lead) || leadHasOrder(lead)) return null;
+  const raw = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+  if (raw === 1 || String(raw) === '1') return 1;
+  if (raw === 2 || String(raw) === '2') return 2;
+  return null;
+}
+
 function isLeadInNullState(lead: Lead): boolean {
   return (
     (!lead.callOutcome || lead.callOutcome === 'pending') &&
@@ -2009,7 +2017,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
   const matchesLeadFilter = (lead: Lead, filterKey: KpiFilterKey): boolean => {
     const outcome: CallOutcome = lead.callOutcome ?? (lead.called ? 'scheduled' : 'pending');
     const lifecycleStatus = getAppointmentLifecycleStatus(lead, todayYmd);
-    const rawPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
+    const effectivePriority = getEffectiveLeadPriority(lead);
     if (filterKey === 'not_interested') {
       return !isVendedor && lifecycleStatus === 'not_interested';
     }
@@ -2017,16 +2025,10 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
       return lifecycleStatus !== 'not_interested';
     }
     if (filterKey === 'priority_1') {
-      return (
-        lifecycleStatus !== 'not_interested' &&
-        (rawPriority === 1 || String(rawPriority) === '1')
-      );
+      return lifecycleStatus !== 'not_interested' && effectivePriority === 1;
     }
     if (filterKey === 'priority_2') {
-      return (
-        lifecycleStatus !== 'not_interested' &&
-        (rawPriority === 2 || String(rawPriority) === '2')
-      );
+      return lifecycleStatus !== 'not_interested' && effectivePriority === 2;
     }
     if (filterKey === 'today_cita') {
       return lifecycleStatus === 'today';
@@ -2637,11 +2639,11 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
         );
       }
       const brandExport = brandParts.join(' · ');
-      const rawPriority = l.priorityLevel ?? l.qualification?.priorityLevel ?? null;
+      const effectivePriority = getEffectiveLeadPriority(l);
       const priorityExport =
-        rawPriority === 1 || String(rawPriority) === '1'
+        effectivePriority === 1
           ? 'Nivel 1 (Alta)'
-          : rawPriority === 2 || String(rawPriority) === '2'
+          : effectivePriority === 2
             ? 'Nivel 2 (Estándar)'
             : '';
       const rawChannel = l.captureChannel ?? l.qualification?.captureChannel ?? null;
@@ -3478,13 +3480,7 @@ export const ProspectsManager: React.FC<ProspectsManagerProps> = ({
               const isSavingAmountThis = savingOrderAmountId === lead.id;
               const { cleanTel, whatsappUrl } = buildLeadContactLinks(lead, gifts);
               const isCompactCollapsed = viewMode === 'compact' && !expandedCompactIds[lead.id];
-              const rawLeadPriority = lead.priorityLevel ?? lead.qualification?.priorityLevel ?? null;
-              const leadPriority: 1 | 2 | null =
-                rawLeadPriority === 1 || String(rawLeadPriority) === '1'
-                  ? 1
-                  : rawLeadPriority === 2 || String(rawLeadPriority) === '2'
-                    ? 2
-                    : null;
+              const leadPriority = getEffectiveLeadPriority(lead);
               const leadChannel =
                 lead.captureChannel ??
                 lead.qualification?.captureChannel ??
